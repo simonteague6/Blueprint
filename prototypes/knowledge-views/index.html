@@ -1,0 +1,393 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Not production code.
+  Question: how should the knowledge profile be viewed and corrected?
+  Four structurally different variants of the knowledge view over one in-memory topic tree,
+  switchable via ?variant=A|B|C|D (bottom bar or ← / → keys). Reload resets all data.
+  Ticket: https://github.com/simonteague6/Blueprint/issues/10
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · Knowledge views</title>
+<style>
+  :root { --bg:#f7f7f8; --card:#fff; --ink:#1f2328; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,sans-serif; color:var(--ink); background:var(--bg); }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:6px; padding:3px 9px; cursor:pointer; }
+  button:hover { border-color:#c7cbd1; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:#b91c1c; }
+  input, textarea, select { font:inherit; }
+  .banner { background:#fef3c7; color:#92400e; font-size:12px; padding:4px 12px; text-align:center; }
+  .apphead { display:flex; align-items:center; gap:16px; padding:10px 20px; background:#fff; border-bottom:1px solid var(--line); }
+  .apphead b { font-size:15px; }
+  .apphead nav span { color:var(--muted); margin-right:14px; }
+  .apphead nav span.on { color:var(--ink); font-weight:600; }
+  main { padding:20px; max-width:1200px; margin:0 auto 90px; }
+  h2 { margin:0 0 4px; font-size:20px; }
+  .sub { color:var(--muted); margin:0 0 14px; }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+
+  /* proficiency colours: sequential blues; None is solid grey; Unreported is dashed and empty */
+  .chip, .chipsel { display:inline-block; border-radius:999px; padding:1px 10px; font-size:12px; border:1px solid transparent; white-space:nowrap; }
+  .chipsel { appearance:none; cursor:pointer; padding-right:10px; text-align:center; }
+  .unrep { background:#fff; color:var(--muted); border:1px dashed #9ca3af; }
+  .none { background:#e5e7eb; color:#374151; }
+  .beginner { background:#dbeafe; color:#1e40af; }
+  .intermediate { background:#93c5fd; color:#1e3a8a; }
+  .advanced { background:#3b82f6; color:#fff; }
+  .expert { background:#1e3a8a; color:#fff; }
+  .legend { display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:12px; color:var(--muted); }
+
+  /* A: outline */
+  .outline { background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .arow { display:flex; align-items:center; gap:8px; padding:6px 12px; border-bottom:1px solid #f1f2f4; }
+  .arow:hover { background:#fafbfc; }
+  .arow.drop { background:#eff6ff; outline:2px dashed var(--accent); outline-offset:-2px; }
+  .arow .caret { width:14px; color:var(--muted); cursor:pointer; user-select:none; }
+  .arow .name { cursor:text; }
+  .arow .count { font-size:11px; color:var(--muted); }
+  .arow .acts { visibility:hidden; display:flex; gap:4px; }
+  .arow:hover .acts { visibility:visible; }
+  .arow .acts button { font-size:12px; padding:1px 7px; }
+  .spacer { flex:1; }
+  .rootdrop { padding:10px; text-align:center; color:var(--muted); font-size:12px; border-top:1px dashed var(--line); }
+  .rootdrop.drop { background:#eff6ff; }
+
+  /* B: explorer */
+  .explorer { display:grid; grid-template-columns:280px 1fr; gap:16px; align-items:start; }
+  .bnav { background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px; max-height:calc(100vh - 220px); overflow:auto; }
+  .bnav input { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; margin-bottom:6px; }
+  .bitem { display:flex; align-items:center; gap:6px; padding:3px 6px; border-radius:6px; cursor:pointer; }
+  .bitem:hover { background:#f3f4f6; }
+  .bitem.sel { background:#eff6ff; color:#1e40af; font-weight:600; }
+  .dot { width:10px; height:10px; border-radius:50%; flex:none; }
+  .dot.unrep { border:1.5px dashed #9ca3af; }
+  .bdetail { background:#fff; border:1px solid var(--line); border-radius:10px; padding:20px 24px; }
+  .crumbs { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .crumbs a { color:var(--muted); cursor:pointer; text-decoration:underline dotted; }
+  .titlein { font-size:22px; font-weight:600; border:1px solid transparent; border-radius:6px; padding:2px 6px; margin-left:-7px; width:100%; }
+  .titlein:hover, .titlein:focus { border-color:var(--line); }
+  .levels { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:8px 0 18px; }
+  .lvl { border:1px solid var(--line); border-radius:8px; padding:8px 10px; cursor:pointer; font-size:12px; color:var(--muted); }
+  .lvl b { display:block; color:var(--ink); font-size:13px; margin-bottom:2px; }
+  .lvl.on { border-color:var(--accent); box-shadow:0 0 0 2px #bfdbfe; }
+  .section { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:14px 0 6px; }
+  .kidrow { display:flex; justify-content:space-between; align-items:center; padding:5px 8px; border-radius:6px; cursor:pointer; }
+  .kidrow:hover { background:#f3f4f6; }
+  textarea { width:100%; min-height:56px; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+
+  /* C: graph */
+  .gwrap { position:relative; background:#fff; border:1px solid var(--line); border-radius:10px; height:calc(100vh - 210px); min-height:480px; overflow:hidden; }
+  .gwrap svg { width:100%; height:100%; display:block; cursor:grab; }
+  .gwrap .gtools { position:absolute; top:10px; left:12px; display:flex; gap:8px; align-items:center; background:rgba(255,255,255,.9); padding:6px 8px; border-radius:8px; border:1px solid var(--line); }
+  .gwrap .glegend { position:absolute; bottom:10px; left:12px; background:rgba(255,255,255,.9); padding:6px 8px; border-radius:8px; border:1px solid var(--line); }
+  .gpanel { position:absolute; top:10px; right:12px; width:300px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; box-shadow:0 8px 24px rgba(0,0,0,.08); }
+  svg text { font-size:11px; fill:#374151; pointer-events:none; paint-order:stroke; stroke:#fff; stroke-width:3px; }
+  svg .node { cursor:pointer; }
+  svg .dim { opacity:.18; }
+
+  /* D: overview by level */
+  .drow { background:#fff; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; }
+  .dhead { display:grid; grid-template-columns:200px 130px 1fr 90px; gap:14px; align-items:center; padding:10px 14px; cursor:pointer; }
+  .dhead .nm { font-weight:600; }
+  .bar { display:flex; height:12px; border-radius:6px; overflow:hidden; background:#f3f4f6; }
+  .bar span { height:100%; }
+  .bar span.unrep { border:none; background:repeating-linear-gradient(45deg,#fff,#fff 3px,#d1d5db 3px,#d1d5db 4px); }
+  .dbody { border-top:1px solid var(--line); padding:12px 14px; }
+  .cols { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; }
+  .col { background:#f9fafb; border-radius:8px; padding:6px; min-height:70px; }
+  .col.drop { background:#eff6ff; outline:2px dashed var(--accent); }
+  .col h4 { margin:0 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .pill { display:block; padding:4px 8px; margin-bottom:5px; border-radius:6px; font-size:12px; cursor:grab; border:1px solid var(--line); background:#fff; }
+  .pill small { color:var(--muted); display:block; font-size:10px; }
+
+  /* shared bits */
+  .modalbg { position:fixed; inset:0; background:rgba(0,0,0,.25); display:flex; align-items:center; justify-content:center; z-index:50; }
+  .modal { background:#fff; border-radius:12px; padding:18px; width:380px; box-shadow:0 20px 50px rgba(0,0,0,.2); }
+  .modal h3 { margin:0 0 10px; }
+  .modal select { width:100%; padding:6px; }
+  .row { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+  .ed label { display:block; font-size:12px; color:var(--muted); margin:8px 0 3px; }
+  .ed input[type=text] { width:100%; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
+  .ed .row { justify-content:flex-start; flex-wrap:wrap; }
+
+  /* prototype chrome (not part of the design) */
+  #switcher { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#111827; color:#fff; border-radius:999px; padding:6px 8px; display:flex; gap:8px; align-items:center; box-shadow:0 6px 20px rgba(0,0,0,.3); z-index:100; font-size:13px; }
+  #switcher button { background:#374151; color:#fff; border:none; border-radius:999px; width:28px; height:28px; padding:0; }
+  #switcher .lbl { min-width:230px; text-align:center; }
+  #statebtn { position:fixed; right:14px; bottom:16px; z-index:100; background:#111827; color:#fff; border:none; border-radius:999px; padding:6px 12px; }
+  #state { position:fixed; right:14px; bottom:56px; width:340px; max-height:60vh; overflow:auto; background:#111827; color:#e5e7eb; border-radius:10px; padding:12px; font:12px/1.4 ui-monospace,monospace; z-index:100; white-space:pre; display:none; }
+</style>
+</head>
+<body>
+<div class="banner">PROTOTYPE · throwaway · data lives in memory and resets on reload · edits here stand in for direct edits in the Blueprint UI</div>
+<div class="apphead"><b>Blueprint</b><nav><span>Current Focus</span><span>Roadmap</span><span>Resources</span><span class="on">Knowledge</span><span>Goals</span></nav></div>
+<main id="app"></main>
+<div id="modal"></div>
+<button id="statebtn" onclick="toggleState()">State</button>
+<div id="state"></div>
+<div id="switcher"></div>
+
+<script>
+// ---------- data ----------
+const LEVELS = ['none','beginner','intermediate','advanced','expert'];
+const LABEL = { none:'None', beginner:'Beginner', intermediate:'Intermediate', advanced:'Advanced', expert:'Expert' };
+const DESC = {
+  '': 'No rating given. Not the same as None.',
+  none: 'Explicitly no proficiency with this topic.',
+  beginner: 'Knows some basics; needs guidance beyond simple examples.',
+  intermediate: 'Handles common uses independently; gaps beyond routine situations.',
+  advanced: 'Broad, solid understanding; handles less routine cases; reasons about trade-offs.',
+  expert: 'Deep, nuanced understanding; reasons through complex or unfamiliar situations.',
+};
+const COLOR = { none:'#e5e7eb', beginner:'#dbeafe', intermediate:'#93c5fd', advanced:'#3b82f6', expert:'#1e3a8a' };
+
+let nextId = 1;
+const topics = [];
+function T(name, proficiency, parentId = null, note = '') {
+  const t = { id: nextId++, name, parentId, proficiency, note }; topics.push(t); return t.id;
+}
+// Sample learner: CS sophomore heading toward software/AI engineering.
+const py = T('Python', 'advanced');
+  T('Decorators', 'intermediate', py); T('asyncio', null, py); T('Type hints', 'intermediate', py);
+const goL = T('Go', 'beginner', null, 'Comfortable with basic syntax');
+  T('Goroutines', 'beginner', goL, 'Has experimented with goroutines'); T('Channels', 'none', goL); T('Interfaces', null, goL);
+const c = T('C', 'intermediate');
+  T('Pointers', 'intermediate', c); const mem = T('Memory management', 'beginner', c);
+    T('Heap vs stack', 'beginner', mem); T('malloc / free', 'intermediate', mem);
+T('Java', 'intermediate');
+const conc = T('Concurrency', 'beginner', null, 'Understands concurrency conceptually');
+  T('Race conditions', 'beginner', conc); T('Mutexes', null, conc);
+const ds = T('Data structures', 'intermediate');
+  T('Hash tables', 'advanced', ds); T('Binary search trees', 'intermediate', ds); T('Graphs', 'beginner', ds); T('Heaps', null, ds);
+const la = T('Linear algebra', 'beginner');
+  T('Matrix multiplication', 'intermediate', la); T('Eigenvalues', 'none', la);
+T('NumPy', 'beginner');
+const ml = T('Machine learning', null);
+  T('Linear regression', 'none', ml); T('Gradient descent', 'none', ml);
+const cicd = T('CI/CD', null);
+  const gha = T('GitHub Actions', 'beginner', cicd); T('Matrix builds', 'none', gha);
+T('Git', 'advanced');
+
+// ---------- store ----------
+const byName = (a, b) => a.name.localeCompare(b.name);
+const log = [];
+const S = {
+  get: id => topics.find(t => t.id === +id),
+  children: pid => topics.filter(t => t.parentId === pid).sort(byName),
+  roots: () => S.children(null),
+  descendants(id) { return S.children(id).flatMap(k => [k, ...S.descendants(k.id)]); },
+  path(id) { const out = []; let t = S.get(id); while (t) { out.unshift(t); t = t.parentId == null ? null : S.get(t.parentId); } return out; },
+  pathStr: id => S.path(id).map(t => t.name).join(' › '),
+  isSelfOrDesc(ancestor, id) { return S.path(id).some(t => t.id === ancestor); },
+  setProf(id, p) { const t = S.get(id); t.proficiency = p || null; act(`${t.name}: proficiency → ${p ? LABEL[p] : 'Unreported'}`); },
+  rename(id, name) { name = name.trim(); const t = S.get(id); if (!name || name === t.name) return render(); const old = t.name; t.name = name; act(`renamed ${old} → ${name}`); },
+  setNote(id, note) { const t = S.get(id); t.note = note; act(`${t.name}: note updated`); },
+  add(parentId, name) {
+    name = (name || '').trim(); if (!name) return;
+    const dup = topics.find(t => t.name.toLowerCase() === name.toLowerCase());
+    if (dup && !confirm(`"${dup.name}" already exists at ${S.pathStr(dup.id)}.\nCreate another topic with this name anyway?`)) { selected = dup.id; return render(); }
+    const id = T(name, null, parentId); expanded.add(parentId); selected = id;
+    act(`added ${name}${parentId ? ' under ' + S.get(parentId).name : ' (top level)'}`);
+  },
+  move(id, parentId) {
+    parentId = parentId === '' || parentId == null ? null : +parentId; const t = S.get(id);
+    if (parentId === t.parentId) return;
+    if (parentId != null && S.isSelfOrDesc(id, parentId)) { alert(`Can't move ${t.name} inside itself.`); return; }
+    t.parentId = parentId; if (parentId) expanded.add(parentId);
+    act(`moved ${t.name} → ${parentId ? S.pathStr(parentId) : 'top level'}`);
+  },
+  remove(id) {
+    const t = S.get(id); const kids = S.children(id);
+    kids.forEach(k => k.parentId = t.parentId);
+    topics.splice(topics.indexOf(t), 1); if (selected === id) selected = t.parentId;
+    act(`deleted ${t.name}${kids.length ? `; ${kids.length} subtopic(s) moved up` : ''}`);
+  },
+};
+function act(msg) { log.unshift(new Date().toLocaleTimeString() + '  ' + msg); log.length = Math.min(log.length, 10); render(); }
+
+// ---------- shared UI helpers ----------
+let selected = null;
+const expanded = new Set([null, py, goL, c, mem]);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
+const chip = p => `<span class="chip ${p || 'unrep'}">${p ? LABEL[p] : 'Unreported'}</span>`;
+const profSelect = (id, p) => `<select class="chipsel ${p || 'unrep'}" onchange="S.setProf(${id}, this.value)" onclick="event.stopPropagation()">
+  <option value="" ${!p ? 'selected' : ''}>Unreported</option>${LEVELS.map(l => `<option value="${l}" ${p === l ? 'selected' : ''}>${LABEL[l]}</option>`).join('')}</select>`;
+const legend = () => `<div class="legend">${chip(null)}${LEVELS.map(chip).join('')}</div>`;
+function select(id) { selected = id; render(); }
+function toggle(id) { expanded.has(id) ? expanded.delete(id) : expanded.add(id); render(); }
+function addTopic(parentId) { const name = prompt(parentId ? `New subtopic of ${S.get(parentId).name}` : 'New top-level topic'); S.add(parentId, name); }
+function delTopic(id) { const t = S.get(id); const n = S.children(id).length;
+  if (confirm(`Delete "${t.name}" and its rating?` + (n ? `\nIts ${n} subtopic(s) move up to ${t.parentId ? S.get(t.parentId).name : 'top level'}.` : ''))) { closeModal(); S.remove(id); } }
+function modal(html) { document.getElementById('modal').innerHTML = `<div class="modalbg" onclick="if(event.target===this)closeModal()"><div class="modal">${html}</div></div>`; }
+function closeModal() { document.getElementById('modal').innerHTML = ''; }
+function openMove(id) {
+  const t = S.get(id);
+  const opts = topics.filter(o => !S.isSelfOrDesc(id, o.id)).sort((a, b) => S.pathStr(a.id).localeCompare(S.pathStr(b.id)))
+    .map(o => `<option value="${o.id}" ${t.parentId === o.id ? 'selected' : ''}>${esc(S.pathStr(o.id))}</option>`).join('');
+  modal(`<h3>Move “${esc(t.name)}”</h3><select id="mvsel" size="10"><option value="" ${t.parentId == null ? 'selected' : ''}>— top level —</option>${opts}</select>
+    <div class="row"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="const v=document.getElementById('mvsel').value; closeModal(); S.move(${id}, v)">Move</button></div>`);
+}
+// compact editor used by the graph panel and the overview modal
+function editor(id, inModal = false) {
+  const t = S.get(id); if (!t) return '';
+  const crumbs = S.path(id).slice(0, -1).map(p => `<a onclick="select(${p.id})">${esc(p.name)}</a>`).join(' › ');
+  return `<div class="ed">
+    <div class="crumbs">${crumbs || 'Top level'}</div>
+    <label>Name</label><input type="text" value="${esc(t.name)}" onchange="S.rename(${id}, this.value)">
+    <label>Proficiency</label>${profSelect(id, t.proficiency)} <span style="font-size:12px;color:var(--muted)">${esc(DESC[t.proficiency || ''])}</span>
+    <label>Note <i>(experimental)</i></label><textarea onchange="S.setNote(${id}, this.value)">${esc(t.note)}</textarea>
+    <div class="row"><button onclick="addTopic(${id})">+ Subtopic</button><button onclick="openMove(${id})">Move…</button><button class="danger" onclick="delTopic(${id})">Delete</button>
+    ${inModal ? '<span class="spacer"></span><button onclick="closeModal()">Done</button>' : `<span class="spacer"></span><button onclick="select(null)">Close</button>`}</div></div>`;
+}
+// drag-and-drop shared by A (reparent) and D (re-rate)
+function dStart(e, id) { e.dataTransfer.setData('text/plain', id); e.stopPropagation(); }
+function dOver(e) { e.preventDefault(); e.currentTarget.classList.add('drop'); }
+function dLeave(e) { e.currentTarget.classList.remove('drop'); }
+function dDropParent(e, pid) { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove('drop'); S.move(+e.dataTransfer.getData('text/plain'), pid); }
+function dDropLevel(e, lvl) { e.preventDefault(); e.currentTarget.classList.remove('drop'); S.setProf(+e.dataTransfer.getData('text/plain'), lvl); }
+
+// ---------- Variant A: outline ----------
+function inlineRename(el, id) {
+  el.outerHTML = `<input type="text" value="${esc(S.get(id).name)}" style="padding:1px 4px" autofocus
+    onkeydown="if(event.key==='Enter')this.blur(); if(event.key==='Escape'){this.value='${esc(S.get(id).name)}';this.blur()}" onblur="S.rename(${id}, this.value)">`;
+  document.querySelector('.arow input[type=text]')?.select();
+}
+function rowA(t, depth) {
+  const kids = S.children(t.id), open = expanded.has(t.id);
+  return `<div class="arow" draggable="true" ondragstart="dStart(event, ${t.id})" ondragover="dOver(event)" ondragleave="dLeave(event)" ondrop="dDropParent(event, ${t.id})" style="padding-left:${12 + depth * 24}px">
+      <span class="caret" onclick="toggle(${t.id})">${kids.length ? (open ? '▾' : '▸') : '·'}</span>
+      <span class="name" ondblclick="inlineRename(this, ${t.id})" title="Double-click to rename · drag onto another topic to move">${esc(t.name)}</span>
+      ${kids.length && !open ? `<span class="count">${kids.length} subtopics</span>` : ''}
+      <span class="acts"><button onclick="addTopic(${t.id})">+ sub</button><button onclick="openMove(${t.id})">Move</button><button class="danger" onclick="delTopic(${t.id})">Delete</button></span>
+      <span class="spacer"></span>${profSelect(t.id, t.proficiency)}
+    </div>` + (open ? kids.map(k => rowA(k, depth + 1)).join('') : '');
+}
+const VariantA = { name: 'Outline', render: () => `
+  <h2>Knowledge</h2><p class="sub">One indented list. Change a rating in place, double-click to rename, drag a row onto another to move it.</p>
+  <div class="toolbar"><button onclick="addTopic(null)">+ Top-level topic</button><button onclick="topics.forEach(t=>expanded.add(t.id));render()">Expand all</button><button onclick="expanded.clear();render()">Collapse all</button><span class="spacer"></span>${legend()}</div>
+  <div class="outline">${S.roots().map(t => rowA(t, 0)).join('')}
+    <div class="rootdrop" ondragover="dOver(event)" ondragleave="dLeave(event)" ondrop="dDropParent(event, null)">Drop here to make a top-level topic</div></div>` };
+
+// ---------- Variant B: explorer (master-detail) ----------
+let bFilter = '';
+function bNav() {
+  const q = bFilter.toLowerCase();
+  const show = t => !q || t.name.toLowerCase().includes(q) || S.descendants(t.id).some(d => d.name.toLowerCase().includes(q));
+  const item = (t, d) => !show(t) ? '' : `<div class="bitem ${selected === t.id ? 'sel' : ''}" style="padding-left:${6 + d * 16}px" onclick="select(${t.id})">
+      <span class="dot ${t.proficiency || 'unrep'}" style="background:${COLOR[t.proficiency] || '#fff'}"></span>${esc(t.name)}</div>` + S.children(t.id).map(k => item(k, d + 1)).join('');
+  return S.roots().map(t => item(t, 0)).join('') || '<div class="sub">No matches</div>';
+}
+function bDetail() {
+  const t = S.get(selected);
+  if (!t) {
+    const all = topics.length, rated = topics.filter(x => x.proficiency).length;
+    return `<div class="bdetail"><h2>Your knowledge profile</h2><p class="sub">${all} topics · ${rated} rated · ${all - rated} unreported. Pick a topic on the left.</p>
+      <div class="section">Top-level topics</div>${S.roots().map(r => `<div class="kidrow" onclick="select(${r.id})"><span>${esc(r.name)}</span>${chip(r.proficiency)}</div>`).join('')}
+      <div class="row" style="justify-content:flex-start"><button onclick="addTopic(null)">+ Top-level topic</button></div></div>`;
+  }
+  const crumbs = [`<a onclick="select(null)">Knowledge</a>`, ...S.path(t.id).slice(0, -1).map(p => `<a onclick="select(${p.id})">${esc(p.name)}</a>`)].join(' › ');
+  return `<div class="bdetail"><div class="crumbs">${crumbs}</div>
+    <input class="titlein" value="${esc(t.name)}" onchange="S.rename(${t.id}, this.value)">
+    <div class="section">Proficiency</div>
+    <div class="levels">${['', ...LEVELS].map(l => `<div class="lvl ${(t.proficiency || '') === l ? 'on' : ''}" onclick="S.setProf(${t.id}, '${l}')">
+      <b><span class="dot ${l || 'unrep'}" style="display:inline-block;background:${COLOR[l] || '#fff'}"></span> ${l ? LABEL[l] : 'Unreported'}</b>${DESC[l]}</div>`).join('')}</div>
+    <div class="section">Note <i style="text-transform:none">(experimental)</i></div><textarea onchange="S.setNote(${t.id}, this.value)" placeholder="Optional nuance">${esc(t.note)}</textarea>
+    <div class="section">Subtopics</div>${S.children(t.id).map(k => `<div class="kidrow" onclick="select(${k.id})"><span>${esc(k.name)}</span>${chip(k.proficiency)}</div>`).join('') || '<div class="sub">None yet</div>'}
+    <div class="row" style="justify-content:flex-start"><button onclick="addTopic(${t.id})">+ Subtopic</button><button onclick="openMove(${t.id})">Move…</button><button class="danger" onclick="delTopic(${t.id})">Delete</button></div></div>`;
+}
+const VariantB = { name: 'Explorer', render: () => `
+  <h2>Knowledge</h2><p class="sub">Searchable tree on the left; one topic at a time on the right with the full rating scale spelled out.</p>
+  <div class="explorer"><div class="bnav"><input placeholder="Filter topics…" value="${esc(bFilter)}" oninput="bFilter=this.value; document.getElementById('bnavlist').innerHTML=bNav()"><div id="bnavlist">${bNav()}</div></div>${bDetail()}</div>` };
+
+// ---------- Variant C: graph ----------
+const pos = {}; let gHide = false, raf = null, alpha = 1, drag = null;
+function gVisible() { return topics.filter(t => !gHide || t.proficiency || S.descendants(t.id).some(d => d.proficiency)); }
+const VariantC = { name: 'Graph', render: () => `
+  <div class="gwrap"><svg id="g"></svg>
+    <div class="gtools"><b>Knowledge graph</b><label><input type="checkbox" ${gHide ? 'checked' : ''} onchange="gHide=this.checked; render()"> Hide unreported</label>
+      <button onclick="addTopic(selected)">+ ${selected ? 'Subtopic' : 'Topic'}</button><button onclick="for(const k in pos)delete pos[k]; render()">Re-layout</button></div>
+    <div class="glegend">${legend()}<div style="font-size:11px;color:var(--muted);margin-top:4px">Edges are parent → subtopic only. Drag nodes; click to edit.</div></div>
+    ${selected ? `<div class="gpanel">${editor(selected)}</div>` : ''}</div>`,
+  mount() {
+    const svg = document.getElementById('g'); const W = svg.clientWidth, H = svg.clientHeight;
+    svg.setAttribute('viewBox', `${-W / 2} ${-H / 2} ${W} ${H}`);
+    const vis = gVisible(), ids = new Set(vis.map(t => t.id));
+    const nodes = vis.map(t => {
+      if (!pos[t.id]) { const p = t.parentId && pos[t.parentId]; pos[t.id] = { x: (p ? p.x : 0) + (Math.random() - .5) * 80, y: (p ? p.y : 0) + (Math.random() - .5) * 80, vx: 0, vy: 0 }; }
+      return Object.assign(pos[t.id], { t });
+    });
+    const links = vis.filter(t => t.parentId && ids.has(t.parentId)).map(t => [pos[t.parentId], pos[t.id]]);
+    const related = selected ? new Set([...S.path(selected), ...S.descendants(selected)].map(t => t.id)) : null;
+    const NS = 'http://www.w3.org/2000/svg', mk = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+    const lines = links.map(([a, b]) => svg.appendChild(mk('line', { stroke: '#cbd5e1', 'stroke-width': 1.5, class: related && !(related.has(a.t.id) && related.has(b.t.id)) ? 'dim' : '' })));
+    const gs = nodes.map(n => {
+      const r = n.t.parentId ? 9 : 15, p = n.t.proficiency;
+      const g = svg.appendChild(mk('g', { class: 'node' + (related && !related.has(n.t.id) ? ' dim' : '') }));
+      g.appendChild(mk('circle', { r, fill: COLOR[p] || '#fff', stroke: selected === n.t.id ? '#111827' : (p ? '#64748b' : '#9ca3af'), 'stroke-width': selected === n.t.id ? 3 : 1.2, 'stroke-dasharray': p ? '' : '3 2' }));
+      const tx = g.appendChild(mk('text', { y: r + 13, 'text-anchor': 'middle', 'font-weight': n.t.parentId ? 400 : 600 })); tx.textContent = n.t.name;
+      g.addEventListener('mousedown', e => { drag = { n, moved: false, sx: e.clientX, sy: e.clientY }; e.preventDefault(); });
+      return g;
+    });
+    const pt = e => { const m = svg.getScreenCTM().inverse(); const q = svg.createSVGPoint(); q.x = e.clientX; q.y = e.clientY; return q.matrixTransform(m); };
+    svg.onmousemove = e => { if (!drag) return; if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) drag.moved = true; const q = pt(e); drag.n.x = q.x; drag.n.y = q.y; drag.n.vx = drag.n.vy = 0; alpha = Math.max(alpha, .3); kick(); };
+    svg.onmouseup = () => { if (drag && !drag.moved) select(drag.n.t.id === selected ? null : drag.n.t.id); drag = null; };
+    svg.onclick = e => { if (e.target === svg && selected) select(null); };
+    function tick() {
+      for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i], b = nodes[j]; let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy || 1; const f = 1800 / d2, d = Math.sqrt(d2);
+        a.vx -= f * dx / d; a.vy -= f * dy / d; b.vx += f * dx / d; b.vy += f * dy / d;
+      }
+      for (const [a, b] of links) { const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, f = (d - 70) * .04; a.vx += f * dx / d; a.vy += f * dy / d; b.vx -= f * dx / d; b.vy -= f * dy / d; }
+      for (const n of nodes) { n.vx -= n.x * .006; n.vy -= n.y * .009; if (drag && drag.n === n) continue; n.x += n.vx * alpha; n.y += n.vy * alpha; n.vx *= .55; n.vy *= .55; }
+      lines.forEach((l, i) => { const [a, b] = links[i]; l.setAttribute('x1', a.x); l.setAttribute('y1', a.y); l.setAttribute('x2', b.x); l.setAttribute('y2', b.y); });
+      gs.forEach((g, i) => g.setAttribute('transform', `translate(${nodes[i].x},${nodes[i].y})`));
+      alpha *= .985; raf = alpha > .02 ? requestAnimationFrame(tick) : null;
+    }
+    function kick() { if (!raf) raf = requestAnimationFrame(tick); }
+    if (raf) cancelAnimationFrame(raf); raf = null; alpha = Math.max(alpha, .5); kick();
+  } };
+
+// ---------- Variant D: overview by level ----------
+const dOpen = new Set([py]);
+function dist(list) { const n = list.length || 1; return ['', ...LEVELS].map(l => { const k = list.filter(t => (t.proficiency || '') === l).length; return k ? `<span class="${l || 'unrep'}" style="width:${k / n * 100}%;background:${l ? COLOR[l] : ''}" title="${l ? LABEL[l] : 'Unreported'}: ${k}"></span>` : ''; }).join(''); }
+function openEditor(id) { selected = id; modal(editor(id, true)); }
+const VariantD = { name: 'Overview by level', render: () => `
+  <h2>Knowledge</h2><p class="sub">Broad picture first: each top-level topic with how its subtopics are rated. Open one to sort its subtopics into levels by dragging.</p>
+  <div class="toolbar"><button onclick="addTopic(null)">+ Top-level topic</button><span class="spacer"></span>${legend()}</div>
+  ${S.roots().map(r => { const ds = S.descendants(r.id), open = dOpen.has(r.id);
+    return `<div class="drow"><div class="dhead" onclick="dOpen.has(${r.id})?dOpen.delete(${r.id}):dOpen.add(${r.id}); render()">
+      <span class="nm">${open ? '▾' : '▸'} ${esc(r.name)}</span><span>${profSelect(r.id, r.proficiency)}</span>
+      <span>${ds.length ? `<div class="bar">${dist(ds)}</div>` : '<span class="sub" style="margin:0">no subtopics</span>'}</span>
+      <span style="color:var(--muted);font-size:12px;text-align:right">${ds.length} subtopics</span></div>
+      ${open ? `<div class="dbody"><div class="cols">${['', ...LEVELS].map(l => `<div class="col" ondragover="dOver(event)" ondragleave="dLeave(event)" ondrop="dDropLevel(event, '${l}')">
+          <h4>${l ? LABEL[l] : 'Unreported'}</h4>${ds.filter(t => (t.proficiency || '') === l).map(t => `<div class="pill" draggable="true" ondragstart="dStart(event, ${t.id})" onclick="openEditor(${t.id})" title="${esc(S.pathStr(t.id))}">${esc(t.name)}${t.parentId !== r.id ? `<small>in ${esc(S.get(t.parentId).name)}</small>` : ''}</div>`).join('')}</div>`).join('')}</div>
+        <div class="row" style="justify-content:flex-start"><button onclick="addTopic(${r.id})">+ Subtopic</button><button onclick="openEditor(${r.id})">Edit ${esc(r.name)}…</button></div></div>` : ''}</div>`; }).join('')}` };
+
+// ---------- switcher + state ----------
+const VARIANTS = { A: VariantA, B: VariantB, C: VariantC, D: VariantD };
+const KEYS = Object.keys(VARIANTS);
+let variant = new URLSearchParams(location.search).get('variant');
+if (!VARIANTS[variant]) variant = 'A';
+function go(step) { variant = KEYS[(KEYS.indexOf(variant) + step + KEYS.length) % KEYS.length]; const u = new URL(location); u.searchParams.set('variant', variant); history.replaceState(null, '', u); closeModal(); render(); }
+addEventListener('keydown', e => { if (e.target.closest('input,textarea,select,[contenteditable]')) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
+function toggleState() { const el = document.getElementById('state'); el.style.display = el.style.display === 'block' ? 'none' : 'block'; renderState(); }
+function renderState() {
+  const lines = []; const walk = (t, d) => { lines.push(`${'  '.repeat(d)}${t.name} [${t.proficiency || 'unreported'}]${t.note ? ' ✎' : ''}`); S.children(t.id).forEach(k => walk(k, d + 1)); };
+  S.roots().forEach(r => walk(r, 0));
+  document.getElementById('state').textContent = `variant: ${variant} (${VARIANTS[variant].name})\nselected: ${selected ? S.pathStr(selected) : '—'}\ntopics: ${topics.length}, rated: ${topics.filter(t => t.proficiency).length}\n\nlast actions:\n${log.join('\n') || '  (none)'}\n\ntree:\n${lines.join('\n')}`;
+}
+function render() {
+  if (raf) { cancelAnimationFrame(raf); raf = null; }
+  document.getElementById('app').innerHTML = VARIANTS[variant].render();
+  VARIANTS[variant].mount?.();
+  document.getElementById('switcher').innerHTML = `<button onclick="go(-1)">‹</button><span class="lbl">${variant} (${VARIANTS[variant].name})</span><button onclick="go(1)">›</button>`;
+  renderState();
+}
+render();
+</script>
+</body>
+</html>
