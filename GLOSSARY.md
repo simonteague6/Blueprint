@@ -10,6 +10,9 @@ The learner's broad, long-term aspiration for the kind of work or career they wa
 **Goal**:
 An intended outcome that gives the learner's efforts purpose, whether exploring interests or pursuing a career direction. Goals follow SMART—specific, measurable, achievable, relevant, and time-bound—and are not day-to-day to-do items.
 
+**Target timeframe**:
+When the learner intends a goal to be reached. A goal is finished by its target timeframe; it is never placed in a period.
+
 **Commitment**:
 A course, project, or other substantial effort the learner has chosen to undertake, optionally connected to one or more goals. An option merely being considered is not yet a commitment.
 _Avoid_: Learning activity, supporting activity
@@ -27,6 +30,18 @@ The part of a course or other resource the learner intends to complete, such as 
 **Resume note**:
 One optional short note on a commitment recording where the learner left off, so they can pick it back up. A new note replaces the old one; it is not a history, task list, or notebook.
 _Avoid_: Progress note, next action, to-do
+
+**Workload**:
+An optional rough rating of how much of the learner's time and effort a commitment takes: light, medium, or heavy. It is the learner's own judgement, not a count of hours or credits, and it belongs to the commitment, not to a period.
+_Avoid_: Capacity, difficulty, hours per week
+
+**Period**:
+A named stretch of time the learner defines, with a start and end date, such as a semester, a break, a quarter, or a month. Periods hold commitments, not goals. Periods may overlap, so a month can sit alongside the semester that contains it. There is only one kind of period: a semester is simply a period the learner named that way and placed university courses in. Blueprint imposes no calendar; a learner may define no periods at all.
+_Avoid_: Semester or term as the general word, time block
+
+**Placement**:
+The learner's choice of when to work on a commitment, expressed by putting it in one or more periods. Placement is optional: a commitment with no period has no decided timing, and there is no catch-all "later" period.
+_Avoid_: Scheduling, enrollment, backlog, firm or provisional placement
 
 **Topic**:
 A topic is a subject the learner can describe knowledge about, such as Python, decorators, CI/CD, or GitHub Actions. Topics form a hierarchy: each topic has at most one parent and may include more specific subtopics.
