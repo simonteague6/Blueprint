@@ -4,9 +4,29 @@ Blueprint preserves a learner's learning direction and self-reported knowledge.
 
 ## Language
 
+**Career direction**:
+The learner's broad, long-term aspiration for the kind of work or career they want. It may include multiple interests or uncertainty and provides optional context for their goals and learning roadmap.
+
+**Goal**:
+An intended outcome that gives the learner's efforts purpose, whether exploring interests or pursuing a career direction. Goals follow SMART—specific, measurable, achievable, relevant, and time-bound—and are not day-to-day to-do items.
+
+**Commitment**:
+A course, project, or other substantial effort the learner has chosen to undertake, optionally connected to one or more goals. An option merely being considered is not yet a commitment.
+_Avoid_: Learning activity, supporting activity
+
+**Commitment state**:
+Where a chosen effort stands: planned (not started), active (currently working on it), paused (stopped with intent to return), completed (finished the intended scope), or dropped (no longer intending to finish).
+
+**Progress note**:
+An optional dated note on a commitment that preserves where the learner left off and useful context for resuming. Earlier notes remain as a history, not a task list.
+
 **Topic**:
-A topic is a subject the learner can describe knowledge about, such as Python, decorators, CI/CD, or GitHub Actions. It can belong to broader topics and include more specific topics.
+A topic is a subject the learner can describe knowledge about, such as Python, decorators, CI/CD, or GitHub Actions. Topics form a hierarchy: each topic has at most one parent and may include more specific subtopics.
 _Avoid_: Main topic as a separate category
+
+**Lazy topic creation**:
+Topics are added only when needed to record the learner's proficiency or when the learner explicitly requests them. Adding a topic does not automatically add its possible subtopics.
+_Avoid_: Lazy loading
 
 **Proficiency**:
 Proficiency is an optional, self-reported rating of ability with a topic: none, beginner, intermediate, advanced, or expert. It does not describe active study, and ratings for related topics do not automatically determine it.
