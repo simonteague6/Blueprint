@@ -17,8 +17,16 @@ _Avoid_: Learning activity, supporting activity
 **Commitment state**:
 Where a chosen effort stands: planned (not started), active (currently working on it), paused (stopped with intent to return), completed (finished the intended scope), or dropped (no longer intending to finish).
 
-**Progress note**:
-An optional dated note on a commitment that preserves where the learner left off and useful context for resuming. Earlier notes remain as a history, not a task list.
+**Commitment type**:
+The kind of effort a commitment is: university course, course, certification, reading, video, practice, or project. Only university courses carry degree-planning details; the other types help the learner and agent scan and filter.
+_Avoid_: Other
+
+**Commitment scope**:
+The part of a course or other resource the learner intends to complete, such as selected chapters or modules. A commitment is completed when its scope is finished, not necessarily the whole resource.
+
+**Resume note**:
+One optional short note on a commitment recording where the learner left off, so they can pick it back up. A new note replaces the old one; it is not a history, task list, or notebook.
+_Avoid_: Progress note, next action, to-do
 
 **Topic**:
 A topic is a subject the learner can describe knowledge about, such as Python, decorators, CI/CD, or GitHub Actions. Topics form a hierarchy: each topic has at most one parent and may include more specific subtopics.
