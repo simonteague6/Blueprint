@@ -17,6 +17,12 @@ When the learner intends a goal to be reached. A goal is finished by its target 
 A course, project, or other substantial effort the learner has chosen to undertake, optionally connected to one or more goals. An option merely being considered is not yet a commitment.
 _Avoid_: Learning activity, supporting activity
 
+**Resource**:
+Material or an idea the learner saves for consideration or use, identified by a URL, a title, or both. Saving a resource does not imply an evaluation or a commitment to use it.
+
+**Resource evaluation**:
+A dated assessment of a resource's current suitability for the learner, distinguishing inspected material from material not inspected. Its recommendation does not commit the learner to using the resource.
+
 **Commitment state**:
 Where a chosen effort stands: planned (not started), active (currently working on it), paused (stopped with intent to return), completed (finished the intended scope), or dropped (no longer intending to finish).
 
