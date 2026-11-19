@@ -80,3 +80,15 @@ The learner has deep, nuanced understanding and can reason through complex or un
 **Unreported proficiency**:
 Proficiency is unreported when the learner has not provided a rating for a topic. Unreported is not a proficiency level.
 _Avoid_: Unknown proficiency, none
+
+**Agent surface**:
+One of the two parallel, self-contained ways an AI agent works with Blueprint on the learner's behalf: the MCP server, or the companion skill driving the command-line interface. Each is complete on its own; the learner picks one, and the human-facing interface is separate.
+_Avoid_: Layering the skill on top of the server
+
+**Companion skill**:
+The thin skill installed in an agent's skills directory to make the agent aware of Blueprint and route it to the agent manual. It is a router with its own orientation, valuable in itself, not the manual.
+_Avoid_: Skill-as-manual
+
+**Agent manual**:
+The complete behavioral rules for representing a learner in Blueprint—consent before changes, coarse-then-deep retrieval, no proficiency inferred from project mentions, no interruptions in unrelated sessions. Generated and printed by the installed command-line interface, so it always matches the shipped version.
+_Avoid_: SKILL.md body, static instructions
