@@ -1,0 +1,20 @@
+{
+  "name": "blueprint-synthesis-prototype",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "PROTOTYPE, throwaway: Blueprint Current Focus synthesis (issue #8). In-memory state only.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4329 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4339 --strictPort"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^7.0.0"
+  }
+}
