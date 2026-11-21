@@ -42,8 +42,14 @@ An optional rough rating of how much of the learner's time and effort a commitme
 _Avoid_: Capacity, difficulty, hours per week
 
 **Period**:
-A named stretch of time the learner defines, with a start and end date, such as a semester, a break, a quarter, or a month. Periods hold commitments, not goals. Periods may overlap, so a month can sit alongside the semester that contains it. There is only one kind of period: a semester is simply a period the learner named that way and placed university courses in. Blueprint imposes no calendar; a learner may define no periods at all.
+A named stretch of time the learner defines, with a start and end date, such as a semester, a break, a quarter, or a month. Periods hold commitments, not goals. Periods may overlap, so a month can sit alongside the semester that contains it. A period may be marked as a university period. Blueprint imposes no calendar; a learner may define no periods at all.
 _Avoid_: Semester or term as the general word, time block
+
+**University period**:
+A period the learner marks for university planning, whether a semester, quarter, summer session, or another stretch of time. Placing a university course in a period does not automatically make it a university period.
+
+**University projection**:
+A view of the learner's university-course commitments in marked university periods. It presents the same commitments and placements as the learning roadmap, not a separately maintained degree plan.
 
 **Placement**:
 The learner's choice of when to work on a commitment, expressed by putting it in one or more periods. Placement is optional: a commitment with no period has no decided timing, and there is no catch-all "later" period.

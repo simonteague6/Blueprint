@@ -642,7 +642,6 @@ function PeriodEditor({ p, commitments, onClose, onToggleUniversity }) {
       <div className="editor-field">
         <div className="meta-head">
           <span className="editor-label">University period</span>
-          <span className="proposed-tag">Proposed</span>
         </div>
         <label className="check period-check">
           <input
