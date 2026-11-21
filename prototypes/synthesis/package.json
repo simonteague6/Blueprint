@@ -3,11 +3,13 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "PROTOTYPE, throwaway: Blueprint Current Focus synthesis (issue #8). In-memory state only.",
+  "description": "PROTOTYPE, throwaway: Blueprint roadmap overlap (issue #9), based on the Current Focus synthesis. In-memory state only.",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4329 --strictPort",
+    "dev:overlap": "vite --host 127.0.0.1 --port 4340 --strictPort",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 4339 --strictPort"
+    "preview": "vite preview --host 127.0.0.1 --port 4339 --strictPort",
+    "preview:overlap": "vite preview --host 127.0.0.1 --port 4340 --strictPort"
   },
   "dependencies": {
     "react": "^19.0.0",

@@ -1,9 +1,10 @@
-// PROTOTYPE, throwaway. Blueprint Current Focus synthesis. State is in memory only.
+// PROTOTYPE, throwaway. Roadmap overlap and shared-state exploration.
+// State is in memory only. Variant A is the approved look.
 import { useEffect, useMemo, useState } from 'react';
 import {
-  TODAY, fmtDay, toMs, daysBetween, untilLabel, monthName,
-  goals, periods, periodById, isEnded, isCurrent, currentPeriod, windowPeriods,
-  TYPE_LABEL, initialCommitments, periodNotices, initialResources, initialTopics, LEVEL_FILL,
+  DATES, SCENARIOS, makeScenario, fmtDay, toMs, daysBetween, untilLabel, monthName,
+  goals, TYPE_LABEL, initialResources, initialTopics, LEVEL_FILL,
+  periodNotices, isEnded, isCurrent, currentPeriods, windowPeriods,
 } from './data.js';
 
 const VARIANTS = {
@@ -18,12 +19,24 @@ const VIEWS = [
   ['knowledge', 'Knowledge'],
   ['goals', 'Goals'],
 ];
+const DATE_STEPS = [
+  { id: 'before', label: 'Before', short: '15 Oct' },
+  { id: 'during', label: 'During', short: '19 Nov' },
+  { id: 'after', label: 'After', short: '5 Dec' },
+  { id: 'gap', label: 'Gap', short: '18 Aug' },
+];
+const DATE_NOTES = {
+  before: '15 Oct 2026 · before November starts; Fall 2026 is three weeks in.',
+  during: '19 Nov 2026 · inside Fall 2026 and, when present, November 2026.',
+  after: '5 Dec 2026 · November has ended; Fall 2026 is still running.',
+  gap: '18 Aug 2026 · between periods, so no period is current.',
+};
 
 function readParams() {
   const p = new URLSearchParams(location.search);
   const variant = VARIANTS[p.get('variant')] ? p.get('variant') : 'A';
   const view = VIEWS.some(([v]) => v === p.get('view')) ? p.get('view') : 'home';
-  return { variant, view, mode: p.get('mode') === 'projection' ? 'projection' : 'periods', res: p.get('res') };
+  return { variant, view, mode: p.get('mode') === 'projection' ? 'projection' : 'periods' };
 }
 
 function writeParams(s) {
@@ -34,11 +47,58 @@ function writeParams(s) {
   history.replaceState(null, '', `${location.pathname}?${p}`);
 }
 
+const listNames = (list) => list.map((p) => p.name).join(', ');
+const shortPeriodName = (name) => {
+  const monthYear = name.match(/^([A-Z][a-z]+) (\d{4})$/);
+  if (monthYear) return monthYear[1].slice(0, 3);
+  if (name === 'Winter break') return 'Winter';
+  return name;
+};
+const placementNames = (c, periods) =>
+  c.periods
+    .map((id) => periods.find((p) => p.id === id)?.name)
+    .filter(Boolean);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function selectable(id, onSelect, selected) {
+  return {
+    role: 'button',
+    tabIndex: 0,
+    'aria-pressed': selected,
+    onClick: () => onSelect(id),
+    onKeyDown: (e) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onSelect(id);
+      }
+    },
+  };
+}
+
 export default function App() {
   const [nav, setNav] = useState(readParams);
-  const [commitments, setCommitments] = useState(initialCommitments);
+  const [demo, setDemo] = useState(() => ({ ...makeScenario('overlap', DATES.during), selectedId: null }));
+  const [hideUni, setHideUni] = useState(false);
   const [openEnded, setOpenEnded] = useState(false);
-  const go = (patch) => setNav((s) => ({ ...s, ...patch }));
+  const [lastChange, setLastChange] = useState(
+    'Loaded Overlap at 19 Nov 2026. November 2026 (1–30 Nov) sits inside Fall 2026; both are current. CS 2124 and Club record-store app now appear in both Fall and November.'
+  );
+
+  const { scenario, periods, commitments, today, selectedId } = demo;
+  const selected = commitments.find((c) => c.id === selectedId) ?? null;
+  const notices = useMemo(() => periodNotices(commitments, periods, today), [commitments, periods, today]);
+  const current = useMemo(() => currentPeriods(today, periods), [today, periods]);
+  const visible = useMemo(() => windowPeriods(today, periods, 2), [today, periods]);
+  const projectionPeriods = useMemo(
+    () => periods.filter(
+      (p) => !isEnded(p, today) && commitments.some(
+        (c) => c.type === 'university' && c.state !== 'dropped' && c.state !== 'completed' && c.periods.includes(p.id)
+      )
+    ),
+    [periods, today, commitments]
+  );
+  const panelVisible = nav.view === 'roadmap' && nav.mode === 'projection' ? projectionPeriods : visible;
 
   useEffect(() => {
     writeParams(nav);
@@ -48,7 +108,7 @@ export default function App() {
   useEffect(() => {
     const keys = Object.keys(VARIANTS);
     const onKey = (e) => {
-      if (e.target.closest('input, select, textarea')) return;
+      if (e.target.closest('input, select, textarea, button')) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       setNav((s) => {
         const i = keys.indexOf(s.variant);
@@ -60,8 +120,125 @@ export default function App() {
     return () => removeEventListener('keydown', onKey);
   }, []);
 
-  const notices = useMemo(() => periodNotices(commitments), [commitments]);
-  const update = (id, patch) => setCommitments((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setDemo((d) => ({ ...d, selectedId: null }));
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [selectedId]);
+
+  const go = (patch) => setNav((s) => ({ ...s, ...patch }));
+
+  const changeScenario = (id) => {
+    const next = makeScenario(id, today);
+    setDemo({ ...next, selectedId: null });
+    setOpenEnded(false);
+    const nextCurrent = currentPeriods(today, next.periods);
+    const nextVisible = windowPeriods(today, next.periods, 2);
+    setLastChange(
+      id === 'overlap'
+        ? `Loaded Overlap at ${fmtDay(today)} 2026. Added November 2026 (1–30 Nov) inside Fall 2026 and placed CS 2124 + Club record-store app there. Current: ${listNames(nextCurrent) || 'none'}; visible: ${listNames(nextVisible)}.`
+        : `Loaded No overlap at ${fmtDay(today)} 2026. Removed November 2026; one period is current at a time. Current: ${listNames(nextCurrent) || 'none'}; visible: ${listNames(nextVisible)}.`
+    );
+  };
+
+  const changeDate = (key) => {
+    const iso = DATES[key];
+    const nextCurrent = currentPeriods(iso, periods);
+    const nextVisible = windowPeriods(iso, periods, 2);
+    const nextNotices = periodNotices(commitments, periods, iso);
+    const nov = periods.find((p) => p.id === 'nov26');
+    let msg = `${DATE_STEPS.find((d) => d.id === key).label} → ${fmtDay(iso)} 2026. Current: ${listNames(nextCurrent) || 'none'}. Visible: ${listNames(nextVisible) || 'none'}.`;
+    if (nov && isEnded(nov, iso) && !nextVisible.some((p) => p.id === 'nov26')) {
+      const n = nextNotices.filter((x) => x.period.id === 'nov26').length;
+      msg += n
+        ? ` November 2026 ended and holds ${plural(n, 'notice')}, so it stays as a stub.`
+        : ' November 2026 ended with no notices, so its column leaves the window.';
+    }
+    if (!nextCurrent.length) {
+      msg += ' No period contains today; Home shows the no-current header and still lists active commitments.';
+    }
+    setDemo((d) => ({ ...d, today: iso }));
+    setLastChange(msg);
+  };
+
+  const resetDemo = () => {
+    const next = makeScenario(scenario, DATES.during);
+    setDemo({ ...next, selectedId: null });
+    setOpenEnded(false);
+    setHideUni(false);
+    setLastChange(`Reset ${SCENARIOS[scenario].label} to 19 Nov 2026. Cleared selection, hide state and edits.`);
+  };
+
+  const selectCommitment = (id) => {
+    const c = commitments.find((x) => x.id === id);
+    if (!c) return;
+    const names = placementNames(c, periods);
+    setDemo((d) => ({ ...d, selectedId: id }));
+    setLastChange(
+      `Selected ${c.title} (${c.id}) · ${c.state} · ${plural(c.periods.length, 'placement')}${names.length ? ` (${names.join(', ')})` : ''}. Every visible appearance is highlighted.`
+    );
+  };
+
+  const closeEditor = () => setDemo((d) => ({ ...d, selectedId: null }));
+
+  const updateState = (id, state) => {
+    const c = commitments.find((x) => x.id === id);
+    if (!c) return;
+    const nextCommitments = commitments.map((x) => (x.id === id ? { ...x, state } : x));
+    const nextNotices = periodNotices(nextCommitments, periods, today).filter((n) => n.c.id === id);
+    const noticeText = nextNotices.length
+      ? `${plural(nextNotices.length, 'notice')}: ${nextNotices.map((n) => n.period.name).join(', ')}.`
+      : 'No notices.';
+    let msg = `${c.title} → ${state}. `;
+    if (state === 'active') msg += `Added to Current Focus; ${noticeText}`;
+    else if (state === 'planned') msg += `Removed from Current Focus; ${noticeText}`;
+    else if (state === 'dropped') msg += 'Removed from the board and Current Focus; placements are kept.';
+    setDemo((d) => ({
+      ...d,
+      commitments: nextCommitments,
+      selectedId: state === 'dropped' ? null : d.selectedId,
+    }));
+    setLastChange(msg);
+  };
+
+  const togglePlacement = (id, periodId) => {
+    const c = commitments.find((x) => x.id === id);
+    const p = periods.find((x) => x.id === periodId);
+    if (!c || !p) return;
+    const has = c.periods.includes(periodId);
+    const nextPeriodIds = has ? c.periods.filter((x) => x !== periodId) : [...c.periods, periodId];
+    const nextCommitments = commitments.map((x) => (x.id === id ? { ...x, periods: nextPeriodIds } : x));
+    const nextNotices = periodNotices(nextCommitments, periods, today).filter((n) => n.c.id === id);
+    const windowIds = visible.map((x) => x.id);
+    const appears = nextPeriodIds.filter((x) => windowIds.includes(x)).length;
+    const projectionText = c.type === 'university'
+      ? `University projection updates too (${appears} visible period${appears === 1 ? '' : 's'}).`
+      : 'Projection is unchanged for this non-university record.';
+    const noticeText = nextNotices.length
+      ? `Notices: ${nextNotices.map((n) => n.period.name).join(', ')}.`
+      : 'No notices.';
+    setDemo((d) => ({ ...d, commitments: nextCommitments }));
+    setLastChange(
+      `${c.title}: ${has ? 'removed from' : 'added to'} ${p.name}. ${plural(nextPeriodIds.length, 'placement')}; appears in ${appears} visible column${appears === 1 ? '' : 's'}. ${noticeText} ${projectionText}`
+    );
+  };
+
+  const toggleHideUni = () => {
+    const visibleIds = visible.map((p) => p.id);
+    const hidden = commitments.filter(
+      (c) => c.type === 'university' && c.state !== 'dropped' && c.state !== 'completed'
+        && (c.periods.length === 0 || c.periods.some((id) => visibleIds.includes(id)))
+    ).length;
+    setHideUni((v) => !v);
+    setLastChange(
+      !hideUni
+        ? `Hid ${plural(hidden, 'university course')} from the visible Periods columns. Records, placements and University projection are unchanged.`
+        : 'Showing university courses in Periods again. No records changed.'
+    );
+  };
 
   const openRoadmapAt = () => {
     setOpenEnded(true);
@@ -71,6 +248,23 @@ export default function App() {
   return (
     <div className="app" data-view={nav.view}>
       {nav.variant === 'C' && <DrawingFrame />}
+
+      <DemoPanel
+        scenario={scenario}
+        today={today}
+        selected={selected}
+        current={current}
+        visible={panelVisible}
+        view={nav.view}
+        mode={nav.mode}
+        hideUni={hideUni}
+        lastChange={lastChange}
+        periods={periods}
+        onScenario={changeScenario}
+        onDate={changeDate}
+        onReset={resetDemo}
+      />
+
       <header className="top">
         <span className="mark" aria-label="Blueprint">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -89,12 +283,20 @@ export default function App() {
       </header>
 
       <main className={`view view-${nav.view}`}>
-        {nav.view === 'home' && <Home commitments={commitments} notices={notices} onNotices={openRoadmapAt} />}
+        {nav.view === 'home' && (
+          <Home
+            commitments={commitments} notices={notices} periods={periods} today={today}
+            selectedId={selectedId} onSelect={selectCommitment} onNotices={openRoadmapAt}
+          />
+        )}
         {nav.view === 'roadmap' && (
           <Roadmap
-            commitments={commitments} notices={notices} update={update}
+            commitments={commitments} notices={notices} periods={periods} today={today}
+            selectedId={selectedId} onSelect={selectCommitment}
             mode={nav.mode} setMode={(mode) => go({ mode })}
+            hideUni={hideUni} onHideUni={toggleHideUni}
             openEnded={openEnded} setOpenEnded={setOpenEnded}
+            updateState={updateState}
           />
         )}
         {nav.view === 'resources' && <Resources commitments={commitments} />}
@@ -102,9 +304,149 @@ export default function App() {
         {nav.view === 'goals' && <Goals commitments={commitments} />}
       </main>
 
+      {selected && (
+        <CommitmentEditor
+          c={selected} periods={periods} today={today} visible={visible}
+          onClose={closeEditor} onState={updateState} onPlacement={togglePlacement}
+        />
+      )}
+
       <div className="corner">synthesis · claude-agent/opus</div>
       <Switcher variant={nav.variant} set={(variant) => go({ variant })} />
     </div>
+  );
+}
+
+/* ---------- prototype controls ---------- */
+
+function DemoPanel({
+  scenario, today, selected, current, visible, view, mode, hideUni, lastChange, periods,
+  onScenario, onDate, onReset,
+}) {
+  const missing = selected
+    ? selected.periods.filter((id) => !periods.some((p) => p.id === id))
+    : [];
+  return (
+    <section className="demo" aria-label="Prototype controls">
+      <header className="demo-head">
+        <span className="demo-kicker"><i aria-hidden="true" /> Prototype controls</span>
+        <span className="demo-sub">In-memory state · fixture data, not verified</span>
+        <button className="btn demo-reset" onClick={onReset}>Reset</button>
+      </header>
+
+      <div className="demo-controls">
+        <div className="demo-control">
+          <span className="demo-label">Scenario</span>
+          <div className="segmented" role="tablist" aria-label="Overlap scenario">
+            {Object.values(SCENARIOS).map((s) => (
+              <button
+                key={s.id} role="tab" aria-selected={scenario === s.id}
+                onClick={() => onScenario(s.id)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <p className="demo-desc">{SCENARIOS[scenario].note}</p>
+        </div>
+
+        <div className="demo-control">
+          <span className="demo-label">Date</span>
+          <div className="segmented date-steps" role="tablist" aria-label="Demo date">
+            {DATE_STEPS.map((d) => (
+              <button
+                key={d.id} role="tab" aria-selected={today === DATES[d.id]}
+                onClick={() => onDate(d.id)} title={DATE_NOTES[d.id]}
+              >
+                {d.label}<span className="date-short">{d.short}</span>
+              </button>
+            ))}
+          </div>
+          <p className="demo-desc">{DATE_NOTES[DATE_STEPS.find((d) => today === DATES[d.id])?.id ?? 'during']}</p>
+        </div>
+      </div>
+
+      <div className="demo-readout">
+        <div className="demo-changed">
+          <span className="demo-label">What changed</span>
+          <p aria-live="polite">{lastChange}</p>
+        </div>
+        <dl className="demo-state">
+          <div>
+            <dt>Selected</dt>
+            <dd>{selected ? `${selected.id} · ${selected.state} · ${selected.periods.join(', ') || 'no periods'}` : 'none'}</dd>
+          </div>
+          <div><dt>Current</dt><dd>{listNames(current) || 'none'}</dd></div>
+          <div><dt>Visible</dt><dd>{listNames(visible) || 'none'}</dd></div>
+          <div><dt>View</dt><dd>{VIEWS.find(([id]) => id === view)?.[1] ?? view}{view === 'roadmap' && mode === 'projection' ? ' · projection' : ''}{view === 'roadmap' && mode === 'periods' && hideUni ? ' · Periods uni hidden' : ''}</dd></div>
+          {missing.length > 0 && <div><dt>Missing</dt><dd>{missing.join(', ')}</dd></div>}
+        </dl>
+      </div>
+
+      <p className="demo-hint">Click any card or projection row to edit state and placements. One record stays highlighted in every column.</p>
+    </section>
+  );
+}
+
+/* ---------- commitment editor ---------- */
+
+function CommitmentEditor({ c, periods, today, visible, onClose, onState, onPlacement }) {
+  const placed = c.periods.filter((id) => periods.some((p) => p.id === id));
+  const missing = c.periods.filter((id) => !periods.some((p) => p.id === id));
+  const windowIds = visible.map((p) => p.id);
+  const appearing = placed.filter((id) => windowIds.includes(id));
+  const names = (ids) => ids.map((id) => periods.find((p) => p.id === id)?.name).filter(Boolean).join(', ');
+
+  return (
+    <aside className="editor" aria-label={`${c.title} detail`}>
+      <header className="editor-head">
+        <span className="label">Commitment</span>
+        <button className="editor-close" onClick={onClose} aria-label="Close detail">×</button>
+      </header>
+
+      <h2>{c.title}</h2>
+      <div className="editor-meta">
+        <TypeMark c={c} />
+        <Workload level={c.workload} />
+        <StateChip c={c} />
+      </div>
+      {c.type === 'university' && (
+        <p className="editor-credits"><span className="num">{c.credits}</span> credits · sample fixture</p>
+      )}
+
+      <div className="editor-field">
+        <span className="editor-label">State</span>
+        <div className="segmented editor-state">
+          <button aria-selected={c.state === 'active'} onClick={() => onState(c.id, 'active')}>Active</button>
+          <button aria-selected={c.state === 'planned'} onClick={() => onState(c.id, 'planned')}>Planned</button>
+        </div>
+        {c.state === 'paused' && <p className="editor-note">Currently paused. Choosing Active or Planned changes it.</p>}
+      </div>
+
+      <div className="editor-field">
+        <span className="editor-label">Periods <span className="num">{placed.length}</span></span>
+        <div className="check-list">
+          {periods.map((p) => (
+            <label className="check" key={p.id}>
+              <input
+                type="checkbox" checked={placed.includes(p.id)}
+                onChange={() => onPlacement(c.id, p.id)}
+              />
+              <span className="check-name">{p.name}</span>
+              <span className="dates">{fmtDay(p.start)} – {fmtDay(p.end)}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <p className="editor-note">
+        Appears in {plural(appearing.length, 'visible column')}{appearing.length ? `: ${names(appearing)}` : ''}.
+        Changes apply to Home, Roadmap, notices and projection.
+      </p>
+      {missing.length > 0 && (
+        <p className="editor-warn">Missing periods kept but not shown: {missing.join(', ')}.</p>
+      )}
+    </aside>
   );
 }
 
@@ -132,13 +474,21 @@ function DrawingFrame() {
   );
 }
 
-const placementLabel = (c) => {
-  if (!c.periods.length) return 'No period decided';
-  return c.periods.map((id) => periodById(id).name).join(' + ');
+const placementLabel = (c, periods) => {
+  const names = placementNames(c, periods);
+  if (names.length) return names.join(' + ');
+  return c.periods.length ? 'Missing period' : 'No period decided';
 };
 
 function TypeMark({ c }) {
   return <span className="type">{c.type === 'university' ? c.code : TYPE_LABEL[c.type]}</span>;
+}
+
+function StateChip({ c }) {
+  if (c.state === 'active') return <span className="state active">Active</span>;
+  if (c.state === 'planned') return <span className="state planned">Planned</span>;
+  if (c.state === 'paused') return <span className="state paused">Paused</span>;
+  return null;
 }
 
 function Workload({ level }) {
@@ -157,99 +507,176 @@ const goalNames = (c) => (c.goals.length ? c.goals.map((g) => goals.find((x) => 
 
 /* ---------- Home ---------- */
 
-function Home({ commitments, notices, onNotices }) {
+function Home({ commitments, notices, periods, today, selectedId, onSelect, onNotices }) {
   const active = commitments
     .filter((c) => c.state === 'active')
     .sort((a, b) => ((a.touched ?? '') < (b.touched ?? '') ? 1 : -1));
   return (
     <>
-      <PeriodHeader notices={notices} onNotices={onNotices} />
+      <PeriodHeader notices={notices} periods={periods} today={today} onNotices={onNotices} />
       <section className="focus" aria-label="Active commitments">
         <h2 className="label">Active <span className="num">{active.length}</span></h2>
         <ol className="stack">
-          {active.map((c) => (
-            <li key={c.id} className="card">
-              <div className="card-head">
-                <h3>{c.title}</h3>
-                <TypeMark c={c} />
-              </div>
-              {c.resume && <p className="resume">{c.resume}</p>}
-              <div className="badges">
-                <span className={`badge ${c.periods.length ? '' : 'undecided'}`}>{placementLabel(c)}</span>
-                <Workload level={c.workload} />
-                <span className="goals">{goalNames(c)}</span>
-              </div>
-            </li>
-          ))}
+          {active.map((c) => {
+            const selected = c.id === selectedId;
+            return (
+              <li key={c.id}>
+                <article className={`card ${selected ? 'selected' : ''}`} {...selectable(c.id, onSelect, selected)}>
+                  <div className="card-head">
+                    <h3>{c.title}</h3>
+                    <TypeMark c={c} />
+                  </div>
+                  {c.resume && <p className="resume">{c.resume}</p>}
+                  <div className="badges">
+                    <span className={`badge ${c.periods.length ? '' : 'undecided'}`}>{placementLabel(c, periods)}</span>
+                    <Workload level={c.workload} />
+                    <span className="goals">{goalNames(c)}</span>
+                  </div>
+                </article>
+              </li>
+            );
+          })}
         </ol>
       </section>
     </>
   );
 }
 
-function PeriodHeader({ notices, onNotices }) {
-  const cur = currentPeriod();
-  const win = windowPeriods(2);
-  const left = daysBetween(TODAY, cur.end);
-  const endedWithLeftovers = periods.filter((p) => isEnded(p) && notices.some((n) => n.period.id === p.id));
-  const shown = [...endedWithLeftovers, ...win];
+function PeriodHeader({ notices, periods, today, onNotices }) {
+  const current = currentPeriods(today, periods);
+  const win = windowPeriods(today, periods, 2);
+  const endedWithLeftovers = periods.filter((p) => isEnded(p, today) && notices.some((n) => n.period.id === p.id));
+  const shown = [...endedWithLeftovers, ...win].filter(
+    (p, i, all) => all.findIndex((x) => x.id === p.id) === i
+  );
+  const future = win.filter((p) => p.start > today);
 
-  // Ended periods with leftovers show as a stub clipped to the left edge.
-  const DAY = 86400000;
-  const curStart = toMs(cur.start);
-  const start = endedWithLeftovers.length ? curStart - 50 * DAY : Date.UTC(+cur.start.slice(0, 4), +cur.start.slice(5, 7) - 1, 1);
-  const end = toMs(win[win.length - 1].end) + 7 * DAY;
-  const pct = (iso) => Math.max(0, ((toMs(iso) - start) / (end - start)) * 100);
-
-  const months = [];
-  const firstTick = new Date(start);
-  if (firstTick.getUTCDate() !== 1) firstTick.setUTCMonth(firstTick.getUTCMonth() + 1, 1);
-  for (let d = firstTick; d.getTime() < end; d.setUTCMonth(d.getUTCMonth() + 1)) {
-    months.push({ m: d.getUTCMonth(), y: d.getUTCFullYear(), at: ((d.getTime() - start) / (end - start)) * 100 });
+  if (!shown.length) {
+    return (
+      <section className="period" aria-label="Period">
+        <div className="period-title"><h1>No periods</h1><span className="dates">{fmtDay(today)} 2026</span></div>
+        <p className="period-empty">No periods in this window. Active commitments still show below.</p>
+      </section>
+    );
   }
-  const elapsed = (daysBetween(cur.start, TODAY) / daysBetween(cur.start, cur.end)) * 100;
 
   return (
-    <section className="period" aria-label="Current period">
-      <div className="period-title">
-        <h1>{cur.name}</h1>
-        <span className="dates">{fmtDay(cur.start)} – {fmtDay(cur.end)}</span>
-        <span className="left"><span className="num">{left}</span> days left</span>
+    <section className="period" aria-label="Current periods">
+      <div className="period-heads">
+        {current.length === 0 ? (
+          <div className="period-title">
+            <h1>No current period</h1>
+            <span className="dates">{fmtDay(today)} 2026</span>
+          </div>
+        ) : current.map((p, i) => (
+          <div className={`period-title ${i > 0 ? 'sub' : ''}`} key={p.id}>
+            {i > 0 && <span className="also-current">also current</span>}
+            {i === 0 ? <h1>{p.name}</h1> : <h2>{p.name}</h2>}
+            <span className="dates">{fmtDay(p.start)} – {fmtDay(p.end)}</span>
+            <span className="left"><span className="num">{daysBetween(today, p.end)}</span> days left</span>
+          </div>
+        ))}
       </div>
+      {current.length === 0 && (
+        <p className="period-empty">No period contains today. Active commitments still show below.</p>
+      )}
 
-      <div className="strip">
-        <div className="months">
+      <PeriodStrip shown={shown} notices={notices} today={today} onNotices={onNotices} />
+      <ul className="next-narrow">
+        {future.map((p) => <li key={p.id}>{p.name} <span className="num">{untilLabel(p.start, today)}</span></li>)}
+      </ul>
+    </section>
+  );
+}
+
+function PeriodStrip({ shown, notices = [], today, onNotices, showNotes = true }) {
+  if (!shown.length) return null;
+
+  const DAY = 86400000;
+  const min = Math.min(...shown.map((p) => toMs(p.start)), toMs(today));
+  const max = Math.max(...shown.map((p) => toMs(p.end)), toMs(today));
+  const minDate = new Date(min);
+  const maxDate = new Date(max);
+  const start = Date.UTC(minDate.getUTCFullYear(), minDate.getUTCMonth(), 1);
+  const end = Date.UTC(maxDate.getUTCFullYear(), maxDate.getUTCMonth() + 1, 1) + 7 * DAY;
+  const pct = (iso) => Math.max(0, Math.min(100, ((toMs(iso) - start) / (end - start)) * 100));
+
+  const months = [];
+  const tick = new Date(start);
+  while (tick.getTime() < end) {
+    months.push({
+      m: tick.getUTCMonth(),
+      y: tick.getUTCFullYear(),
+      at: ((tick.getTime() - start) / (end - start)) * 100,
+    });
+    tick.setUTCMonth(tick.getUTCMonth() + 1, 1);
+  }
+
+  // Greedy lane packing: a bar joins the first lane whose latest bar has ended.
+  const lanes = [];
+  [...shown]
+    .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? -1 : 1))
+    .forEach((p) => {
+      const lane = lanes.find((l) => l[l.length - 1].end < p.start);
+      if (lane) lane.push(p);
+      else lanes.push([p]);
+    });
+
+  return (
+    <div className="strip">
+      <div className="plot">
+        <div className="months" aria-hidden="true">
           {months.filter((m) => m.at < 94).map((m) => (
             <span key={`${m.y}-${m.m}`} style={{ left: `${m.at}%` }}>
               {monthName(m.m)}{m.m === 0 ? ` ’${String(m.y).slice(2)}` : ''}
             </span>
           ))}
         </div>
-        <div className="lane">
-          {months.map((m) => <i key={`t${m.y}-${m.m}`} className="tick" style={{ left: `${m.at}%` }} />)}
-          {shown.map((p) => (
-            <div
-              key={p.id}
-              className={`bar ${isCurrent(p) ? 'current' : isEnded(p) ? 'ended' : 'future'}`}
-              style={{ left: `${pct(p.start)}%`, width: `${pct(p.end) - pct(p.start)}%`, '--elapsed': `${elapsed}%` }}
-              title={`${p.name} · ${fmtDay(p.start)} – ${fmtDay(p.end)}`}
-            >
-              <span className="bar-name">{p.name}</span>
+        <div className="lanes">
+          {lanes.map((lane, i) => (
+            <div className="lane" key={i}>
+              {lane.map((p) => {
+                const state = isCurrent(p, today) ? 'current' : isEnded(p, today) ? 'ended' : 'future';
+                const width = pct(p.end) - pct(p.start);
+                const elapsed = isCurrent(p, today)
+                  ? Math.max(0, Math.min(100, (daysBetween(p.start, today) / daysBetween(p.start, p.end)) * 100))
+                  : 0;
+                const wide = width >= 11;
+                const label = wide ? p.name : shortPeriodName(p.name);
+                return (
+                  <div
+                    key={p.id}
+                    className={`bar ${state} ${wide ? '' : 'short'}`}
+                    style={{
+                      left: `${pct(p.start)}%`, width: `calc(${width}% - 1px)`,
+                      '--elapsed': `${elapsed}%`,
+                    }}
+                    title={`${p.name} · ${fmtDay(p.start)} – ${fmtDay(p.end)}`}
+                  >
+                    <span className="bar-name">{label}</span>
+                  </div>
+                );
+              })}
             </div>
           ))}
-          <div className="today" style={{ left: `${pct(TODAY)}%` }}>
-            <span>{fmtDay(TODAY)}</span>
-          </div>
         </div>
+        <div className="ticks" aria-hidden="true">
+          {months.map((m) => <i key={`t${m.y}-${m.m}`} style={{ left: `${m.at}%` }} />)}
+        </div>
+        <div className="today" style={{ left: `${pct(today)}%` }} title={`Today · ${fmtDay(today)} 2026`}>
+          <span className="sr-only">Today {fmtDay(today)}</span>
+        </div>
+      </div>
+      {showNotes && (
         <div className="notes">
           {shown.map((p) => {
             const n = notices.filter((x) => x.period.id === p.id).length;
-            const future = p.start > TODAY;
-            if (!future && !n) return null;
+            const futurePeriod = p.start > today;
+            if (!futurePeriod && !n) return null;
             return (
               <span key={p.id} className="note-at" style={{ left: `${pct(p.start)}%` }}>
-                {future ? (
-                  <span className="num until">{untilLabel(p.start)}</span>
+                {futurePeriod ? (
+                  <span className="num until">{untilLabel(p.start, today)}</span>
                 ) : (
                   <button className="notice-count" onClick={onNotices}>{n} {n === 1 ? 'notice' : 'notices'}</button>
                 )}
@@ -257,24 +684,37 @@ function PeriodHeader({ notices, onNotices }) {
             );
           })}
         </div>
-      </div>
-      <ul className="next-narrow">
-        {win.slice(1).map((p) => <li key={p.id}>{p.name} <span className="num">{untilLabel(p.start)}</span></li>)}
-      </ul>
-    </section>
+      )}
+    </div>
   );
 }
 
 /* ---------- Roadmap ---------- */
 
-function Roadmap({ commitments, notices, update, mode, setMode, openEnded, setOpenEnded }) {
-  const [hideUni, setHideUni] = useState(false);
-  const win = windowPeriods(2);
-  const visible = commitments.filter((c) => c.state !== 'dropped' && c.state !== 'completed' && !(hideUni && c.type === 'university'));
-  const noticeFor = (c) => notices.find((n) => n.c.id === c.id);
-  const ended = periods.filter((p) => isEnded(p) && notices.some((n) => n.period.id === p.id));
-  const undecided = visible.filter((c) => c.periods.length === 0);
+function Roadmap({
+  commitments, notices, periods, today, selectedId, onSelect,
+  mode, setMode, hideUni, onHideUni, openEnded, setOpenEnded, updateState,
+}) {
+  const win = windowPeriods(today, periods, 2);
+  const visible = commitments.filter(
+    (c) => c.state !== 'dropped' && c.state !== 'completed' && !(hideUni && c.type === 'university')
+  );
+  const noticeFor = (c, periodId) =>
+    notices.find((n) => n.c.id === c.id && (!periodId || n.period.id === periodId));
+  const ended = periods.filter(
+    (p) => isEnded(p, today) && notices.some(
+      (n) => n.period.id === p.id && visible.some((c) => c.id === n.c.id)
+    )
+  );
+  const placedInKnown = (c) => c.periods.some((id) => periods.some((p) => p.id === id));
+  const undecided = visible.filter((c) => !placedInKnown(c));
   const inPeriod = (p) => visible.filter((c) => c.periods.includes(p.id));
+  const current = currentPeriods(today, periods);
+  const stripShown = [...ended, ...win].filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i);
+  const template = [
+    ...ended.map(() => (openEnded ? 'minmax(0, 1fr)' : '96px')),
+    ...win.map(() => 'minmax(0, 1fr)'),
+  ].join(' ');
 
   return (
     <>
@@ -286,35 +726,78 @@ function Roadmap({ commitments, notices, update, mode, setMode, openEnded, setOp
         </div>
         {mode === 'periods' && (
           <label className="toggle">
-            <input type="checkbox" checked={hideUni} onChange={(e) => setHideUni(e.target.checked)} />
+            <input type="checkbox" checked={hideUni} onChange={onHideUni} />
             <span className="switch" aria-hidden="true" />
             Hide university courses
           </label>
         )}
       </div>
 
-      {mode === 'projection' ? <Projection commitments={commitments} /> : (
+      {mode === 'projection' ? (
+        <Projection
+          commitments={commitments} periods={periods} today={today}
+          selectedId={selectedId} onSelect={onSelect}
+        />
+      ) : (
         <>
-          <div className={`board ${ended.length ? 'has-ended' : ''} ${openEnded ? 'ended-open' : ''}`}>
-            {ended.map((p) => {
-              const items = inPeriod(p).filter((c) => noticeFor(c));
-              return openEnded ? (
-                <PeriodColumn key={p.id} p={p} items={items} noticeFor={noticeFor} update={update} win={win}
-                  onCollapse={() => setOpenEnded(false)} />
-              ) : (
-                <button key={p.id} className="ended-stub" onClick={() => setOpenEnded(true)} aria-expanded="false">
-                  <span className="stub-name">{p.name}</span>
-                  <span className="stub-count"><span className="num">{items.length}</span> {items.length === 1 ? 'notice' : 'notices'}</span>
-                </button>
-              );
-            })}
-            {win.map((p) => <PeriodColumn key={p.id} p={p} items={inPeriod(p)} noticeFor={noticeFor} update={update} win={win} />)}
-          </div>
+          {stripShown.length > 0 && (
+            <section className="roadmap-timeline" aria-label="Period timeline">
+              <div className="roadmap-timeline-head">
+                <span className="label">Timeline</span>
+                <span className="rule-note">all current + next 2</span>
+                <span className="window-count">{plural(current.length, 'current period')} · {win.length} in window</span>
+              </div>
+              <PeriodStrip shown={stripShown} notices={notices} today={today} showNotes={false} />
+            </section>
+          )}
+
+          {hideUni && (
+            <p className="view-only-note">
+              View only · university courses hidden here; records and University projection unchanged.
+            </p>
+          )}
+
+          {!template ? (
+            <p className="empty-window">No periods in this window. Move the date or switch scenario.</p>
+          ) : (
+            <div
+              className={`board ${ended.length ? 'has-ended' : ''} ${openEnded ? 'ended-open' : ''}`}
+              style={{ '--board-template': template }}
+            >
+              {ended.map((p) => {
+                const items = inPeriod(p).filter((c) => noticeFor(c, p.id));
+                return openEnded ? (
+                  <PeriodColumn
+                    key={p.id} p={p} items={items} noticeFor={(c) => noticeFor(c, p.id)}
+                    updateState={updateState} selectedId={selectedId} onSelect={onSelect}
+                    today={today} periods={periods} onCollapse={() => setOpenEnded(false)}
+                  />
+                ) : (
+                  <button key={p.id} className="ended-stub" onClick={() => setOpenEnded(true)} aria-expanded="false">
+                    <span className="stub-name">{p.name}</span>
+                    <span className="stub-count"><span className="num">{items.length}</span> {items.length === 1 ? 'notice' : 'notices'}</span>
+                  </button>
+                );
+              })}
+              {win.map((p) => (
+                <PeriodColumn
+                  key={p.id} p={p} items={inPeriod(p)} noticeFor={(c) => noticeFor(c, p.id)}
+                  updateState={updateState} selectedId={selectedId} onSelect={onSelect}
+                  today={today} periods={periods}
+                />
+              ))}
+            </div>
+          )}
 
           <section className="undecided-row" aria-label="No period decided">
             <h2 className="label">No period decided <span className="num">{undecided.length}</span></h2>
             <div className="undecided-grid">
-              {undecided.map((c) => <RoadCard key={c.id} c={c} notice={noticeFor(c)} update={update} win={win} />)}
+              {undecided.map((c) => (
+                <RoadCard
+                  key={c.id} c={c} period={null} notice={null} updateState={updateState}
+                  periods={periods} selectedId={selectedId} onSelect={onSelect}
+                />
+              ))}
             </div>
           </section>
         </>
@@ -323,79 +806,118 @@ function Roadmap({ commitments, notices, update, mode, setMode, openEnded, setOp
   );
 }
 
-function PeriodColumn({ p, items, noticeFor, update, win, onCollapse }) {
-  const state = isCurrent(p) ? 'current' : isEnded(p) ? 'ended' : 'future';
+function PeriodColumn({ p, items, noticeFor, updateState, selectedId, onSelect, today, periods, onCollapse }) {
+  const state = isCurrent(p, today) ? 'current' : isEnded(p, today) ? 'ended' : 'future';
   return (
     <section className={`col ${state}`} aria-label={p.name}>
       <header className="col-head">
         <h2>{p.name}</h2>
         <span className="dates">{fmtDay(p.start)} – {fmtDay(p.end)}</span>
+        {state === 'current' && <span className="current-mark"><i aria-hidden="true" />Current</span>}
         {onCollapse && <button className="link" onClick={onCollapse} aria-label={`Collapse ${p.name}`}>Hide</button>}
       </header>
       <div className="col-body">
         {items.length === 0 && <p className="empty">Nothing placed</p>}
-        {items.map((c) => <RoadCard key={c.id} c={c} notice={noticeFor(c)} update={update} win={win} />)}
+        {items.map((c) => (
+          <RoadCard
+            key={c.id} c={c} period={p} notice={noticeFor(c)} updateState={updateState}
+            periods={periods} selectedId={selectedId} onSelect={onSelect}
+          />
+        ))}
       </div>
     </section>
   );
 }
 
-function RoadCard({ c, notice, update, win }) {
-  const moveTargets = [...win.filter((p) => !c.periods.includes(p.id)), null];
+function RoadCard({ c, period, notice, updateState, periods, selectedId, onSelect }) {
+  const selected = c.id === selectedId;
+  const otherPeriods = c.periods
+    .filter((id) => id !== period?.id)
+    .map((id) => periods.find((p) => p.id === id))
+    .filter(Boolean);
   return (
-    <article className={`rcard state-${c.state} ${notice ? 'has-notice' : ''}`}>
+    <article className={`rcard state-${c.state} ${notice ? 'has-notice' : ''} ${selected ? 'selected' : ''}`} {...selectable(c.id, onSelect, selected)}>
       <div className="rcard-head">
         <h3>{c.title}</h3>
-        {c.state !== 'planned' && <span className={`state ${c.state}`}>{c.state === 'active' ? 'Active' : 'Paused'}</span>}
+        <StateChip c={c} />
       </div>
       <div className="rcard-meta">
         <TypeMark c={c} />
         <Workload level={c.workload} />
       </div>
       {notice && (
-        <div className="notice">
+        <div className="notice" onClick={(e) => e.stopPropagation()}>
           <span className="notice-text">
             {notice.kind === 'not-started' ? 'Not started' : `Unfinished · ${notice.period.name} ended`}
           </span>
           <div className="notice-actions">
-            {c.state !== 'active' && <button className="btn primary" onClick={() => update(c.id, { state: 'active', touched: TODAY })}>Start</button>}
-            <span className="select-wrap"><select
-              className="btn" value="" aria-label={`Move ${c.title}`}
-              onChange={(e) => update(c.id, { periods: e.target.value === 'none' ? [] : [e.target.value] })}
-            >
-              <option value="" disabled>Move</option>
-              {moveTargets.map((p) => <option key={p ? p.id : 'none'} value={p ? p.id : 'none'}>{p ? p.name : 'No period decided'}</option>)}
-            </select></span>
-            <button className="btn" onClick={() => update(c.id, { state: 'dropped' })}>Drop</button>
+            {c.state !== 'active' && <button className="btn primary" onClick={() => updateState(c.id, 'active')}>Start</button>}
+            <button className="btn" onClick={() => onSelect(c.id)}>Periods</button>
+            <button className="btn" onClick={() => updateState(c.id, 'dropped')}>Drop</button>
           </div>
         </div>
+      )}
+      {otherPeriods.length > 0 && (
+        <p className="same">
+          Same commitment · also in {otherPeriods.map((p) => p.name).join(', ')}
+        </p>
       )}
     </article>
   );
 }
 
-function Projection({ commitments }) {
-  const uni = commitments.filter((c) => c.type === 'university' && c.state !== 'dropped');
-  const sems = periods.filter((p) => !isEnded(p) && uni.some((c) => c.periods.includes(p.id)));
-  const total = uni.filter((c) => c.periods.some((id) => sems.some((s) => s.id === id))).reduce((n, c) => n + c.credits, 0);
+function Projection({ commitments, periods, today, selectedId, onSelect }) {
+  const uni = commitments.filter(
+    (c) => c.type === 'university' && c.state !== 'dropped' && c.state !== 'completed'
+  );
+  const sems = periods.filter((p) => !isEnded(p, today) && uni.some((c) => c.periods.includes(p.id)));
+  const total = uni
+    .filter((c) => c.periods.some((id) => sems.some((s) => s.id === id)))
+    .reduce((n, c) => n + c.credits, 0);
+  const multi = uni
+    .map((c) => ({ c, ids: c.periods.filter((id) => sems.some((s) => s.id === id)) }))
+    .filter((x) => x.ids.length > 1);
+
+  if (!sems.length) {
+    return <p className="empty-window">No university courses in the current window. Change the date or scenario.</p>;
+  }
+
   return (
     <div className="projection">
-      <div className="proj-grid">
+      <div className="proj-summary">
+        {multi.length > 0 ? (
+          <p className="proj-note">
+            {multi.map(({ c, ids }) => (
+              `${c.code} (${ids.map((id) => periods.find((p) => p.id === id)?.name).join(' + ')})`
+            )).join(', ')}: per-period credits include each placement, the grand total counts each record once.
+          </p>
+        ) : <span />}
+        <p className="proj-total"><span className="num">{total}</span> credits across {plural(sems.length, 'period')}</p>
+      </div>
+      <div className="proj-grid" style={{ '--proj-cols': sems.length }}>
         {sems.map((p) => {
           const items = uni.filter((c) => c.periods.includes(p.id));
           const cr = items.reduce((n, c) => n + c.credits, 0);
+          const current = isCurrent(p, today);
           return (
-            <section key={p.id} className={`proj-col ${isCurrent(p) ? 'current' : ''}`} aria-label={p.name}>
+            <section key={p.id} className={`proj-col ${current ? 'current' : ''}`} aria-label={p.name}>
               <header className="col-head">
                 <h2>{p.name}</h2>
                 <span className="dates"><span className="num">{cr}</span> cr</span>
+                {current && <span className="current-mark"><i aria-hidden="true" />Current</span>}
               </header>
               <ul>
                 {items.map((c) => (
                   <li key={c.id}>
-                    <span className="code">{c.code}</span>
-                    <span className="ptitle">{c.title}</span>
-                    <span className="num cr">{c.credits}</span>
+                    <button
+                      className={`proj-row ${c.id === selectedId ? 'selected' : ''}`}
+                      onClick={() => onSelect(c.id)}
+                      aria-pressed={c.id === selectedId}
+                    >
+                      <span className="code">{c.code}</span>
+                      <span className="ptitle">{c.title}</span>
+                      <span className="num cr">{c.credits}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -403,7 +925,6 @@ function Projection({ commitments }) {
           );
         })}
       </div>
-      <p className="proj-total"><span className="num">{total}</span> credits across {sems.length} semesters</p>
     </div>
   );
 }
@@ -442,7 +963,7 @@ function Resources({ commitments }) {
           <dt>Saved</dt><dd className="num">{fmtDay(r.saved)} 2026</dd>
           <dt>Commitment</dt><dd>{linked ? `${linked.title} · ${linked.state}` : '—'}</dd>
         </dl>
-        {r.evaluation ? (
+        {r.evaluation && (
           <>
             <h3 className="label">Evaluation <span className="num">{fmtDay(r.evaluation.date)}</span></h3>
             <dl className="facts eval-dl">
@@ -451,7 +972,7 @@ function Resources({ commitments }) {
               ))}
             </dl>
           </>
-        ) : null}
+        )}
       </section>
     </div>
   );

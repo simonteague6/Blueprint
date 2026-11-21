@@ -1,58 +1,75 @@
-# Synthesis prototype: design notes
+# Roadmap overlap prototype: design notes
 
-Throwaway. Run with `npm install && npm run dev`, then open `http://127.0.0.1:4329/?variant=A`. URL params: `variant=A|B|C`, `view=home|roadmap|resources|knowledge|goals`, `mode=projection` (roadmap). ← and → cycle variants unless a form control has focus.
+Throwaway, in-memory prototype for issue #9. Branch `prototype/roadmap-overlap`, based on `prototype/synthesis`. Variant A is the approved look.
 
-## Decisions and the feedback they answer
+## Run
 
-| Decision | Feedback line |
+```sh
+cd prototypes/synthesis
+npm ci
+npm run dev:overlap
+# http://127.0.0.1:4340/?view=roadmap
+```
+
+For a static review server: `npm run build && npm run preview:overlap`. `npm run dev` still serves the original synthesis on 4329. `npm run build` is the build check.
+
+## What is approved and kept
+
+- The dark blueprint variant A, the inline tab nav, and the five views.
+- Roadmap Periods columns and the toolbar: Periods / University projection, and Hide university courses.
+- Home Current Focus: period header, timeline strip, active commitments only, notices as passive counts.
+- University projection grouped by ordinary periods, with per-period credit totals.
+- The existing fixtures. UTSA codes and credits are sample data, not verified.
+
+## What this prototype proposes
+
+| Proposal | Why it is here |
 |---|---|
-| Home has no title or subtitle stack. The h1 is the period name ("Fall 2026"), and the only section label is "Active 6" | "Too much text… five strings saying one thing" |
-| Period header: name, dates and "22 days left" on one line, over a timeline strip (month ticks, period bars, today line, elapsed fill) | Opus B strip + GLM-flash "29 DAYS REMAIN" |
-| Strip annotations sit under each bar: "in 3 wk" under future periods and a notice count under the period it belongs to | "Winter break starts in 3 wk"; notice folded into the header |
-| A centred 760px column of active commitments only. Cards show the title, a quiet type marker (course code or type word, mono, muted), and a one-line resume note | GLM-flash focus stack; Sol read as "everything due now" |
-| Badges sit in a fixed `200px / 100px / 1fr` grid (placement, workload, goals), so the columns line up across cards | GLM-flash "badges don't line up" |
-| Hover lifts the card background one step and darkens its border | DeepSeek hover "a big improvement" |
-| Roadmap columns show the current period plus the next two, computed as "current + next N" rather than from a calendar | "Show about three periods… not calendar-fixed" |
-| Ended periods appear only while they hold notices, as a narrow hatched stub ("Summer 2026 · 2 notices") that expands | "Previous periods… only matter if they hold leftovers" |
-| "No period decided" row at the bottom, plus a "Hide university courses" toggle | DeepSeek Roadmap |
-| University projection: one column per semester holding university courses, with credit totals | Sol projection "planning future semesters in one easy place" |
-| Resources: centred 1040px master–detail. Rows show the name, the domain under it, the saved date and an Evaluated / Not evaluated badge. No type column | Sol layout + DeepSeek row data; "type column isn't important"; "empty space to the right" |
-| Detail pane: note, saved date, linked commitment, then the latest evaluation as a definition list | Sol detail |
-| Knowledge: a 480px collapsed outline with the rating in a fixed column about 20px after the longest name. The meter is 4 segments in the data hue plus the level word. Unreported is a dashed italic pill, distinct from None (empty meter) | Opus low contrast; Sol "huge blank gap" |
-| Navigation is a quiet inline tab row sharing the content column's edge. No sidebar, no title block | Opus title block "way too much information" |
-| No intro paragraphs anywhere. The resources view has no "saving creates no obligation" copy | DeepSeek Resources intro |
+| Window = **all current periods + next two future periods** | The original picked one current period. With November nested in Fall, that silently drops one. The rule is labelled in the Roadmap timeline. |
+| Timeline bars pack into **lanes** when periods overlap | Keeps dates true and labels legible without nesting or merging columns. `Nov` takes lane 2 under Fall; Winter and Spring stay in lane 1. |
+| A timeline on Roadmap as well as Home | The board's columns alone imply sequence, not containment. The Roadmap strip shows the same dates above the columns. |
+| Every placement shows the same card, with a "Same commitment · also in …" line | The columns remain placement lists. The repeated card is one record, not a duplicate. Selecting it outlines every appearance. |
+| Multiple current periods stack in the Home header | `Fall 2026` and `also current November 2026`, each with its own days-left count. No first-current shortcut. |
+| Current marks (`Current`) on every current column and projection column | Both current periods are obvious, including in the projection. |
+| Notices can duplicate across overlapping current placements | A planned shared card produces a notice in each current period it occupies. This is surfaced in "What changed" so it can be reviewed, not treated as settled. |
+| University projection counts per-period placements and a unique grand total | `CS 2124` shows 3 cr in Fall and 3 cr in November; the grand total counts the record once. The rule is stated above the projection. |
+| Hide university courses is view-only | The inline note and "What changed" say records, placements, and projection are unchanged. Empty visible columns remain and read "Nothing placed". |
 
-## Variants
+## Prototype-only control panel
 
-| | Look | Tests |
-|---|---|---|
-| A | Deep blueprint blue `#0b2545` with a 24/120px fine grid, near-white ink, light-blue data hue `#7cc4ff` | Whether the dark blueprint (Opus/DeepSeek vibe) stays readable at DeepSeek-plus contrast once the clutter is gone |
-| B | Light stone sheet `#f3f3f0`, white cards, blue linework and grid, blue `#1d5fbf` on the current period | Whether drafting paper delivers GLM-flash/Sol readability while still reading as a blueprint. Same layout as A |
-| C | The dealt ledger with its colour kept out: blue-grey ground, ink chrome, blue only on the current period, a drawing frame with A–E / 1–8 grid references, no grid | **Can the Opus blueprint vibe come from drawing conventions (frame, grid refs, hatching, timeline) instead of blue fill, with Sol's plain-background readability?** |
+At the top of every view, separated by a dashed border and titled **Prototype controls**:
 
-## Dealt Taste style and the bend
+- **Scenario**: No overlap / Overlap. Overlap adds November 2026 and shared Fall + November placements; No overlap is the original end-to-end periods.
+- **Date**: Before (15 Oct), During (19 Nov), After (5 Dec), Gap (18 Aug, no current period).
+- **Reset**: restores the current scenario at 19 Nov, clears selection and hide state.
+- **What changed**: a concrete summary after every scenario, date, selection, state, placement, hide, or reset action.
+- **State**: selected commitment id/state/placements, current periods, visible periods, view, and missing-period warnings.
+- **Hint**: cards and projection rows open the editor.
 
-- Dealt with `draw.mjs --app --kind workspace`: **Achromatic ledger** (light). Ink chrome, one chart hue `#1d5fbf` on the main data element, a small signal hue, Geist, tight radii (8/6), one 12px gap, no shadows.
-- Kept: the type scale (24/16/30/14/12), the radii, the single gap, no shadows, the near-black primary button with grey pill secondaries, tabular figures, and colour only on data and status.
-- Bent toward blueprint:
-  - The "one hue on the main data element" became the current period: the elapsed fill, the current column's rule and the proficiency meters.
-  - The sheet's own face option, "every figure in Geist Mono", is used for dates, codes, counts and domains, so the screen reads like annotations on a drawing.
-  - Ended periods use drafting hatch. C adds the frame and grid references.
-- Deviations from the app rules, on purpose:
-  - A's navy ground. The rules ban navy dark themes; the brief requires it. The inspector reports colour sprawl of about 34%.
-  - The page grid is drawn with hard-stop `linear-gradient` linework, marked `taste-skill-ignore`, and the drafting hatch is done the same way.
-  - Mono for figures (lint WARN).
-  - A top tab row instead of the dealt "open plane" sidebar, because the brief asks for quiet, compact navigation and a centred Home.
+## Guided review (3 steps)
 
-## Nudge and period notices
+1. **See the overlap.** Roadmap → Periods, Overlap, During. Fall and November both have `Current`; the timeline puts November on lane 2. Click **Data Structures**. Both cards outline; the editor says 2 placements. Click **Club record-store app** to see 3.
+2. **Change one shared record.** In the editor, uncheck and re-check **November 2026**. Watch the November column, the Fall card's "also in" line, Home, and University projection change. With `CS 2124` in both periods, the projection note explains per-period credits vs the unique grand total.
+3. **Separate state from view.** Set the selected card to **Planned**. It leaves Current Focus and notices appear in both current periods. Toggle **Hide university courses**: only Periods changes, with a note; projection still lists the courses. Try **No overlap**, **After**, and **Gap** to see one current period, an ended November, and no current period.
 
-- **No review-age nudge anywhere.**
-- Period notices are passive. A notice exists only while a commitment is unstarted in the current period, or unfinished and placed only in ended periods.
-- Home shows a count chip under the period it belongs to ("2 notices" under Summer 2026, "1 notice" under Fall 2026). Clicking the chip opens Roadmap with the ended period expanded.
-- Roadmap shows each notice on its card ("Not started", "Unfinished · Summer 2026 ended") with Start, Move and Drop. These work in memory: the notice clears, the ended stub disappears when it has no notices left, the header chip updates, and a started commitment appears on Home.
-- Current Focus still lists every active commitment regardless of placement. Skill Shelf CLI shows "No period decided".
+## Interaction checks run
 
-## Fixture notes
+- Build: `npm run build` passes.
+- Scenario switch: Overlap ↔ No overlap; November and shared placements added/removed; current/visible summary updates.
+- Dates: Before (one current), During (two current), After (November ended, no notices, column leaves), Gap (no current; Home header and Focus still render).
+- Selection: both Data Structures cards highlight; editor shows state and 2 placements; Club shows 3. Selecting a projection row opens the same editor and highlights both projection rows.
+- Placement: unchecking November removes the card from the November column and projection; re-checking restores it everywhere.
+- State: Active → Planned removes the card from Current Focus and creates notices in Fall and November; Start clears them and returns it to Focus.
+- University projection: 5 periods with `CS 2124` in Fall + November; per-period totals 12 + 3 + 9 + 9 + 9; grand total 39 unique credits. Note states the rule.
+- Hide university courses: hides 8 courses in the visible Periods columns at 19 Nov; projection still lists them; inline note and "What changed" say view-only.
+- Reset: restores Overlap / 19 Nov, clears selection and hide.
+- Narrow layout: checked at 1200 and 900 px in headless Chromium. The 760 px stacked layout and bottom-sheet editor were not exercised.
 
-- Periods: Fall 2026 runs 24 Aug – 11 Dec, Winter break 12 Dec – 18 Jan, and Spring 2027 19 Jan – 8 May. Today is 19 Nov.
-- UTSA codes and credits for future semesters are sample data.
+## Open questions for Simon
+
+- Is repeating the card in every placement the right representation, or should one column own the full card and the others show a compact reference?
+- Should the overlap timeline live on Roadmap, Home only, or both?
+- When several periods are current, should one planned shared commitment create one notice or a notice per current period? The prototype shows one per period.
+- Is "all current + next two future" the right window, and should Home use the same rule?
+- If hiding university courses empties a period, keep the empty column (current) or hide the period?
+- Projection credits: per-period totals include each placement, grand total counts each course once. Is that the intended rule? Credits, prerequisites, and provenance are not decided here.

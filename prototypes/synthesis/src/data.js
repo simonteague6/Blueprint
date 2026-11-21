@@ -1,8 +1,16 @@
 // PROTOTYPE fixtures. Realistic shape, sample specifics (UTSA course codes and
-// credits for future semesters are invented). Reused from the Opus, DeepSeek,
-// GLM-5.3-flash and Sol bake-off fixtures. Today is fixed at 19 Nov 2026.
+// credits for future semesters are invented, not verified). Reused from the
+// Opus, DeepSeek, GLM-5.3-flash and Sol bake-off fixtures. Today defaults to
+// 19 Nov 2026, but the demo panel can move it.
 
 export const TODAY = '2026-11-19';
+
+export const DATES = {
+  before: '2026-10-15',
+  during: '2026-11-19',
+  after: '2026-12-05',
+  gap: '2026-08-18',
+};
 
 const DAY = 86400000;
 const ms = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
@@ -13,8 +21,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const fmtDay = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}`;
 export const monthName = (i) => MONTHS[i];
 
-export function untilLabel(iso) {
-  const d = daysBetween(TODAY, iso);
+export function untilLabel(iso, today = TODAY) {
+  const d = daysBetween(today, iso);
   if (d <= 0) return 'now';
   if (d < 14) return `in ${d} days`;
   if (d < 92) return `in ${Math.round(d / 7)} wk`;
@@ -27,7 +35,7 @@ export const goals = [
   { id: 'g3', short: 'ML test', title: 'Test an ML specialization with one small real project', target: 'Aug 2027' },
 ];
 
-export const periods = [
+export const BASE_PERIODS = [
   { id: 'summer26', name: 'Summer 2026', start: '2026-06-01', end: '2026-08-15' },
   { id: 'fall26', name: 'Fall 2026', start: '2026-08-24', end: '2026-12-11' },
   { id: 'winter26', name: 'Winter break', start: '2026-12-12', end: '2027-01-18' },
@@ -37,16 +45,28 @@ export const periods = [
   { id: 'spring28', name: 'Spring 2028', start: '2028-01-18', end: '2028-05-06' },
 ];
 
-export const periodById = (id) => periods.find((p) => p.id === id);
-export const isEnded = (p) => p.end < TODAY;
-export const isCurrent = (p) => p.start <= TODAY && TODAY <= p.end;
-export const currentPeriod = () => periods.find(isCurrent);
+export const NOVEMBER_PERIOD = {
+  id: 'nov26', name: 'November 2026', start: '2026-11-01', end: '2026-11-30',
+};
 
-// The roadmap window: the current period plus the next N that start after it.
-export function windowPeriods(n = 2) {
-  const cur = currentPeriod();
-  const next = periods.filter((p) => p.start > TODAY).sort((a, b) => (a.start < b.start ? -1 : 1));
-  return [cur, ...next.slice(0, n)].filter(Boolean);
+export const OVERLAP_PERIODS = [...BASE_PERIODS, NOVEMBER_PERIOD]
+  .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+
+export const periodById = (id, list = BASE_PERIODS) => list.find((p) => p.id === id);
+export const isEnded = (p, today = TODAY) => p.end < today;
+export const isCurrent = (p, today = TODAY) => p.start <= today && today <= p.end;
+export const currentPeriods = (today = TODAY, list = BASE_PERIODS) =>
+  list.filter((p) => isCurrent(p, today)).sort((a, b) => (a.start < b.start ? -1 : 1));
+
+// Proposed rule: every current period, then the next N that start after today.
+// No first-current shortcut, so nested periods remain visible together.
+export function windowPeriods(today = TODAY, list = BASE_PERIODS, n = 2) {
+  const current = currentPeriods(today, list);
+  const next = list
+    .filter((p) => p.start > today)
+    .sort((a, b) => (a.start < b.start ? -1 : 1))
+    .slice(0, n);
+  return [...current, ...next];
 }
 
 export const TYPE_LABEL = {
@@ -59,7 +79,7 @@ export const TYPE_LABEL = {
   project: 'Project',
 };
 
-export const initialCommitments = [
+const BASE_COMMITMENTS = [
   {
     id: 'ds', title: 'Data Structures', type: 'university', code: 'CS 2124', credits: 3,
     state: 'active', workload: 'heavy', periods: ['fall26'], goals: ['g1'], touched: '2026-11-17',
@@ -153,17 +173,65 @@ export const initialCommitments = [
   { id: 'net', title: 'Computer Networks', type: 'university', code: 'CS 4323', credits: 3, state: 'planned', workload: 'medium', periods: ['spring28'], goals: ['g2'], scope: 'Full course', resource: null, resume: '' },
 ];
 
+const cloneCommitments = (list) => list.map((c) => ({
+  ...c, periods: [...c.periods], goals: [...c.goals],
+}));
+
+// The overlap fixtures deliberately reuse one record in two periods. The
+// November column is a placement, not a copy of the saved commitment.
+const OVERLAP_COMMITMENTS = BASE_COMMITMENTS.map((c) => {
+  if (c.id === 'ds') return { ...c, periods: ['fall26', 'nov26'] };
+  if (c.id === 'rec') return { ...c, periods: ['fall26', 'nov26', 'spring27'] };
+  return c;
+});
+
+export const SCENARIOS = {
+  baseline: {
+    id: 'baseline',
+    label: 'No overlap',
+    note: 'Fall 2026, Winter break and Spring 2027 run end to end; one period is current at a time.',
+    periods: BASE_PERIODS,
+    commitments: BASE_COMMITMENTS,
+  },
+  overlap: {
+    id: 'overlap',
+    label: 'Overlap',
+    note: 'November 2026 sits inside Fall 2026; both are current in November and a shared card appears in both.',
+    periods: OVERLAP_PERIODS,
+    commitments: OVERLAP_COMMITMENTS,
+  },
+};
+
+export function makeScenario(id = 'overlap', today = TODAY) {
+  const scenario = SCENARIOS[id] ?? SCENARIOS.overlap;
+  return {
+    scenario: scenario.id,
+    periods: scenario.periods,
+    commitments: cloneCommitments(scenario.commitments),
+    today,
+  };
+}
+
 // Period notices (issue #6): passive, change nothing, not a backlog.
-// A notice exists only while its commitment is unstarted in the current
-// period, or unfinished and placed only in ended periods.
-export function periodNotices(commitments) {
+// With overlapping current periods, one planned commitment can produce one
+// notice per current placement. The prototype surfaces that duplication
+// instead of hiding it, so the rule can be reviewed.
+export function periodNotices(commitments, periods = BASE_PERIODS, today = TODAY) {
   const out = [];
   for (const c of commitments) {
     if (c.state === 'completed' || c.state === 'dropped' || c.periods.length === 0) continue;
-    const placed = c.periods.map(periodById);
-    const cur = placed.find(isCurrent);
-    if (cur && c.state === 'planned') out.push({ c, period: cur, kind: 'not-started' });
-    else if (placed.every(isEnded)) out.push({ c, period: placed[placed.length - 1], kind: 'unfinished' });
+    const placed = c.periods
+      .map((id) => periods.find((p) => p.id === id))
+      .filter(Boolean);
+    if (!placed.length) continue;
+    const current = placed.filter((p) => isCurrent(p, today));
+    if (current.length) {
+      if (c.state === 'planned') {
+        current.forEach((period) => out.push({ c, period, kind: 'not-started' }));
+      }
+    } else if (placed.every((p) => isEnded(p, today))) {
+      out.push({ c, period: placed[placed.length - 1], kind: 'unfinished' });
+    }
   }
   return out;
 }
