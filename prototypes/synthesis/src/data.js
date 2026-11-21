@@ -35,18 +35,20 @@ export const goals = [
   { id: 'g3', short: 'ML test', title: 'Test an ML specialization with one small real project', target: 'Aug 2027' },
 ];
 
+// university is a proposed prototype flag: projection lists marked periods
+// that hold a university course. It is not part of the settled period model.
 export const BASE_PERIODS = [
-  { id: 'summer26', name: 'Summer 2026', start: '2026-06-01', end: '2026-08-15' },
-  { id: 'fall26', name: 'Fall 2026', start: '2026-08-24', end: '2026-12-11' },
-  { id: 'winter26', name: 'Winter break', start: '2026-12-12', end: '2027-01-18' },
-  { id: 'spring27', name: 'Spring 2027', start: '2027-01-19', end: '2027-05-08' },
-  { id: 'summer27', name: 'Summer 2027', start: '2027-05-24', end: '2027-08-13' },
-  { id: 'fall27', name: 'Fall 2027', start: '2027-08-23', end: '2027-12-10' },
-  { id: 'spring28', name: 'Spring 2028', start: '2028-01-18', end: '2028-05-06' },
+  { id: 'summer26', name: 'Summer 2026', start: '2026-06-01', end: '2026-08-15', university: true },
+  { id: 'fall26', name: 'Fall 2026', start: '2026-08-24', end: '2026-12-11', university: true },
+  { id: 'winter26', name: 'Winter break', start: '2026-12-12', end: '2027-01-18', university: false },
+  { id: 'spring27', name: 'Spring 2027', start: '2027-01-19', end: '2027-05-08', university: true },
+  { id: 'summer27', name: 'Summer 2027', start: '2027-05-24', end: '2027-08-13', university: true },
+  { id: 'fall27', name: 'Fall 2027', start: '2027-08-23', end: '2027-12-10', university: true },
+  { id: 'spring28', name: 'Spring 2028', start: '2028-01-18', end: '2028-05-06', university: true },
 ];
 
 export const NOVEMBER_PERIOD = {
-  id: 'nov26', name: 'November 2026', start: '2026-11-01', end: '2026-11-30',
+  id: 'nov26', name: 'November 2026', start: '2026-11-01', end: '2026-11-30', university: false,
 };
 
 export const OVERLAP_PERIODS = [...BASE_PERIODS, NOVEMBER_PERIOD]
@@ -82,6 +84,8 @@ export const TYPE_LABEL = {
 const BASE_COMMITMENTS = [
   {
     id: 'ds', title: 'Data Structures', type: 'university', code: 'CS 2124', credits: 3,
+    prereq: 'CS 1713 or equivalent programming experience',
+    source: 'https://example.edu/catalog/cs2124',
     state: 'active', workload: 'heavy', periods: ['fall26'], goals: ['g1'], touched: '2026-11-17',
     scope: 'Full course', resource: 'CS 2124 Canvas',
     resume: 'AVL rotations. Assignment 7 is half-written: insert works, rebalance skips the zig-zag case.',

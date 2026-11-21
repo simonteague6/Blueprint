@@ -31,6 +31,14 @@ const DATE_NOTES = {
   after: '5 Dec 2026 · November has ended; Fall 2026 is still running.',
   gap: '18 Aug 2026 · between periods, so no period is current.',
 };
+const STATE_OPTIONS = [
+  ['planned', 'Planned'],
+  ['active', 'Active'],
+  ['paused', 'Paused'],
+  ['completed', 'Completed'],
+  ['dropped', 'Dropped'],
+];
+const STATE_LABEL = Object.fromEntries(STATE_OPTIONS);
 
 function readParams() {
   const p = new URLSearchParams(location.search);
@@ -78,22 +86,25 @@ function selectable(id, onSelect, selected) {
 
 export default function App() {
   const [nav, setNav] = useState(readParams);
-  const [demo, setDemo] = useState(() => ({ ...makeScenario('overlap', DATES.during), selectedId: null }));
+  const [demo, setDemo] = useState(() => ({
+    ...makeScenario('overlap', DATES.during), selectedId: null, selectedPeriodId: null,
+  }));
   const [hideUni, setHideUni] = useState(false);
   const [openEnded, setOpenEnded] = useState(false);
   const [lastChange, setLastChange] = useState(
     'Loaded Overlap at 19 Nov 2026. November 2026 (1–30 Nov) sits inside Fall 2026; both are current. CS 2124 and Club record-store app now appear in both Fall and November.'
   );
 
-  const { scenario, periods, commitments, today, selectedId } = demo;
+  const { scenario, periods, commitments, today, selectedId, selectedPeriodId } = demo;
   const selected = commitments.find((c) => c.id === selectedId) ?? null;
+  const selectedPeriod = periods.find((p) => p.id === selectedPeriodId) ?? null;
   const notices = useMemo(() => periodNotices(commitments, periods, today), [commitments, periods, today]);
   const current = useMemo(() => currentPeriods(today, periods), [today, periods]);
   const visible = useMemo(() => windowPeriods(today, periods, 2), [today, periods]);
   const projectionPeriods = useMemo(
     () => periods.filter(
-      (p) => !isEnded(p, today) && commitments.some(
-        (c) => c.type === 'university' && c.state !== 'dropped' && c.state !== 'completed' && c.periods.includes(p.id)
+      (p) => p.university && !isEnded(p, today) && commitments.some(
+        (c) => c.type === 'university' && c.state !== 'dropped' && c.periods.includes(p.id)
       )
     ),
     [periods, today, commitments]
@@ -121,19 +132,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!selectedId) return;
+    if (!selectedId && !selectedPeriodId) return;
     const onKey = (e) => {
-      if (e.key === 'Escape') setDemo((d) => ({ ...d, selectedId: null }));
+      if (e.key === 'Escape') {
+        setDemo((d) => ({ ...d, selectedId: null, selectedPeriodId: null }));
+      }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [selectedId]);
+  }, [selectedId, selectedPeriodId]);
 
   const go = (patch) => setNav((s) => ({ ...s, ...patch }));
 
   const changeScenario = (id) => {
     const next = makeScenario(id, today);
-    setDemo({ ...next, selectedId: null });
+    setDemo({ ...next, selectedId: null, selectedPeriodId: null });
     setOpenEnded(false);
     const nextCurrent = currentPeriods(today, next.periods);
     const nextVisible = windowPeriods(today, next.periods, 2);
@@ -166,7 +179,7 @@ export default function App() {
 
   const resetDemo = () => {
     const next = makeScenario(scenario, DATES.during);
-    setDemo({ ...next, selectedId: null });
+    setDemo({ ...next, selectedId: null, selectedPeriodId: null });
     setOpenEnded(false);
     setHideUni(false);
     setLastChange(`Reset ${SCENARIOS[scenario].label} to 19 Nov 2026. Cleared selection, hide state and edits.`);
@@ -176,13 +189,22 @@ export default function App() {
     const c = commitments.find((x) => x.id === id);
     if (!c) return;
     const names = placementNames(c, periods);
-    setDemo((d) => ({ ...d, selectedId: id }));
+    setDemo((d) => ({ ...d, selectedId: id, selectedPeriodId: null }));
     setLastChange(
       `Selected ${c.title} (${c.id}) · ${c.state} · ${plural(c.periods.length, 'placement')}${names.length ? ` (${names.join(', ')})` : ''}. Every visible appearance is highlighted.`
     );
   };
 
-  const closeEditor = () => setDemo((d) => ({ ...d, selectedId: null }));
+  const selectPeriod = (id) => {
+    const p = periods.find((x) => x.id === id);
+    if (!p) return;
+    setDemo((d) => ({ ...d, selectedId: null, selectedPeriodId: id }));
+    setLastChange(
+      `Selected period ${p.name} · ${p.university ? 'marked' : 'not marked'} as a university period.`
+    );
+  };
+
+  const closeEditor = () => setDemo((d) => ({ ...d, selectedId: null, selectedPeriodId: null }));
 
   const updateState = (id, state) => {
     const c = commitments.find((x) => x.id === id);
@@ -192,15 +214,20 @@ export default function App() {
     const noticeText = nextNotices.length
       ? `${plural(nextNotices.length, 'notice')}: ${nextNotices.map((n) => n.period.name).join(', ')}.`
       : 'No notices.';
-    let msg = `${c.title} → ${state}. `;
-    if (state === 'active') msg += `Added to Current Focus; ${noticeText}`;
-    else if (state === 'planned') msg += `Removed from Current Focus; ${noticeText}`;
-    else if (state === 'dropped') msg += 'Removed from the board and Current Focus; placements are kept.';
-    setDemo((d) => ({
-      ...d,
-      commitments: nextCommitments,
-      selectedId: state === 'dropped' ? null : d.selectedId,
-    }));
+    let msg = `${c.title} → ${STATE_LABEL[state] ?? state}. `;
+    if (state === 'active') msg += `Added to Current Focus and Roadmap; ${noticeText}`;
+    else if (state === 'planned') msg += `Removed from Current Focus; stays on Roadmap; ${noticeText}`;
+    else if (state === 'paused') msg += `Removed from Current Focus; stays on Roadmap; ${noticeText}`;
+    else if (state === 'completed') {
+      msg += 'Removed from Current Focus and Roadmap.';
+      if (c.type === 'university') msg += ' Completed course stays in projection.';
+    } else if (state === 'dropped') {
+      msg += 'Removed from Current Focus and Roadmap.';
+      if (c.type === 'university') msg += ' Removed from projection.';
+      msg += ' Placements are kept.';
+    }
+    // Every transition is allowed and placements are never narrowed by state.
+    setDemo((d) => ({ ...d, commitments: nextCommitments }));
     setLastChange(msg);
   };
 
@@ -214,15 +241,43 @@ export default function App() {
     const nextNotices = periodNotices(nextCommitments, periods, today).filter((n) => n.c.id === id);
     const windowIds = visible.map((x) => x.id);
     const appears = nextPeriodIds.filter((x) => windowIds.includes(x)).length;
-    const projectionText = c.type === 'university'
-      ? `University projection updates too (${appears} visible period${appears === 1 ? '' : 's'}).`
-      : 'Projection is unchanged for this non-university record.';
+    const projectionText = c.type !== 'university'
+      ? 'Projection is unchanged for this non-university record.'
+      : p.university && !isEnded(p, today)
+        ? 'University projection updates because this is a marked university period.'
+        : 'University projection is unchanged for this period.';
     const noticeText = nextNotices.length
       ? `Notices: ${nextNotices.map((n) => n.period.name).join(', ')}.`
       : 'No notices.';
     setDemo((d) => ({ ...d, commitments: nextCommitments }));
     setLastChange(
       `${c.title}: ${has ? 'removed from' : 'added to'} ${p.name}. ${plural(nextPeriodIds.length, 'placement')}; appears in ${appears} visible column${appears === 1 ? '' : 's'}. ${noticeText} ${projectionText}`
+    );
+  };
+
+  const updateCourseMeta = (id, patch, label) => {
+    const c = commitments.find((x) => x.id === id);
+    if (!c) return;
+    setDemo((d) => ({
+      ...d,
+      commitments: d.commitments.map((x) => (x.id === id ? { ...x, ...patch } : x)),
+    }));
+    setLastChange(`${c.title}: ${label}.`);
+  };
+
+  const toggleUniversityPeriod = (id) => {
+    const p = periods.find((x) => x.id === id);
+    if (!p) return;
+    const university = !p.university;
+    const nextPeriods = periods.map((x) => (x.id === id ? { ...x, university } : x));
+    const nextSems = nextPeriods.filter(
+      (q) => q.university && !isEnded(q, today) && commitments.some(
+        (c) => c.type === 'university' && c.state !== 'dropped' && c.periods.includes(q.id)
+      )
+    );
+    setDemo((d) => ({ ...d, periods: nextPeriods }));
+    setLastChange(
+      `${p.name} ${university ? 'marked' : 'unmarked'} as a university period. Course placements are unchanged. University projection now lists ${plural(nextSems.length, 'period')}.`
     );
   };
 
@@ -253,6 +308,7 @@ export default function App() {
         scenario={scenario}
         today={today}
         selected={selected}
+        selectedPeriod={selectedPeriod}
         current={current}
         visible={panelVisible}
         view={nav.view}
@@ -292,7 +348,7 @@ export default function App() {
         {nav.view === 'roadmap' && (
           <Roadmap
             commitments={commitments} notices={notices} periods={periods} today={today}
-            selectedId={selectedId} onSelect={selectCommitment}
+            selectedId={selectedId} onSelect={selectCommitment} onEditPeriod={selectPeriod}
             mode={nav.mode} setMode={(mode) => go({ mode })}
             hideUni={hideUni} onHideUni={toggleHideUni}
             openEnded={openEnded} setOpenEnded={setOpenEnded}
@@ -304,12 +360,18 @@ export default function App() {
         {nav.view === 'goals' && <Goals commitments={commitments} />}
       </main>
 
-      {selected && (
-        <CommitmentEditor
-          c={selected} periods={periods} today={today} visible={visible}
-          onClose={closeEditor} onState={updateState} onPlacement={togglePlacement}
+      {selectedPeriod ? (
+        <PeriodEditor
+          p={selectedPeriod} commitments={commitments}
+          onClose={closeEditor} onToggleUniversity={toggleUniversityPeriod}
         />
-      )}
+      ) : selected ? (
+        <CommitmentEditor
+          c={selected} periods={periods}
+          onClose={closeEditor} onState={updateState} onPlacement={togglePlacement}
+          onMeta={updateCourseMeta}
+        />
+      ) : null}
 
       <div className="corner">synthesis · claude-agent/opus</div>
       <Switcher variant={nav.variant} set={(variant) => go({ variant })} />
@@ -320,7 +382,7 @@ export default function App() {
 /* ---------- prototype controls ---------- */
 
 function DemoPanel({
-  scenario, today, selected, current, visible, view, mode, hideUni, lastChange, periods,
+  scenario, today, selected, selectedPeriod, current, visible, view, mode, hideUni, lastChange, periods,
   onScenario, onDate, onReset,
 }) {
   const missing = selected
@@ -379,23 +441,25 @@ function DemoPanel({
           <div><dt>Current</dt><dd>{listNames(current) || 'none'}</dd></div>
           <div><dt>Visible</dt><dd>{listNames(visible) || 'none'}</dd></div>
           <div><dt>View</dt><dd>{VIEWS.find(([id]) => id === view)?.[1] ?? view}{view === 'roadmap' && mode === 'projection' ? ' · projection' : ''}{view === 'roadmap' && mode === 'periods' && hideUni ? ' · Periods uni hidden' : ''}</dd></div>
+          {selectedPeriod && (
+            <div><dt>Period</dt><dd>{selectedPeriod.id} · {selectedPeriod.university ? 'university' : 'not university'}</dd></div>
+          )}
           {missing.length > 0 && <div><dt>Missing</dt><dd>{missing.join(', ')}</dd></div>}
         </dl>
       </div>
 
-      <p className="demo-hint">Click any card or projection row to edit state and placements. One record stays highlighted in every column.</p>
+      <p className="demo-hint">Click a card or projection row to edit it; click a period heading to edit the period. One record stays highlighted in every column.</p>
     </section>
   );
 }
 
 /* ---------- commitment editor ---------- */
 
-function CommitmentEditor({ c, periods, today, visible, onClose, onState, onPlacement }) {
+function CommitmentEditor({ c, periods, onClose, onState, onPlacement, onMeta }) {
   const placed = c.periods.filter((id) => periods.some((p) => p.id === id));
   const missing = c.periods.filter((id) => !periods.some((p) => p.id === id));
-  const windowIds = visible.map((p) => p.id);
-  const appearing = placed.filter((id) => windowIds.includes(id));
-  const names = (ids) => ids.map((id) => periods.find((p) => p.id === id)?.name).filter(Boolean).join(', ');
+  const isUni = c.type === 'university';
+  const creditValue = Number.isFinite(c.credits) ? c.credits : '';
 
   return (
     <aside className="editor" aria-label={`${c.title} detail`}>
@@ -410,18 +474,78 @@ function CommitmentEditor({ c, periods, today, visible, onClose, onState, onPlac
         <Workload level={c.workload} />
         <StateChip c={c} />
       </div>
-      {c.type === 'university' && (
-        <p className="editor-credits"><span className="num">{c.credits}</span> credits · sample fixture</p>
+      {isUni && (
+        <p className="editor-credits">
+          {Number.isFinite(c.credits) ? <><span className="num">{c.credits}</span> credits</> : 'Credits unknown'}
+          <span className="sample-label">sample fixture</span>
+        </p>
       )}
 
       <div className="editor-field">
-        <span className="editor-label">State</span>
-        <div className="segmented editor-state">
-          <button aria-selected={c.state === 'active'} onClick={() => onState(c.id, 'active')}>Active</button>
-          <button aria-selected={c.state === 'planned'} onClick={() => onState(c.id, 'planned')}>Planned</button>
-        </div>
-        {c.state === 'paused' && <p className="editor-note">Currently paused. Choosing Active or Planned changes it.</p>}
+        <label className="editor-label" htmlFor={`state-${c.id}`}>State</label>
+        <select
+          id={`state-${c.id}`} className="state-select" value={c.state}
+          onChange={(e) => onState(c.id, e.target.value)}
+        >
+          {STATE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
       </div>
+
+      {isUni && (
+        <div className="editor-field">
+          <div className="meta-head">
+            <span className="editor-label">Course metadata</span>
+            <span className="proposed-tag">Proposed · sample</span>
+          </div>
+          <div className="meta-grid">
+            <label className="meta-field">
+              <span>Course code</span>
+              <input
+                type="text" value={c.code ?? ''} placeholder="Unknown"
+                onChange={(e) => onMeta(c.id, { code: e.target.value }, e.target.value ? `code ${e.target.value}` : 'code cleared')}
+              />
+            </label>
+            <label className="meta-field">
+              <span>Credits</span>
+              <input
+                type="number" min="0" step="1" value={creditValue} placeholder="Unknown"
+                onChange={(e) => {
+                  const n = e.target.value === '' ? null : Number(e.target.value);
+                  const credits = Number.isFinite(n) ? n : null;
+                  onMeta(c.id, { credits }, credits === null ? 'credits unknown' : `credits ${credits}`);
+                }}
+              />
+            </label>
+            <label className="meta-field span-2">
+              <span>Workload</span>
+              <select
+                value={c.workload ?? ''}
+                onChange={(e) => onMeta(c.id, { workload: e.target.value || null }, e.target.value ? `workload ${e.target.value}` : 'workload unknown')}
+              >
+                <option value="">Unknown</option>
+                <option value="light">Light</option>
+                <option value="medium">Medium</option>
+                <option value="heavy">Heavy</option>
+              </select>
+            </label>
+            <label className="meta-field span-2">
+              <span>Prerequisite</span>
+              <textarea
+                rows="2" value={c.prereq ?? ''} placeholder="Unknown"
+                onChange={(e) => onMeta(c.id, { prereq: e.target.value }, e.target.value ? 'prerequisite updated' : 'prerequisite cleared')}
+              />
+            </label>
+            <label className="meta-field span-2">
+              <span>Source URL</span>
+              <input
+                type="text" inputMode="url" value={c.source ?? ''} placeholder="Unknown"
+                onChange={(e) => onMeta(c.id, { source: e.target.value }, e.target.value ? 'source URL updated' : 'source URL cleared')}
+              />
+            </label>
+          </div>
+          <p className="editor-note">Optional and unverified. Blank means unknown, not zero.</p>
+        </div>
+      )}
 
       <div className="editor-field">
         <span className="editor-label">Periods <span className="num">{placed.length}</span></span>
@@ -439,13 +563,44 @@ function CommitmentEditor({ c, periods, today, visible, onClose, onState, onPlac
         </div>
       </div>
 
-      <p className="editor-note">
-        Appears in {plural(appearing.length, 'visible column')}{appearing.length ? `: ${names(appearing)}` : ''}.
-        Changes apply to Home, Roadmap, notices and projection.
-      </p>
       {missing.length > 0 && (
         <p className="editor-warn">Missing periods kept but not shown: {missing.join(', ')}.</p>
       )}
+    </aside>
+  );
+}
+
+function PeriodEditor({ p, commitments, onClose, onToggleUniversity }) {
+  const uniCount = commitments.filter(
+    (c) => c.type === 'university' && c.state !== 'dropped' && c.periods.includes(p.id)
+  ).length;
+  const range = `${fmtDay(p.start)} ${p.start.slice(0, 4)} – ${fmtDay(p.end)} ${p.end.slice(0, 4)}`;
+
+  return (
+    <aside className="editor period-editor" aria-label={`${p.name} period`}>
+      <header className="editor-head">
+        <span className="label">Period</span>
+        <button className="editor-close" onClick={onClose} aria-label="Close period">×</button>
+      </header>
+      <h2>{p.name}</h2>
+      <p className="editor-range">{range}</p>
+
+      <div className="editor-field">
+        <div className="meta-head">
+          <span className="editor-label">University period</span>
+          <span className="proposed-tag">Proposed</span>
+        </div>
+        <label className="check period-check">
+          <input
+            type="checkbox" checked={!!p.university}
+            onChange={() => onToggleUniversity(p.id)}
+          />
+          <span className="check-name">Mark as a university period</span>
+        </label>
+        <p className="editor-note">Projection lists marked periods that hold university courses. Placement alone does not mark a period.</p>
+      </div>
+
+      <p className="editor-note">{plural(uniCount, 'university course')} placed in this period.</p>
     </aside>
   );
 }
@@ -481,14 +636,16 @@ const placementLabel = (c, periods) => {
 };
 
 function TypeMark({ c }) {
-  return <span className="type">{c.type === 'university' ? c.code : TYPE_LABEL[c.type]}</span>;
+  return (
+    <span className="type">
+      {c.type === 'university' ? (c.code || 'No code') : TYPE_LABEL[c.type]}
+    </span>
+  );
 }
 
 function StateChip({ c }) {
-  if (c.state === 'active') return <span className="state active">Active</span>;
-  if (c.state === 'planned') return <span className="state planned">Planned</span>;
-  if (c.state === 'paused') return <span className="state paused">Paused</span>;
-  return null;
+  if (!STATE_LABEL[c.state]) return null;
+  return <span className={`state ${c.state}`}>{STATE_LABEL[c.state]}</span>;
 }
 
 function Workload({ level }) {
@@ -692,7 +849,7 @@ function PeriodStrip({ shown, notices = [], today, onNotices, showNotes = true }
 /* ---------- Roadmap ---------- */
 
 function Roadmap({
-  commitments, notices, periods, today, selectedId, onSelect,
+  commitments, notices, periods, today, selectedId, onSelect, onEditPeriod,
   mode, setMode, hideUni, onHideUni, openEnded, setOpenEnded, updateState,
 }) {
   const win = windowPeriods(today, periods, 2);
@@ -736,7 +893,7 @@ function Roadmap({
       {mode === 'projection' ? (
         <Projection
           commitments={commitments} periods={periods} today={today}
-          selectedId={selectedId} onSelect={onSelect}
+          selectedId={selectedId} onSelect={onSelect} onEditPeriod={onEditPeriod}
         />
       ) : (
         <>
@@ -770,7 +927,8 @@ function Roadmap({
                   <PeriodColumn
                     key={p.id} p={p} items={items} noticeFor={(c) => noticeFor(c, p.id)}
                     updateState={updateState} selectedId={selectedId} onSelect={onSelect}
-                    today={today} periods={periods} onCollapse={() => setOpenEnded(false)}
+                    today={today} periods={periods} onEditPeriod={onEditPeriod}
+                    onCollapse={() => setOpenEnded(false)}
                   />
                 ) : (
                   <button key={p.id} className="ended-stub" onClick={() => setOpenEnded(true)} aria-expanded="false">
@@ -783,7 +941,7 @@ function Roadmap({
                 <PeriodColumn
                   key={p.id} p={p} items={inPeriod(p)} noticeFor={(c) => noticeFor(c, p.id)}
                   updateState={updateState} selectedId={selectedId} onSelect={onSelect}
-                  today={today} periods={periods}
+                  today={today} periods={periods} onEditPeriod={onEditPeriod}
                 />
               ))}
             </div>
@@ -806,12 +964,12 @@ function Roadmap({
   );
 }
 
-function PeriodColumn({ p, items, noticeFor, updateState, selectedId, onSelect, today, periods, onCollapse }) {
+function PeriodColumn({ p, items, noticeFor, updateState, selectedId, onSelect, today, periods, onEditPeriod, onCollapse }) {
   const state = isCurrent(p, today) ? 'current' : isEnded(p, today) ? 'ended' : 'future';
   return (
     <section className={`col ${state}`} aria-label={p.name}>
       <header className="col-head">
-        <h2>{p.name}</h2>
+        <h2><button className="col-name" onClick={() => onEditPeriod(p.id)} title={`Edit ${p.name}`}>{p.name}</button></h2>
         <span className="dates">{fmtDay(p.start)} – {fmtDay(p.end)}</span>
         {state === 'current' && <span className="current-mark"><i aria-hidden="true" />Current</span>}
         {onCollapse && <button className="link" onClick={onCollapse} aria-label={`Collapse ${p.name}`}>Hide</button>}
@@ -866,44 +1024,55 @@ function RoadCard({ c, period, notice, updateState, periods, selectedId, onSelec
   );
 }
 
-function Projection({ commitments, periods, today, selectedId, onSelect }) {
+function Projection({ commitments, periods, today, selectedId, onSelect, onEditPeriod }) {
   const uni = commitments.filter(
-    (c) => c.type === 'university' && c.state !== 'dropped' && c.state !== 'completed'
+    (c) => c.type === 'university' && c.state !== 'dropped'
   );
-  const sems = periods.filter((p) => !isEnded(p, today) && uni.some((c) => c.periods.includes(p.id)));
-  const total = uni
-    .filter((c) => c.periods.some((id) => sems.some((s) => s.id === id)))
-    .reduce((n, c) => n + c.credits, 0);
+  const sems = periods.filter(
+    (p) => p.university && !isEnded(p, today) && uni.some((c) => c.periods.includes(p.id))
+  );
+  const counted = uni.filter((c) => c.periods.some((id) => sems.some((s) => s.id === id)));
+  const total = counted.reduce((n, c) => n + (Number.isFinite(c.credits) ? c.credits : 0), 0);
+  const unknownTotal = counted.some((c) => !Number.isFinite(c.credits));
   const multi = uni
     .map((c) => ({ c, ids: c.periods.filter((id) => sems.some((s) => s.id === id)) }))
     .filter((x) => x.ids.length > 1);
 
   if (!sems.length) {
-    return <p className="empty-window">No university courses in the current window. Change the date or scenario.</p>;
+    return <p className="empty-window">No university courses in marked university periods. Change the date, mark a period, or switch scenario.</p>;
   }
 
   return (
     <div className="projection">
       <div className="proj-summary">
-        {multi.length > 0 ? (
-          <p className="proj-note">
-            {multi.map(({ c, ids }) => (
-              `${c.code} (${ids.map((id) => periods.find((p) => p.id === id)?.name).join(' + ')})`
-            )).join(', ')}: per-period credits include each placement, the grand total counts each record once.
-          </p>
-        ) : <span />}
-        <p className="proj-total"><span className="num">{total}</span> credits across {plural(sems.length, 'period')}</p>
+        <div className="proj-notes">
+          <p className="proj-scope">Marked university periods only · edit at a period heading.</p>
+          {multi.length > 0 && (
+            <p className="proj-note">
+              {multi.map(({ c, ids }) => (
+                `${c.code || 'No code'} (${ids.map((id) => periods.find((p) => p.id === id)?.name).join(' + ')})`
+              )).join(', ')}: per-period credits include each placement, the grand total counts each record once.
+            </p>
+          )}
+          {unknownTotal && (
+            <p className="proj-note">Credits marked — are unknown and excluded from totals.</p>
+          )}
+        </div>
+        <p className="proj-total">
+          <span className="num">{total}</span>{unknownTotal ? ' + unknown' : ''} credits across {plural(sems.length, 'period')}
+        </p>
       </div>
       <div className="proj-grid" style={{ '--proj-cols': sems.length }}>
         {sems.map((p) => {
           const items = uni.filter((c) => c.periods.includes(p.id));
-          const cr = items.reduce((n, c) => n + c.credits, 0);
+          const cr = items.reduce((n, c) => n + (Number.isFinite(c.credits) ? c.credits : 0), 0);
+          const unknown = items.some((c) => !Number.isFinite(c.credits));
           const current = isCurrent(p, today);
           return (
             <section key={p.id} className={`proj-col ${current ? 'current' : ''}`} aria-label={p.name}>
               <header className="col-head">
-                <h2>{p.name}</h2>
-                <span className="dates"><span className="num">{cr}</span> cr</span>
+                <h2><button className="col-name" onClick={() => onEditPeriod(p.id)} title={`Edit ${p.name}`}>{p.name}</button></h2>
+                <span className="dates"><span className="num">{cr}</span> cr{unknown ? ' + ?' : ''}</span>
                 {current && <span className="current-mark"><i aria-hidden="true" />Current</span>}
               </header>
               <ul>
@@ -914,9 +1083,11 @@ function Projection({ commitments, periods, today, selectedId, onSelect }) {
                       onClick={() => onSelect(c.id)}
                       aria-pressed={c.id === selectedId}
                     >
-                      <span className="code">{c.code}</span>
+                      <span className="code">{c.code || 'No code'}</span>
                       <span className="ptitle">{c.title}</span>
-                      <span className="num cr">{c.credits}</span>
+                      <span className={`num cr ${Number.isFinite(c.credits) ? '' : 'unknown'}`}>
+                        {Number.isFinite(c.credits) ? c.credits : '—'}
+                      </span>
                     </button>
                   </li>
                 ))}
