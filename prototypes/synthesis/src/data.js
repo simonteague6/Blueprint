@@ -84,8 +84,6 @@ export const TYPE_LABEL = {
 const BASE_COMMITMENTS = [
   {
     id: 'ds', title: 'Data Structures', type: 'university', code: 'CS 2124', credits: 3,
-    prereq: 'CS 1713 or equivalent programming experience',
-    source: 'https://example.edu/catalog/cs2124',
     state: 'active', workload: 'heavy', periods: ['fall26'], goals: ['g1'], touched: '2026-11-17',
     scope: 'Full course', resource: 'CS 2124 Canvas',
     resume: 'AVL rotations. Assignment 7 is half-written: insert works, rebalance skips the zig-zag case.',

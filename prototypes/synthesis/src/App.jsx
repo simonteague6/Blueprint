@@ -231,38 +231,52 @@ export default function App() {
     setLastChange(msg);
   };
 
-  const togglePlacement = (id, periodId) => {
-    const c = commitments.find((x) => x.id === id);
-    const p = periods.find((x) => x.id === periodId);
-    if (!c || !p) return;
-    const has = c.periods.includes(periodId);
-    const nextPeriodIds = has ? c.periods.filter((x) => x !== periodId) : [...c.periods, periodId];
-    const nextCommitments = commitments.map((x) => (x.id === id ? { ...x, periods: nextPeriodIds } : x));
-    const nextNotices = periodNotices(nextCommitments, periods, today).filter((n) => n.c.id === id);
-    const windowIds = visible.map((x) => x.id);
-    const appears = nextPeriodIds.filter((x) => windowIds.includes(x)).length;
-    const projectionText = c.type !== 'university'
-      ? 'Projection is unchanged for this non-university record.'
-      : p.university && !isEnded(p, today)
-        ? 'University projection updates because this is a marked university period.'
-        : 'University projection is unchanged for this period.';
-    const noticeText = nextNotices.length
-      ? `Notices: ${nextNotices.map((n) => n.period.name).join(', ')}.`
-      : 'No notices.';
-    setDemo((d) => ({ ...d, commitments: nextCommitments }));
-    setLastChange(
-      `${c.title}: ${has ? 'removed from' : 'added to'} ${p.name}. ${plural(nextPeriodIds.length, 'placement')}; appears in ${appears} visible column${appears === 1 ? '' : 's'}. ${noticeText} ${projectionText}`
-    );
-  };
-
-  const updateCourseMeta = (id, patch, label) => {
+  const saveCommitment = (id, patch) => {
     const c = commitments.find((x) => x.id === id);
     if (!c) return;
-    setDemo((d) => ({
-      ...d,
-      commitments: d.commitments.map((x) => (x.id === id ? { ...x, ...patch } : x)),
-    }));
-    setLastChange(`${c.title}: ${label}.`);
+    const nextCommitments = commitments.map((x) => (x.id === id ? { ...x, ...patch } : x));
+    const nextNotices = periodNotices(nextCommitments, periods, today).filter((n) => n.c.id === id);
+    const nextPeriods = patch.periods ?? c.periods;
+    const periodsChanged = nextPeriods.length !== c.periods.length
+      || nextPeriods.some((id) => !c.periods.includes(id));
+    const appears = nextPeriods.filter((periodId) => visible.some((p) => p.id === periodId)).length;
+    const changes = [];
+    if ('code' in patch && (patch.code ?? '') !== (c.code ?? '')) {
+      changes.push(patch.code ? `code ${patch.code}` : 'code cleared');
+    }
+    if ('credits' in patch && patch.credits !== c.credits) {
+      changes.push(patch.credits === null ? 'credits unknown' : `credits ${patch.credits}`);
+    }
+    if ('workload' in patch && (patch.workload ?? null) !== (c.workload ?? null)) {
+      changes.push(patch.workload ? `workload ${patch.workload}` : 'workload unknown');
+    }
+    if (periodsChanged) {
+      changes.push(`${plural(nextPeriods.length, 'placement')}; appears in ${appears} visible column${appears === 1 ? '' : 's'}`);
+    }
+    const markedIds = (ids) => ids.filter((periodId) => {
+      const p = periods.find((x) => x.id === periodId);
+      return p?.university && !isEnded(p, today);
+    }).sort().join(',');
+    const inMarked = c.periods.some((periodId) => {
+      const p = periods.find((x) => x.id === periodId);
+      return p?.university && !isEnded(p, today);
+    });
+    const projectionChanged = c.type === 'university' && c.state !== 'dropped' && (
+      markedIds(c.periods) !== markedIds(nextPeriods)
+      || ((('code' in patch) || ('credits' in patch)) && inMarked)
+    );
+    const projectionText = c.type !== 'university'
+      ? 'Projection unchanged.'
+      : projectionChanged ? 'Projection updated.' : 'Projection unchanged.';
+    const noticeText = periodsChanged
+      ? nextNotices.length
+        ? `Notices: ${nextNotices.map((n) => n.period.name).join(', ')}.`
+        : 'No notices.'
+      : '';
+    setDemo((d) => ({ ...d, commitments: nextCommitments }));
+    setLastChange(
+      `${c.title} saved: ${changes.length ? changes.join(' · ') : 'no changes'}. ${projectionText} ${noticeText}`
+    );
   };
 
   const toggleUniversityPeriod = (id) => {
@@ -367,9 +381,8 @@ export default function App() {
         />
       ) : selected ? (
         <CommitmentEditor
-          c={selected} periods={periods}
-          onClose={closeEditor} onState={updateState} onPlacement={togglePlacement}
-          onMeta={updateCourseMeta}
+          key={selected.id} c={selected} periods={periods}
+          onClose={closeEditor} onState={updateState} onSave={saveCommitment}
         />
       ) : null}
 
@@ -455,17 +468,62 @@ function DemoPanel({
 
 /* ---------- commitment editor ---------- */
 
-function CommitmentEditor({ c, periods, onClose, onState, onPlacement, onMeta }) {
-  const placed = c.periods.filter((id) => periods.some((p) => p.id === id));
-  const missing = c.periods.filter((id) => !periods.some((p) => p.id === id));
+const draftFrom = (c) => ({
+  code: c.code ?? '',
+  credits: Number.isFinite(c.credits) ? String(c.credits) : '',
+  workload: c.workload ?? '',
+  periods: [...c.periods],
+});
+
+function CommitmentEditor({ c, periods, onClose, onState, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(() => draftFrom(c));
   const isUni = c.type === 'university';
-  const creditValue = Number.isFinite(c.credits) ? c.credits : '';
+  const placedNames = placementNames(c, periods);
+  const missing = c.periods.filter((id) => !periods.some((p) => p.id === id));
+
+  const beginEdit = () => {
+    setDraft(draftFrom(c));
+    setEditing(true);
+  };
+  const cancelEdit = () => {
+    setDraft(draftFrom(c));
+    setEditing(false);
+  };
+  const toggleDraftPeriod = (id) => {
+    setDraft((d) => ({
+      ...d,
+      periods: d.periods.includes(id) ? d.periods.filter((x) => x !== id) : [...d.periods, id],
+    }));
+  };
+  const saveEdit = () => {
+    const credits = draft.credits.trim() === '' ? null : Number(draft.credits);
+    const patch = {
+      periods: draft.periods,
+      workload: draft.workload || null,
+    };
+    if (isUni) {
+      patch.code = draft.code.trim();
+      patch.credits = Number.isFinite(credits) ? credits : null;
+    }
+    onSave(c.id, patch);
+    setEditing(false);
+  };
 
   return (
     <aside className="editor" aria-label={`${c.title} detail`}>
       <header className="editor-head">
         <span className="label">Commitment</span>
-        <button className="editor-close" onClick={onClose} aria-label="Close detail">×</button>
+        <div className="editor-actions">
+          {!editing && (
+            <button className="pencil-btn" onClick={beginEdit} aria-label="Edit commitment" title="Edit commitment">
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M10.6 2.4l3 3L6 13H3v-3l7.6-7.6zM9.4 3.6l3 3" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
+          <button className="editor-close" onClick={onClose} aria-label="Close detail">×</button>
+        </div>
       </header>
 
       <h2>{c.title}</h2>
@@ -477,7 +535,6 @@ function CommitmentEditor({ c, periods, onClose, onState, onPlacement, onMeta })
       {isUni && (
         <p className="editor-credits">
           {Number.isFinite(c.credits) ? <><span className="num">{c.credits}</span> credits</> : 'Credits unknown'}
-          <span className="sample-label">sample fixture</span>
         </p>
       )}
 
@@ -491,80 +548,77 @@ function CommitmentEditor({ c, periods, onClose, onState, onPlacement, onMeta })
         </select>
       </div>
 
-      {isUni && (
-        <div className="editor-field">
-          <div className="meta-head">
-            <span className="editor-label">Course metadata</span>
-            <span className="proposed-tag">Proposed · sample</span>
-          </div>
-          <div className="meta-grid">
-            <label className="meta-field">
-              <span>Course code</span>
-              <input
-                type="text" value={c.code ?? ''} placeholder="Unknown"
-                onChange={(e) => onMeta(c.id, { code: e.target.value }, e.target.value ? `code ${e.target.value}` : 'code cleared')}
-              />
-            </label>
-            <label className="meta-field">
-              <span>Credits</span>
-              <input
-                type="number" min="0" step="1" value={creditValue} placeholder="Unknown"
-                onChange={(e) => {
-                  const n = e.target.value === '' ? null : Number(e.target.value);
-                  const credits = Number.isFinite(n) ? n : null;
-                  onMeta(c.id, { credits }, credits === null ? 'credits unknown' : `credits ${credits}`);
-                }}
-              />
-            </label>
-            <label className="meta-field span-2">
-              <span>Workload</span>
-              <select
-                value={c.workload ?? ''}
-                onChange={(e) => onMeta(c.id, { workload: e.target.value || null }, e.target.value ? `workload ${e.target.value}` : 'workload unknown')}
-              >
-                <option value="">Unknown</option>
-                <option value="light">Light</option>
-                <option value="medium">Medium</option>
-                <option value="heavy">Heavy</option>
-              </select>
-            </label>
-            <label className="meta-field span-2">
-              <span>Prerequisite</span>
-              <textarea
-                rows="2" value={c.prereq ?? ''} placeholder="Unknown"
-                onChange={(e) => onMeta(c.id, { prereq: e.target.value }, e.target.value ? 'prerequisite updated' : 'prerequisite cleared')}
-              />
-            </label>
-            <label className="meta-field span-2">
-              <span>Source URL</span>
-              <input
-                type="text" inputMode="url" value={c.source ?? ''} placeholder="Unknown"
-                onChange={(e) => onMeta(c.id, { source: e.target.value }, e.target.value ? 'source URL updated' : 'source URL cleared')}
-              />
-            </label>
-          </div>
-          <p className="editor-note">Optional and unverified. Blank means unknown, not zero.</p>
-        </div>
-      )}
+      {!editing ? (
+        <p className="editor-periods">
+          <span>Periods</span> {placedNames.length ? placedNames.join(', ') : 'No period decided'}
+        </p>
+      ) : (
+        <>
+          {isUni && (
+            <div className="editor-field">
+              <span className="editor-label">Course details</span>
+              <div className="meta-grid">
+                <label className="meta-field">
+                  <span>Course code</span>
+                  <input type="text" value={draft.code} placeholder="Unknown" onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))} />
+                </label>
+                <label className="meta-field">
+                  <span>Credits</span>
+                  <input type="number" min="0" step="1" value={draft.credits} placeholder="Unknown" onChange={(e) => setDraft((d) => ({ ...d, credits: e.target.value }))} />
+                </label>
+                <label className="meta-field span-2">
+                  <span>Workload</span>
+                  <select value={draft.workload} onChange={(e) => setDraft((d) => ({ ...d, workload: e.target.value }))}>
+                    <option value="">Unknown</option>
+                    <option value="light">Light</option>
+                    <option value="medium">Medium</option>
+                    <option value="heavy">Heavy</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          )}
 
-      <div className="editor-field">
-        <span className="editor-label">Periods <span className="num">{placed.length}</span></span>
-        <div className="check-list">
-          {periods.map((p) => (
-            <label className="check" key={p.id}>
-              <input
-                type="checkbox" checked={placed.includes(p.id)}
-                onChange={() => onPlacement(c.id, p.id)}
-              />
-              <span className="check-name">{p.name}</span>
-              <span className="dates">{fmtDay(p.start)} – {fmtDay(p.end)}</span>
-            </label>
-          ))}
-        </div>
-      </div>
+          {!isUni && (
+            <div className="editor-field">
+              <span className="editor-label">Details</span>
+              <label className="meta-field">
+                <span>Workload</span>
+                <select value={draft.workload} onChange={(e) => setDraft((d) => ({ ...d, workload: e.target.value }))}>
+                  <option value="">Unknown</option>
+                  <option value="light">Light</option>
+                  <option value="medium">Medium</option>
+                  <option value="heavy">Heavy</option>
+                </select>
+              </label>
+            </div>
+          )}
 
-      {missing.length > 0 && (
-        <p className="editor-warn">Missing periods kept but not shown: {missing.join(', ')}.</p>
+          <div className="editor-field">
+            <span className="editor-label">Periods <span className="num">{draft.periods.length}</span></span>
+            <div className="check-list">
+              {periods.map((p) => (
+                <label className="check" key={p.id}>
+                  <input
+                    type="checkbox" checked={draft.periods.includes(p.id)}
+                    onChange={() => toggleDraftPeriod(p.id)}
+                  />
+                  <span className="check-name">{p.name}</span>
+                  <span className="dates">{fmtDay(p.start)} – {fmtDay(p.end)}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {missing.length > 0 && (
+            <p className="editor-warn">Missing periods kept but not shown: {missing.join(', ')}.</p>
+          )}
+
+          <div className="edit-actions">
+            <button className="btn" onClick={cancelEdit}>Cancel</button>
+            <button className="btn primary" onClick={saveEdit}>Save</button>
+          </div>
+        </>
       )}
     </aside>
   );

@@ -635,6 +635,7 @@ ul, ol { list-style: none; }
 }
 .editor-head { display: flex; align-items: center; justify-content: space-between; }
 .editor-head .label { margin-bottom: 0; font-size: 12px; color: var(--muted); }
+.editor-actions { display: flex; align-items: center; gap: 6px; }
 .editor-close {
   border: 0;
   background: var(--pill-bg);
@@ -646,11 +647,23 @@ ul, ol { list-style: none; }
   line-height: 1;
 }
 .editor-close:hover { filter: brightness(1.12); }
+.pencil-btn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+}
+.pencil-btn:hover { border-color: var(--accent); color: var(--text); }
 .editor h2 { font-size: 18px; font-weight: 500; margin: 6px 0 8px; }
 .editor-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
-.editor-credits { display: flex; align-items: baseline; gap: 8px; margin-top: 7px; color: var(--muted); font-size: 12px; }
+.editor-credits { margin-top: 7px; color: var(--muted); font-size: 12px; }
 .editor-range { color: var(--muted); font-size: 12px; }
-.sample-label { font-family: "Geist Mono", monospace; font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; border: 1px dashed var(--border); border-radius: 8px; padding: 1px 5px; }
+.editor-periods { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; }
+.editor-periods span { color: var(--text); font-weight: 500; margin-right: 6px; }
 .editor-field { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .editor-label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 500; }
 .editor-label .num { color: var(--muted); font-weight: 400; }
@@ -670,8 +683,7 @@ ul, ol { list-style: none; }
 .meta-field { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px; }
 .meta-field.span-2 { grid-column: 1 / -1; }
 .meta-field input,
-.meta-field select,
-.meta-field textarea {
+.meta-field select {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--border);
@@ -680,11 +692,10 @@ ul, ol { list-style: none; }
   color: var(--text);
   font-size: 12px;
 }
-.meta-field textarea { min-height: 38px; resize: vertical; }
 .meta-field input:focus,
-.meta-field select:focus,
-.meta-field textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.meta-field select:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 .period-check { margin-top: 4px; }
+.edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .check-list { display: grid; gap: 2px; max-height: 260px; overflow: auto; padding-right: 4px; }
 .check {
   display: grid;
