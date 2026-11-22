@@ -1,6 +1,6 @@
-# Synthesis prototype: accepted Roadmap and commitment editor
+# Synthesis prototype: accepted Roadmap, Goals and commitment editor
 
-In-memory prototype and MVP UI starting point, selected in [Degree plan vs unified roadmap view](https://github.com/simonteague6/Blueprint/issues/9). Canonical branch: `prototype/synthesis`. The review build is also preserved on `prototype/roadmap-overlap`.
+In-memory prototype and MVP UI starting point, selected in [Degree plan vs unified roadmap view](https://github.com/simonteague6/Blueprint/issues/9) and [Goals view layout](https://github.com/simonteague6/Blueprint/issues/24). Canonical branch: `prototype/synthesis`. The roadmap review build is also preserved on `prototype/roadmap-overlap`; the full three-layout Goals exploration is on `prototype/goals-view`.
 
 The visual direction is **A — dark blueprint**. Reuse this code for the MVP and apply an Impeccable polish pass during implementation. Demo controls, fixture data, and in-memory storage are not production functionality.
 
@@ -13,7 +13,7 @@ npm run dev:overlap
 # http://127.0.0.1:4340/?view=roadmap
 ```
 
-`npm run dev` serves the prototype on 4329. `npm run build` checks the build; `npm run preview:overlap` serves the built files on 4340.
+`npm run dev` serves the prototype on 4329 (`http://127.0.0.1:4329/?view=goals` for Goals). `npm run build` checks the build; `npm run preview:overlap` serves the built files on 4340.
 
 ## Roadmap and University projection
 
@@ -38,6 +38,17 @@ npm run dev:overlap
 - No dedicated prerequisite/source form, prerequisite enforcement, degree-audit logic, or verified/suggested metadata system. Prerequisites can be discussed during planning and resource evaluation.
 - No fixture labels, proposal badges, explanatory footer, or metadata helper paragraph in the commitment pop-up.
 
+## Goals view
+
+Accepted layout: **A — Sheets**, from [Goals view layout](https://github.com/simonteague6/Blueprint/issues/24). The losing Ledger and Board layouts remain on `prototype/goals-view` as the review record.
+
+- Each goal is title plus five brief SMART components. Target timeframe is free text, never a structured date. Goals carry no completion or lifecycle state.
+- Career direction is an optional singleton and sits as a ruled block above the goal stack.
+- A collapsed goal card shows title, timeframe, measurable success, and its linked commitments. Expanding adds all five SMART rows. The first goal starts expanded.
+- Linked commitments show title, type or course code, and state. Selecting one opens the existing commitment drawer.
+- Goals link many-to-many to commitments and never to topics or periods. A goal with no commitments shows an empty state.
+- The Roadmap prototype controls are hidden on Goals so the view is not mixed with scenario and date controls.
+
 ## Prototype controls
 
 The separate **Prototype controls** panel carries the fixture caveat and debugging information.
@@ -55,6 +66,7 @@ UTSA course codes and credits are illustrative, unverified fixture data.
 1. Open Roadmap in Overlap / During. Select Data Structures: the summary is compact and its appearances are highlighted.
 2. Change state directly. Open the pencil, change code, credits or placement, and try Cancel, then Save. Inspect the cards and University projection.
 3. Click November's period heading and change **University period**. Projection includes November only while it is marked and contains a university course.
+4. Open Goals. Expand the second goal, then select a linked commitment to open its drawer. Check the zero-commitment goal and the career-direction block.
 
 ## Verification and handoff
 

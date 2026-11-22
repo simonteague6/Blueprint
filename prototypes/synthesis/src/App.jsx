@@ -1,9 +1,10 @@
 // PROTOTYPE, throwaway. Roadmap overlap and shared-state exploration.
 // State is in memory only. Variant A is the approved look.
+// Goals view: accepted stacked-sheet layout (issue #24).
 import { useEffect, useMemo, useState } from 'react';
 import {
   DATES, SCENARIOS, makeScenario, fmtDay, toMs, daysBetween, untilLabel, monthName,
-  goals, TYPE_LABEL, initialResources, initialTopics, LEVEL_FILL,
+  goals, careerDirection, TYPE_LABEL, initialResources, initialTopics, LEVEL_FILL,
   periodNotices, isEnded, isCurrent, currentPeriods, windowPeriods,
 } from './data.js';
 
@@ -39,6 +40,13 @@ const STATE_OPTIONS = [
   ['dropped', 'Dropped'],
 ];
 const STATE_LABEL = Object.fromEntries(STATE_OPTIONS);
+const SMART_FIELDS = [
+  ['specific', 'Specific outcome'],
+  ['measurable', 'Measurable success'],
+  ['achievable', 'Achievable scope'],
+  ['relevant', 'Relevance'],
+  ['timeframe', 'Target timeframe'],
+];
 
 function readParams() {
   const p = new URLSearchParams(location.search);
@@ -318,22 +326,24 @@ export default function App() {
     <div className="app" data-view={nav.view}>
       {nav.variant === 'C' && <DrawingFrame />}
 
-      <DemoPanel
-        scenario={scenario}
-        today={today}
-        selected={selected}
-        selectedPeriod={selectedPeriod}
-        current={current}
-        visible={panelVisible}
-        view={nav.view}
-        mode={nav.mode}
-        hideUni={hideUni}
-        lastChange={lastChange}
-        periods={periods}
-        onScenario={changeScenario}
-        onDate={changeDate}
-        onReset={resetDemo}
-      />
+      {nav.view !== 'goals' && (
+        <DemoPanel
+          scenario={scenario}
+          today={today}
+          selected={selected}
+          selectedPeriod={selectedPeriod}
+          current={current}
+          visible={panelVisible}
+          view={nav.view}
+          mode={nav.mode}
+          hideUni={hideUni}
+          lastChange={lastChange}
+          periods={periods}
+          onScenario={changeScenario}
+          onDate={changeDate}
+          onReset={resetDemo}
+        />
+      )}
 
       <header className="top">
         <span className="mark" aria-label="Blueprint">
@@ -371,7 +381,9 @@ export default function App() {
         )}
         {nav.view === 'resources' && <Resources commitments={commitments} />}
         {nav.view === 'knowledge' && <Knowledge />}
-        {nav.view === 'goals' && <Goals commitments={commitments} />}
+        {nav.view === 'goals' && (
+          <Goals commitments={commitments} selectedId={selectedId} onSelect={selectCommitment} />
+        )}
       </main>
 
       {selectedPeriod ? (
@@ -1252,27 +1264,86 @@ function TopicRow({ t, depth, open, toggle }) {
   );
 }
 
-/* ---------- Goals (stub) ---------- */
+/* ---------- Goals ---------- */
 
-function Goals({ commitments }) {
+function Goals({ commitments, selectedId, onSelect }) {
+  const goalCommitments = (id) =>
+    commitments.filter((c) => c.goals.includes(id) && c.state !== 'dropped');
+  const [open, setOpen] = useState(() => ({ [goals[0].id]: true }));
+
   return (
-    <section className="goals-view" aria-label="Goals">
-      <h1 className="label">Goals <span className="num">{goals.length}</span></h1>
-      <ul className="goal-list">
+    <div className="goal-sheets">
+      <h1 className="sr-only">Goals</h1>
+      <section className="direction" aria-label="Career direction">
+        <span className="direction-label">Career direction</span>
+        <p>{careerDirection}</p>
+      </section>
+
+      <ol className="goal-sheet-list">
         {goals.map((g) => {
-          const cs = commitments.filter((c) => c.goals.includes(g.id) && c.state !== 'dropped');
-          const active = cs.filter((c) => c.state === 'active').length;
+          const cs = goalCommitments(g.id);
+          const expanded = !!open[g.id];
           return (
-            <li key={g.id} className="card goal">
-              <h3>{g.title}</h3>
-              <div className="goal-meta">
-                <span>By <span className="num">{g.target}</span></span>
-                <span><span className="num">{cs.length}</span> commitments · <span className="num">{active}</span> active</span>
-              </div>
+            <li key={g.id}>
+              <article className={`goal-sheet ${expanded ? 'open' : ''}`}>
+                <button
+                  className="goal-sheet-head" aria-expanded={expanded}
+                  onClick={() => setOpen((o) => ({ ...o, [g.id]: !o[g.id] }))}
+                >
+                  <span className="goal-sheet-title">
+                    <h2>{g.title}</h2>
+                    {!expanded && <span className="goal-time">{g.smart.timeframe}</span>}
+                  </span>
+                  <span className="goal-count">
+                    <span className="num">{cs.length}</span> {cs.length === 1 ? 'commitment' : 'commitments'}
+                  </span>
+                  <span className="sheet-caret" aria-hidden="true">{expanded ? '−' : '+'}</span>
+                </button>
+
+                {expanded ? (
+                  <dl className="smart">
+                    {SMART_FIELDS.map(([key, label]) => (
+                      <div className="smart-row" key={key}>
+                        <dt>{label}</dt>
+                        <dd>{g.smart[key]}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className="goal-success">
+                    <span>Success</span> {g.smart.measurable}
+                  </p>
+                )}
+
+                <GoalCommitments items={cs} selectedId={selectedId} onSelect={onSelect} />
+              </article>
             </li>
           );
         })}
-      </ul>
-    </section>
+      </ol>
+    </div>
+  );
+}
+
+function GoalCommitments({ items, selectedId, onSelect }) {
+  if (!items.length) return <p className="goal-empty">No commitments linked yet.</p>;
+  return (
+    <ul className="goal-commitments">
+      {items.map((c) => (
+        <li key={c.id}>
+          <button
+            className={`goal-commitment ${c.id === selectedId ? 'selected' : ''}`}
+            onClick={() => onSelect(c.id)}
+            aria-pressed={c.id === selectedId}
+          >
+            <span className="gc-main">
+              <span className="gc-title">{c.title}</span>
+            </span>
+            <TypeMark c={c} />
+            <StateChip c={c} />
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -29,10 +29,60 @@ export function untilLabel(iso, today = TODAY) {
   return `in ${Math.round(d / 30.4)} mo`;
 }
 
+// Goals carry no lifecycle state. The five SMART components are the whole
+// saved record; target timeframe is free text, never a structured date.
+export const careerDirection =
+  'Backend or infrastructure engineering: building and operating real services, with enough ML literacy to judge where it helps. Still exploring, not committed to a specialization.';
+
 export const goals = [
-  { id: 'g1', short: 'Internship', title: 'Land a summer 2027 software engineering internship', target: 'May 2027' },
-  { id: 'g2', short: 'Go backend', title: 'Build working fluency in Go and backend systems', target: 'Dec 2027' },
-  { id: 'g3', short: 'ML test', title: 'Test an ML specialization with one small real project', target: 'Aug 2027' },
+  {
+    id: 'g1',
+    short: 'Internship',
+    title: 'Land a summer 2027 software engineering internship',
+    smart: {
+      specific: 'Land a software engineering internship for summer 2027, ideally on a backend or infrastructure team.',
+      measurable: 'A signed offer before the summer 2027 term starts.',
+      achievable: 'Two applications a week from January, with interview practice already on the roadmap.',
+      relevant: 'I want professional feedback on real code before choosing a specialization.',
+      timeframe: 'Before summer 2027 applications close',
+    },
+  },
+  {
+    id: 'g2',
+    short: 'Go backend',
+    title: 'Build working fluency in Go and backend systems',
+    smart: {
+      specific: 'Build working fluency in Go and backend systems by shipping and operating one small service.',
+      measurable: 'A deployed service with tests, a database, and a short write-up of what broke.',
+      achievable: 'The club record-store app and Skill Shelf CLI already use this stack; about four hours a week.',
+      relevant: 'Backend work is the common thread in the roles I want, and Go is the shortest path from coursework to production code.',
+      timeframe: 'By the end of 2027',
+    },
+  },
+  {
+    id: 'g3',
+    short: 'ML test',
+    title: 'Test an ML specialization with one small real project',
+    smart: {
+      specific: 'Test whether an ML specialization fits by completing one small project end to end.',
+      measurable: 'A trained model, a reproducible notebook, and a written verdict on whether to continue.',
+      achievable: 'Linear algebra and PyTorch are already on the plan; one project is realistic alongside coursework.',
+      relevant: 'I keep saving ML resources. A small project will show whether the interest survives contact with the work.',
+      timeframe: 'Within one year',
+    },
+  },
+  {
+    id: 'g4',
+    short: 'Systems depth',
+    title: 'Build enough systems depth to reason about production trade-offs',
+    smart: {
+      specific: 'Read and apply core distributed-systems ideas instead of collecting bookmarks.',
+      measurable: 'Notes on each chapter tied to a decision in one of my projects.',
+      achievable: 'Light reading, one chapter a week, and no new commitment until the current semester settles.',
+      relevant: 'Interviewers and senior engineers keep asking about trade-offs I can only repeat, not explain.',
+      timeframe: 'Ongoing through 2027',
+    },
+  },
 ];
 
 // university is a proposed prototype flag: projection lists marked periods
