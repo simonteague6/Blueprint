@@ -97,6 +97,18 @@ The learner has deep, nuanced understanding and can reason through complex or un
 Proficiency is unreported when the learner has not provided a rating for a topic. Unreported is not a proficiency level.
 _Avoid_: Unknown proficiency, none
 
+**Read token**:
+The freshness evidence returned with every read, covering exactly the records shown, at the versions shown. A write that changes, deletes, or links existing content must present tokens that still match; when they do not, the write is refused and the content must be read again. A read token is evidence of a fresh read, never of consent, and it does not travel to a different dataset.
+_Avoid_: Session, permission, approval
+
+**Revision**:
+A record's own version counter. Anything a read of that record would show changing—its own fields or its links, in either direction—ticks it; that tick is what makes older read tokens stop matching.
+_Avoid_: Global version number
+
+**Dataset**:
+The learner's one local Blueprint database, carrying its own identity. Read tokens belong to their dataset and cannot be reused against another one.
+_Avoid_: Account, workspace, sync target
+
 **Agent surface**:
 One of the two parallel, self-contained ways an AI agent works with Blueprint on the learner's behalf: the MCP server, or the companion skill driving the command-line interface. Each is complete on its own; the learner picks one, and the human-facing interface is separate.
 _Avoid_: Layering the skill on top of the server
