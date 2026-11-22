@@ -128,3 +128,7 @@ _Avoid_: Skill-as-manual
 **Agent manual**:
 The complete behavioral rules for representing a learner in Blueprint—consent before changes, coarse-then-deep retrieval, no proficiency inferred from project mentions, no interruptions in unrelated sessions. Generated and printed by the installed command-line interface, so it always matches the shipped version.
 _Avoid_: SKILL.md body, static instructions
+
+**Onboarding**:
+The first-conversation pattern in which a learner and their agent fill the dataset together—career direction, commitments, proficiency, resources, then goals—each agreed area saved through ordinary writes. Onboarding is taught, not stored: Blueprint tracks no onboarding state, and quitting early is the learner's business.
+_Avoid_: Onboarding mode, setup wizard
