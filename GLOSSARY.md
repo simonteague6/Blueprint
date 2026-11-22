@@ -11,7 +11,8 @@ The learner's broad, long-term aspiration for the kind of work or career they wa
 An intended outcome that gives the learner's efforts purpose, whether exploring interests or pursuing a career direction. Goals follow SMART—specific, measurable, achievable, relevant, and time-bound—and are not day-to-day to-do items.
 
 **Target timeframe**:
-When the learner intends a goal to be reached. A goal is finished by its target timeframe; it is never placed in a period.
+The brief free-text statement of when the learner intends a goal to be reached, one of its five SMART components. It is never a structured date, and goals are never placed in periods.
+_Avoid_: Target date
 
 **Commitment**:
 A course, project, or other substantial effort the learner has chosen to undertake, optionally connected to one or more goals. An option merely being considered is not yet a commitment.
@@ -26,9 +27,18 @@ A dated assessment of a resource's current suitability for the learner, distingu
 **Commitment state**:
 Where a chosen effort stands: planned (not started), active (currently working on it), paused (stopped with intent to return), completed (finished the intended scope), or dropped (no longer intending to finish).
 
+**Started date**:
+The learner-recorded date a commitment first became active. State changes never alter it, and it may be backfilled for work that began before Blueprint.
+
+**Finished date**:
+The learner-recorded date a commitment was completed or dropped. Reopening the commitment clears it; the date never survives into an unfinished state.
+
 **Commitment type**:
 The kind of effort a commitment is: university course, course, certification, reading, video, practice, or project. Only university courses carry degree-planning details; the other types help the learner and agent scan and filter.
 _Avoid_: Other
+
+**Credits**:
+An optional university-course credit count. Unrecorded credits are unknown, not zero; a recorded zero is an explicit value.
 
 **Commitment scope**:
 The part of a course or other resource the learner intends to complete, such as selected chapters or modules. A commitment is completed when its scope is finished, not necessarily the whole resource.
@@ -48,6 +58,12 @@ _Avoid_: Semester or term as the general word, time block
 **Placement**:
 The learner's choice of when to work on a commitment, expressed by putting it in one or more periods. Placement is optional: a commitment with no period has no decided timing, and there is no catch-all "later" period.
 _Avoid_: Scheduling, enrollment, backlog, firm or provisional placement
+
+**Not-yet-started notice**:
+The passive signal that a planned commitment sits unstarted in a period containing today. It never changes anything; starting the commitment, moving its placement, or changing its state clears it.
+
+**Ended-period leftover**:
+The passive signal that a commitment still unfinished (planned, active, or paused) sits in a period that has ended. Completing, dropping, or moving the placement clears it; starting alone does not.
 
 **Topic**:
 A topic is a subject the learner can describe knowledge about, such as Python, decorators, CI/CD, or GitHub Actions. Topics form a hierarchy: each topic has at most one parent and may include more specific subtopics.
