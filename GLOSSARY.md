@@ -109,6 +109,14 @@ _Avoid_: Global version number
 The learner's one local Blueprint database, carrying its own identity. Read tokens belong to their dataset and cannot be reused against another one.
 _Avoid_: Account, workspace, sync target
 
+**Backup**:
+A complete, consistent copy of the whole dataset that Blueprint can produce at any time without being stopped, verified before it is called a backup, and restorable as-is. It travels with the dataset's identity, so putting it back keeps the same dataset.
+_Avoid_: Export, archive, checkpoint
+
+**Restore**:
+Putting a backup back as the entire dataset, replacing what is there now. A restore first preserves what it replaces as a new backup, never leaves the dataset half-replaced, and never merges.
+_Avoid_: Import, sync, merge
+
 **Agent surface**:
 One of the two parallel, self-contained ways an AI agent works with Blueprint on the learner's behalf: the MCP server, or the companion skill driving the command-line interface. Each is complete on its own; the learner picks one, and the human-facing interface is separate.
 _Avoid_: Layering the skill on top of the server
