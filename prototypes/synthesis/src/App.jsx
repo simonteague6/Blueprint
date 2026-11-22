@@ -1,9 +1,11 @@
 // PROTOTYPE, throwaway. Roadmap overlap and shared-state exploration.
 // State is in memory only. Variant A is the approved look.
+// Goals view: three layouts switchable via ?view=goals&layout=A|B|C
+// (A sheets, B ledger, C board), on the approved dark-blue variant.
 import { useEffect, useMemo, useState } from 'react';
 import {
   DATES, SCENARIOS, makeScenario, fmtDay, toMs, daysBetween, untilLabel, monthName,
-  goals, TYPE_LABEL, initialResources, initialTopics, LEVEL_FILL,
+  goals, careerDirection, TYPE_LABEL, initialResources, initialTopics, LEVEL_FILL,
   periodNotices, isEnded, isCurrent, currentPeriods, windowPeriods,
 } from './data.js';
 
@@ -12,6 +14,18 @@ const VARIANTS = {
   B: 'Drafting paper',
   C: 'Drawing frame',
 };
+const GOAL_LAYOUTS = {
+  A: 'Sheets',
+  B: 'Ledger',
+  C: 'Board',
+};
+const SMART_FIELDS = [
+  ['specific', 'Specific outcome'],
+  ['measurable', 'Measurable success'],
+  ['achievable', 'Achievable scope'],
+  ['relevant', 'Relevance'],
+  ['timeframe', 'Target timeframe'],
+];
 const VIEWS = [
   ['home', 'Focus'],
   ['roadmap', 'Roadmap'],
@@ -44,13 +58,15 @@ function readParams() {
   const p = new URLSearchParams(location.search);
   const variant = VARIANTS[p.get('variant')] ? p.get('variant') : 'A';
   const view = VIEWS.some(([v]) => v === p.get('view')) ? p.get('view') : 'home';
-  return { variant, view, mode: p.get('mode') === 'projection' ? 'projection' : 'periods' };
+  const layout = GOAL_LAYOUTS[p.get('layout')] ? p.get('layout') : 'A';
+  return { variant, view, layout, mode: p.get('mode') === 'projection' ? 'projection' : 'periods' };
 }
 
 function writeParams(s) {
   const p = new URLSearchParams();
   p.set('variant', s.variant);
   if (s.view !== 'home') p.set('view', s.view);
+  if (s.view === 'goals') p.set('layout', s.layout);
   if (s.view === 'roadmap' && s.mode === 'projection') p.set('mode', 'projection');
   history.replaceState(null, '', `${location.pathname}?${p}`);
 }
@@ -91,6 +107,7 @@ export default function App() {
   }));
   const [hideUni, setHideUni] = useState(false);
   const [openEnded, setOpenEnded] = useState(false);
+  const [selectedGoalId, setSelectedGoalId] = useState(null);
   const [lastChange, setLastChange] = useState(
     'Loaded Overlap at 19 Nov 2026. November 2026 (1–30 Nov) sits inside Fall 2026; both are current. CS 2124 and Club record-store app now appear in both Fall and November.'
   );
@@ -98,6 +115,7 @@ export default function App() {
   const { scenario, periods, commitments, today, selectedId, selectedPeriodId } = demo;
   const selected = commitments.find((c) => c.id === selectedId) ?? null;
   const selectedPeriod = periods.find((p) => p.id === selectedPeriodId) ?? null;
+  const selectedGoal = goals.find((g) => g.id === selectedGoalId) ?? null;
   const notices = useMemo(() => periodNotices(commitments, periods, today), [commitments, periods, today]);
   const current = useMemo(() => currentPeriods(today, periods), [today, periods]);
   const visible = useMemo(() => windowPeriods(today, periods, 2), [today, periods]);
@@ -117,14 +135,16 @@ export default function App() {
   }, [nav]);
 
   useEffect(() => {
-    const keys = Object.keys(VARIANTS);
     const onKey = (e) => {
       if (e.target.closest('input, select, textarea, button')) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       setNav((s) => {
-        const i = keys.indexOf(s.variant);
-        const n = (i + (e.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length;
-        return { ...s, variant: keys[n] };
+        const goalLayout = s.view === 'goals';
+        const list = Object.keys(goalLayout ? GOAL_LAYOUTS : VARIANTS);
+        const key = goalLayout ? 'layout' : 'variant';
+        const i = list.indexOf(s[key]);
+        const n = (i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length;
+        return { ...s, [key]: list[n] };
       });
     };
     addEventListener('keydown', onKey);
@@ -132,17 +152,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!selectedId && !selectedPeriodId) return;
+    if (!selectedId && !selectedPeriodId && !selectedGoalId) return;
     const onKey = (e) => {
       if (e.key === 'Escape') {
         setDemo((d) => ({ ...d, selectedId: null, selectedPeriodId: null }));
+        setSelectedGoalId(null);
       }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [selectedId, selectedPeriodId]);
+  }, [selectedId, selectedPeriodId, selectedGoalId]);
 
-  const go = (patch) => setNav((s) => ({ ...s, ...patch }));
+  const go = (patch) => {
+    if (patch.layout || (patch.view && patch.view !== 'goals')) setSelectedGoalId(null);
+    setNav((s) => ({ ...s, ...patch }));
+  };
 
   const changeScenario = (id) => {
     const next = makeScenario(id, today);
@@ -189,6 +213,7 @@ export default function App() {
     const c = commitments.find((x) => x.id === id);
     if (!c) return;
     const names = placementNames(c, periods);
+    setSelectedGoalId(null);
     setDemo((d) => ({ ...d, selectedId: id, selectedPeriodId: null }));
     setLastChange(
       `Selected ${c.title} (${c.id}) · ${c.state} · ${plural(c.periods.length, 'placement')}${names.length ? ` (${names.join(', ')})` : ''}. Every visible appearance is highlighted.`
@@ -198,13 +223,24 @@ export default function App() {
   const selectPeriod = (id) => {
     const p = periods.find((x) => x.id === id);
     if (!p) return;
+    setSelectedGoalId(null);
     setDemo((d) => ({ ...d, selectedId: null, selectedPeriodId: id }));
     setLastChange(
       `Selected period ${p.name} · ${p.university ? 'marked' : 'not marked'} as a university period.`
     );
   };
 
-  const closeEditor = () => setDemo((d) => ({ ...d, selectedId: null, selectedPeriodId: null }));
+  const selectGoal = (id) => {
+    const g = goals.find((x) => x.id === id);
+    if (!g) return;
+    setDemo((d) => ({ ...d, selectedId: null, selectedPeriodId: null }));
+    setSelectedGoalId(id);
+  };
+
+  const closeEditor = () => {
+    setDemo((d) => ({ ...d, selectedId: null, selectedPeriodId: null }));
+    setSelectedGoalId(null);
+  };
 
   const updateState = (id, state) => {
     const c = commitments.find((x) => x.id === id);
@@ -315,25 +351,27 @@ export default function App() {
   };
 
   return (
-    <div className="app" data-view={nav.view}>
+    <div className="app" data-view={nav.view} data-goal-layout={nav.layout}>
       {nav.variant === 'C' && <DrawingFrame />}
 
-      <DemoPanel
-        scenario={scenario}
-        today={today}
-        selected={selected}
-        selectedPeriod={selectedPeriod}
-        current={current}
-        visible={panelVisible}
-        view={nav.view}
-        mode={nav.mode}
-        hideUni={hideUni}
-        lastChange={lastChange}
-        periods={periods}
-        onScenario={changeScenario}
-        onDate={changeDate}
-        onReset={resetDemo}
-      />
+      {nav.view !== 'goals' && (
+        <DemoPanel
+          scenario={scenario}
+          today={today}
+          selected={selected}
+          selectedPeriod={selectedPeriod}
+          current={current}
+          visible={panelVisible}
+          view={nav.view}
+          mode={nav.mode}
+          hideUni={hideUni}
+          lastChange={lastChange}
+          periods={periods}
+          onScenario={changeScenario}
+          onDate={changeDate}
+          onReset={resetDemo}
+        />
+      )}
 
       <header className="top">
         <span className="mark" aria-label="Blueprint">
@@ -371,10 +409,20 @@ export default function App() {
         )}
         {nav.view === 'resources' && <Resources commitments={commitments} />}
         {nav.view === 'knowledge' && <Knowledge />}
-        {nav.view === 'goals' && <Goals commitments={commitments} />}
+        {nav.view === 'goals' && (
+          <Goals
+            commitments={commitments} layout={nav.layout}
+            selectedId={selectedId} onSelect={selectCommitment} onOpenGoal={selectGoal}
+          />
+        )}
       </main>
 
-      {selectedPeriod ? (
+      {selectedGoal ? (
+        <GoalDetail
+          g={selectedGoal} commitments={commitments} selectedId={selectedId}
+          onClose={closeEditor} onSelect={selectCommitment}
+        />
+      ) : selectedPeriod ? (
         <PeriodEditor
           p={selectedPeriod} commitments={commitments}
           onClose={closeEditor} onToggleUniversity={toggleUniversityPeriod}
@@ -388,6 +436,9 @@ export default function App() {
 
       <div className="corner">synthesis · claude-agent/opus</div>
       <Switcher variant={nav.variant} set={(variant) => go({ variant })} />
+      {nav.view === 'goals' && (
+        <GoalsSwitcher layout={nav.layout} set={(layout) => go({ layout })} />
+      )}
     </div>
   );
 }
@@ -1252,27 +1303,277 @@ function TopicRow({ t, depth, open, toggle }) {
   );
 }
 
-/* ---------- Goals (stub) ---------- */
+/* ---------- Goals ---------- */
 
-function Goals({ commitments }) {
+function Goals({ commitments, layout, selectedId, onSelect, onOpenGoal }) {
+  const goalCommitments = (id) =>
+    commitments.filter((c) => c.goals.includes(id) && c.state !== 'dropped');
+  const shared = { commitments, goalCommitments, selectedId, onSelect };
+
   return (
-    <section className="goals-view" aria-label="Goals">
-      <h1 className="label">Goals <span className="num">{goals.length}</span></h1>
-      <ul className="goal-list">
+    <>
+      <h1 className="sr-only">Goals</h1>
+      {layout === 'A' && <GoalSheets {...shared} />}
+      {layout === 'B' && <GoalLedger {...shared} />}
+      {layout === 'C' && <GoalBoard {...shared} onOpenGoal={onOpenGoal} />}
+    </>
+  );
+}
+
+function DirectionBlock({ className = '' }) {
+  return (
+    <section className={`direction ${className}`} aria-label="Career direction">
+      <span className="direction-label">Career direction</span>
+      <p>{careerDirection}</p>
+    </section>
+  );
+}
+
+function SmartList({ g }) {
+  return (
+    <dl className="smart">
+      {SMART_FIELDS.map(([key, label]) => (
+        <div className="smart-row" key={key}>
+          <dt>{label}</dt>
+          <dd>{g.smart[key]}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function GoalCommitments({ items, selectedId, onSelect, roomy = false }) {
+  if (!items.length) return <p className="goal-empty">No commitments linked yet.</p>;
+  return (
+    <ul className={`goal-commitments ${roomy ? 'roomy' : ''}`}>
+      {items.map((c) => (
+        <li key={c.id}>
+          <button
+            className={`goal-commitment ${roomy ? 'roomy' : ''} ${c.id === selectedId ? 'selected' : ''}`}
+            onClick={() => onSelect(c.id)}
+            aria-pressed={c.id === selectedId}
+          >
+            <span className="gc-main">
+              <span className="gc-title">{c.title}</span>
+              {roomy && (
+                <span className="gc-sub">
+                  {c.code ? `${c.code} · ` : ''}
+                  {TYPE_LABEL[c.type]}
+                  {c.goals.length > 1 ? ` · shared by ${c.goals.length} goals` : ''}
+                </span>
+              )}
+            </span>
+            {roomy ? <Workload level={c.workload} /> : <TypeMark c={c} />}
+            <StateChip c={c} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/* A — sheets: read one goal at a time, commitments always in view. */
+
+function GoalSheets({ commitments, goalCommitments, selectedId, onSelect }) {
+  const [open, setOpen] = useState(() => ({ [goals[0].id]: true }));
+  const toggle = (id) => setOpen((o) => ({ ...o, [id]: !o[id] }));
+
+  return (
+    <div className="goal-sheets">
+      <DirectionBlock />
+      <ol className="goal-sheet-list">
         {goals.map((g) => {
-          const cs = commitments.filter((c) => c.goals.includes(g.id) && c.state !== 'dropped');
-          const active = cs.filter((c) => c.state === 'active').length;
+          const cs = goalCommitments(g.id);
+          const expanded = !!open[g.id];
           return (
-            <li key={g.id} className="card goal">
-              <h3>{g.title}</h3>
-              <div className="goal-meta">
-                <span>By <span className="num">{g.target}</span></span>
-                <span><span className="num">{cs.length}</span> commitments · <span className="num">{active}</span> active</span>
-              </div>
+            <li key={g.id}>
+              <article className={`goal-sheet ${expanded ? 'open' : ''}`}>
+                <button
+                  className="goal-sheet-head" onClick={() => toggle(g.id)}
+                  aria-expanded={expanded}
+                >
+                  <span className="goal-sheet-title">
+                    <h2>{g.title}</h2>
+                    {!expanded && <span className="goal-time">{g.smart.timeframe}</span>}
+                  </span>
+                  <span className="goal-count">
+                    <span className="num">{cs.length}</span> {cs.length === 1 ? 'commitment' : 'commitments'}
+                  </span>
+                  <span className="sheet-caret" aria-hidden="true">{expanded ? '−' : '+'}</span>
+                </button>
+
+                {expanded ? (
+                  <SmartList g={g} />
+                ) : (
+                  <p className="goal-success">
+                    <span>Success</span> {g.smart.measurable}
+                  </p>
+                )}
+
+                <GoalCommitments items={cs} selectedId={selectedId} onSelect={onSelect} />
+              </article>
             </li>
           );
         })}
-      </ul>
-    </section>
+      </ol>
+    </div>
+  );
+}
+
+/* B — ledger: goals in a rail, one detail pane; direction is the first rail entry. */
+
+function GoalLedger({ commitments, goalCommitments, selectedId, onSelect }) {
+  const [picked, setPicked] = useState(goals[0].id);
+  const g = goals.find((x) => x.id === picked);
+  const cs = g ? goalCommitments(g.id) : [];
+
+  return (
+    <div className="ledger">
+      <section className="ledger-rail" aria-label="Goals">
+        <button
+          className={`ledger-row direction-row ${picked === 'direction' ? 'selected' : ''}`}
+          onClick={() => setPicked('direction')}
+        >
+          <span className="lr-title">Career direction</span>
+          <span className="lr-meta">{careerDirection ? 'Optional · set' : 'Optional · not set'}</span>
+        </button>
+        <ul>
+          {goals.map((x) => {
+            const items = goalCommitments(x.id);
+            return (
+              <li key={x.id}>
+                <button
+                  className={`ledger-row ${picked === x.id ? 'selected' : ''}`}
+                  onClick={() => setPicked(x.id)}
+                >
+                  <span className="lr-title">{x.title}</span>
+                  <span className="lr-meta">
+                    <span className="num">{items.length}</span> · {x.smart.timeframe}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section className="ledger-detail" aria-label="Goal detail">
+        {picked === 'direction' ? (
+          <div className="goal-detail">
+            <span className="label">Career direction</span>
+            <p className="direction-text">{careerDirection || 'Not set.'}</p>
+            <p className="goal-note">Optional. Goals do not need one.</p>
+          </div>
+        ) : (
+          <div className="goal-detail">
+            <header>
+              <h2>{g.title}</h2>
+              <span className="goal-time">{g.smart.timeframe}</span>
+            </header>
+            <SmartList g={g} />
+            <h3 className="label">Commitments <span className="num">{cs.length}</span></h3>
+            <GoalCommitments items={cs} selectedId={selectedId} onSelect={onSelect} roomy />
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* C — board: goals as columns, shared commitments repeat, standalone lane at the end. */
+
+function GoalBoard({ commitments, goalCommitments, selectedId, onSelect, onOpenGoal }) {
+  const unlinked = commitments.filter((c) => c.goals.length === 0 && c.state !== 'dropped');
+
+  return (
+    <div className="board-view">
+      <DirectionBlock className="direction-band" />
+      <div className="goal-board">
+        {goals.map((g) => {
+          const cs = goalCommitments(g.id);
+          return (
+            <section className="goal-col" key={g.id} aria-label={g.title}>
+              <header>
+                <button className="goal-col-title" onClick={() => onOpenGoal(g.id)} title="Open goal detail">
+                  {g.title}
+                </button>
+                <span className="goal-time">{g.smart.timeframe}</span>
+              </header>
+              <p className="goal-col-count">
+                <span className="num">{cs.length}</span> {cs.length === 1 ? 'commitment' : 'commitments'}
+              </p>
+              <div className="goal-col-body">
+                {cs.length ? cs.map((c) => (
+                  <GoalBoardCard key={c.id} c={c} selectedId={selectedId} onSelect={onSelect} />
+                )) : <p className="goal-empty">No commitments yet.</p>}
+              </div>
+            </section>
+          );
+        })}
+
+        <section className="goal-col unlinked" aria-label="Standalone commitments">
+          <header>
+            <span className="goal-col-title static">No goal yet</span>
+            <span className="goal-time">Standalone commitments</span>
+          </header>
+          <p className="goal-col-count">
+            <span className="num">{unlinked.length}</span> {unlinked.length === 1 ? 'commitment' : 'commitments'}
+          </p>
+          <div className="goal-col-body">
+            {unlinked.map((c) => (
+              <GoalBoardCard key={c.id} c={c} selectedId={selectedId} onSelect={onSelect} />
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function GoalBoardCard({ c, selectedId, onSelect }) {
+  return (
+    <button
+      className={`board-card ${c.id === selectedId ? 'selected' : ''}`}
+      onClick={() => onSelect(c.id)}
+      aria-pressed={c.id === selectedId}
+    >
+      <span className="bc-title">{c.title}</span>
+      <span className="bc-meta">
+        <TypeMark c={c} />
+        <StateChip c={c} />
+      </span>
+    </button>
+  );
+}
+
+function GoalDetail({ g, commitments, selectedId, onClose, onSelect }) {
+  const cs = commitments.filter((c) => c.goals.includes(g.id) && c.state !== 'dropped');
+  return (
+    <aside className="editor goal-drawer" aria-label={`${g.title} detail`}>
+      <header className="editor-head">
+        <span className="label">Goal</span>
+        <button className="editor-close" onClick={onClose} aria-label="Close goal detail">×</button>
+      </header>
+      <h2>{g.title}</h2>
+      <p className="goal-time">{g.smart.timeframe}</p>
+      <SmartList g={g} />
+      <div className="editor-field">
+        <span className="editor-label">Commitments <span className="num">{cs.length}</span></span>
+        <GoalCommitments items={cs} selectedId={selectedId} onSelect={onSelect} roomy />
+      </div>
+    </aside>
+  );
+}
+
+function GoalsSwitcher({ layout, set }) {
+  const keys = Object.keys(GOAL_LAYOUTS);
+  const i = keys.indexOf(layout);
+  const step = (d) => set(keys[(i + d + keys.length) % keys.length]);
+  return (
+    <div className="switcher goals-switcher" role="group" aria-label="Goals layout variant">
+      <button onClick={() => step(-1)} aria-label="Previous goals layout">←</button>
+      <span><b>{layout}</b> {GOAL_LAYOUTS[layout]}</span>
+      <button onClick={() => step(1)} aria-label="Next goals layout">→</button>
+    </div>
   );
 }
