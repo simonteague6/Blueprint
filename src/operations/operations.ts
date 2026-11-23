@@ -3,8 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { appMeta, careerDirection } from '../db/schema.js';
-import type { Today } from '../shared/today.js';
-import { systemToday } from '../shared/today.js';
+import { systemToday, type Today } from '../shared/today.js';
 import {
   applyCreateGoal,
   applyDeleteGoal,
@@ -32,6 +31,19 @@ import {
   type ParsedPeriodChange,
 } from './periods.js';
 import {
+  applyCreateResource,
+  applyDeleteResource,
+  applyUpdateResource,
+  checkResourceFreshness,
+  getResource,
+  isResourceOp,
+  listResources,
+  parseResourceChange,
+  resourceSnapshot,
+  type ParsedResourceChange,
+  type ResourceSnapshot,
+} from './resources.js';
+import {
   coveredRevisions,
   readCoverage,
   signReadToken,
@@ -49,6 +61,8 @@ import {
   type PeriodItem,
   type PeriodSummary,
   type ReadResult,
+  type ResourceItem,
+  type ResourceSummary,
   type WriteError,
 } from './types.js';
 
@@ -68,7 +82,8 @@ const setCareerDirectionSchema = z
 type ParsedChange =
   | { op: 'set_career_direction'; text: string | null }
   | ParsedGoalChange
-  | ParsedPeriodChange;
+  | ParsedPeriodChange
+  | ParsedResourceChange;
 
 export interface OperationsOptions {
   /** The learner's local calendar day. Tests pin it; serving uses the system clock. */
@@ -81,13 +96,13 @@ export function createOperations(
   options: OperationsOptions = {},
 ): Operations {
   const db = drizzle(sqlite);
+  const today = options.today ?? systemToday;
   const meta = db.select().from(appMeta).where(eq(appMeta.id, 1)).get();
   if (!meta) throw new Error('The dataset has no identity row.');
 
   const key = Buffer.from(meta.tokenKey, 'hex');
   if (key.length !== 32) throw new Error('The dataset signing key is invalid.');
   const context: ReadTokenContext = { datasetId: meta.datasetId, key };
-  const today = options.today ?? systemToday;
 
   return {
     getCareerDirection(): ReadResult<CareerDirectionItem> {
@@ -124,6 +139,14 @@ export function createOperations(
 
     getPeriod(id: unknown): ReadResult<PeriodItem> {
       return getPeriod(db, context, id);
+    },
+
+    listResources(request?: unknown): ListResult<ResourceSummary> {
+      return listResources(db, context, request);
+    },
+
+    getResource(id: unknown): ReadResult<ResourceItem> {
+      return getResource(db, context, id);
     },
 
     applyChanges(request: unknown): ApplyChangesResult {
@@ -167,19 +190,18 @@ export function createOperations(
           continue;
         }
         const change = result.change;
-        if (change.op === 'create_goal' || change.op === 'create_period') {
-          if (change.ref !== undefined) {
-            if (refs.has(change.ref)) {
-              errors.push(
-                writeError(
-                  index,
-                  'VALIDATION_ERROR',
-                  `ref "${change.ref}" is used more than once in this request.`,
-                ),
-              );
-            } else {
-              refs.add(change.ref);
-            }
+        const ref = 'ref' in change ? change.ref : undefined;
+        if (ref !== undefined) {
+          if (refs.has(ref)) {
+            errors.push(
+              writeError(
+                index,
+                'VALIDATION_ERROR',
+                `ref "${ref}" is used more than once in this request.`,
+              ),
+            );
+          } else {
+            refs.add(ref);
           }
         }
         parsed.push(change);
@@ -210,6 +232,7 @@ export function createOperations(
         const results = [];
         const bumpedGoals = new Set<number>();
         const bumpedPeriods = new Set<number>();
+        const bumpedResources = new Set<number>();
         let careerBumped = false;
         for (let index = 0; index < parsed.length; index += 1) {
           const change = parsed[index];
@@ -253,6 +276,20 @@ export function createOperations(
               applyDeletePeriod(tx, change);
               results.push({ change_index: index, id: change.id });
               break;
+            case 'create_resource':
+              results.push(applyCreateResource(tx, change, index, today));
+              break;
+            case 'update_resource': {
+              const bump = !bumpedResources.has(change.resourceId);
+              bumpedResources.add(change.resourceId);
+              applyUpdateResource(tx, change, bump);
+              results.push({ change_index: index, id: change.id });
+              break;
+            }
+            case 'delete_resource':
+              applyDeleteResource(tx, change);
+              results.push({ change_index: index, id: change.id });
+              break;
           }
         }
         return { applied: true, results };
@@ -285,6 +322,8 @@ function checkFreshness(
   const deletedGoals = new Set<number>();
   const periodSnapshots = new Map<number, { revision: number } | null>();
   const deletedPeriods = new Set<number>();
+  const resourceSnapshots = new Map<number, ResourceSnapshot | null>();
+  const deletedResources = new Set<number>();
   for (let index = 0; index < parsed.length; index += 1) {
     const change = parsed[index];
     if (change.op === 'set_career_direction') {
@@ -301,7 +340,13 @@ function checkFreshness(
       }
       continue;
     }
-    if (change.op === 'create_goal' || change.op === 'create_period') continue;
+    if (
+      change.op === 'create_goal' ||
+      change.op === 'create_period' ||
+      change.op === 'create_resource'
+    ) {
+      continue;
+    }
 
     if (change.op === 'update_goal' || change.op === 'delete_goal') {
       if (deletedGoals.has(change.goalId)) {
@@ -320,19 +365,55 @@ function checkFreshness(
       continue;
     }
 
-    if (deletedPeriods.has(change.periodId)) {
-      return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
-    }
-    let periodRow = periodSnapshots.get(change.periodId);
-    if (periodRow === undefined) {
-      periodRow = periodSnapshot(tx, change.periodId);
-      periodSnapshots.set(change.periodId, periodRow);
-    }
-    if (!periodRow) return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
+    if (change.op === 'update_period' || change.op === 'delete_period') {
+      if (deletedPeriods.has(change.periodId)) {
+        return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
+      }
+      let periodRow = periodSnapshots.get(change.periodId);
+      if (periodRow === undefined) {
+        periodRow = periodSnapshot(tx, change.periodId);
+        periodSnapshots.set(change.periodId, periodRow);
+      }
+      if (!periodRow) return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
 
-    const stalePeriod = checkPeriodFreshness(coverage, change.periodId, periodRow.revision, index);
-    if (stalePeriod) return stalePeriod;
-    if (change.op === 'delete_period') deletedPeriods.add(change.periodId);
+      const stalePeriod = checkPeriodFreshness(
+        coverage,
+        change.periodId,
+        periodRow.revision,
+        index,
+      );
+      if (stalePeriod) return stalePeriod;
+      if (change.op === 'delete_period') deletedPeriods.add(change.periodId);
+      continue;
+    }
+
+    if (deletedResources.has(change.resourceId)) {
+      return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+    }
+    let resource = resourceSnapshots.get(change.resourceId);
+    if (resource === undefined) {
+      resource = resourceSnapshot(tx, change.resourceId);
+      resourceSnapshots.set(change.resourceId, resource);
+    }
+    if (!resource) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+
+    const staleResource = checkResourceFreshness(
+      coverage,
+      change.resourceId,
+      resource.revision,
+      index,
+    );
+    if (staleResource) return staleResource;
+    if (change.op === 'delete_resource') {
+      deletedResources.add(change.resourceId);
+      continue;
+    }
+    const title = change.data.title === undefined ? resource.title : change.data.title;
+    const url = change.data.url === undefined ? resource.url : change.data.url;
+    if (title === null && url === null) {
+      return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
+    }
+    resourceSnapshots.set(change.resourceId, { ...resource, title, url });
   }
   return undefined;
 }
@@ -347,6 +428,7 @@ function parseChange(
       : undefined;
   if (isGoalOp(op)) return parseGoalChange(change, index);
   if (isPeriodOp(op)) return parsePeriodChange(change, index);
+  if (isResourceOp(op)) return parseResourceChange(change, index);
   if (op !== 'set_career_direction') {
     return {
       error: writeError(

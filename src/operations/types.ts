@@ -75,6 +75,35 @@ export interface PeriodItem extends PeriodSummary {
   commitments: PeriodCommitmentReference[];
 }
 
+export interface ResourceEvaluation {
+  review_date: string;
+  verdict: string;
+  prerequisites: string;
+  overlap: string;
+  cost_time: string;
+  inspected: Array<{ label: string; url: string }>;
+  not_inspected: string;
+  revisit: string | null;
+}
+
+export interface ResourceSummary {
+  id: string;
+  title: string | null;
+  url: string | null;
+  saved_date: string;
+  evaluated: boolean;
+}
+
+export interface ResourceItem {
+  id: string;
+  title: string | null;
+  url: string | null;
+  note: string | null;
+  saved_date: string;
+  latest_evaluation: ResourceEvaluation | null;
+  commitments: Array<{ id: string; title: string; role: 'main' | 'supporting' }>;
+}
+
 export type ListResult<T> =
   | { items: T[]; read_token: string; next_cursor: string | null }
   | { error: OperationError };
@@ -86,6 +115,8 @@ export interface Operations {
   getGoal(id: unknown): ReadResult<GoalItem>;
   listPeriods(request?: unknown): ListResult<PeriodSummary>;
   getPeriod(id: unknown): ReadResult<PeriodItem>;
+  listResources(request?: unknown): ListResult<ResourceSummary>;
+  getResource(id: unknown): ReadResult<ResourceItem>;
   applyChanges(request: unknown): ApplyChangesResult;
 }
 
