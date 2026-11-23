@@ -14,7 +14,7 @@ export interface CoveredRecord {
   revision: number;
 }
 
-type Coverage = Map<string, Map<string, Set<number>>>;
+export type Coverage = Map<string, Map<string, Set<number>>>;
 
 /** Signs the exact records a response showed, at the revisions it showed them. */
 export function signReadToken(context: ReadTokenContext, covers: CoveredRecord[]): string {

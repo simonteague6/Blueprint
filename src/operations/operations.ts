@@ -4,15 +4,32 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { appMeta, careerDirection } from '../db/schema.js';
 import {
+  applyCreateGoal,
+  applyDeleteGoal,
+  applyUpdateGoal,
+  checkGoalFreshness,
+  getGoal,
+  goalSnapshot,
+  isGoalOp,
+  listGoals,
+  parseGoalChange,
+  type GoalsDatabase,
+  type ParsedGoalChange,
+} from './goals.js';
+import {
   coveredRevisions,
   readCoverage,
   signReadToken,
+  type Coverage,
   type ReadTokenContext,
 } from './read-token.js';
 import {
   writeError,
   type ApplyChangesResult,
   type CareerDirectionItem,
+  type GoalItem,
+  type GoalSummary,
+  type ListResult,
   type Operations,
   type ReadResult,
   type WriteError,
@@ -31,9 +48,7 @@ const setCareerDirectionSchema = z
   })
   .strict();
 
-interface ParsedChange {
-  text: string | null;
-}
+type ParsedChange = { op: 'set_career_direction'; text: string | null } | ParsedGoalChange;
 
 /** Builds the operations object over an already migrated and bootstrapped dataset. */
 export function createOperations(sqlite: BetterSqlite3.Database): Operations {
@@ -64,6 +79,14 @@ export function createOperations(sqlite: BetterSqlite3.Database): Operations {
           { kind: 'career_direction', id: CAREER_DIRECTION_ID, revision: row.revision },
         ]),
       };
+    },
+
+    listGoals(request?: unknown): ListResult<GoalSummary> {
+      return listGoals(db, context, request);
+    },
+
+    getGoal(id: unknown): ReadResult<GoalItem> {
+      return getGoal(db, context, id);
     },
 
     applyChanges(request: unknown): ApplyChangesResult {
@@ -99,10 +122,28 @@ export function createOperations(sqlite: BetterSqlite3.Database): Operations {
 
       const parsed: ParsedChange[] = [];
       const errors: WriteError[] = [];
+      const refs = new Set<string>();
       for (let index = 0; index < changes.length; index += 1) {
         const result = parseChange(changes[index], index);
-        if ('error' in result) errors.push(result.error);
-        else parsed.push(result.change);
+        if ('error' in result) {
+          errors.push(result.error);
+          continue;
+        }
+        const change = result.change;
+        if (change.op === 'create_goal' && change.ref !== undefined) {
+          if (refs.has(change.ref)) {
+            errors.push(
+              writeError(
+                index,
+                'VALIDATION_ERROR',
+                `ref "${change.ref}" is used more than once in this request.`,
+              ),
+            );
+          } else {
+            refs.add(change.ref);
+          }
+        }
+        parsed.push(change);
       }
       if (errors.length > 0) return { applied: false, errors };
 
@@ -112,54 +153,109 @@ export function createOperations(sqlite: BetterSqlite3.Database): Operations {
           writeError(
             null,
             'READ_REQUIRED',
-            'The read evidence is not valid for this dataset. Read the career direction again before retrying.',
+            'The read evidence is not valid for this dataset. Read the affected records again before retrying.',
           ),
         );
       }
 
       return db.transaction((tx) => {
-        const current = tx
-          .select({ revision: careerDirection.revision })
-          .from(careerDirection)
-          .where(eq(careerDirection.id, CAREER_DIRECTION_ID))
-          .get();
-        if (!current) throw new Error('The dataset has no career-direction record.');
-
-        for (let index = 0; index < parsed.length; index += 1) {
-          const covered = coveredRevisions(coverage, 'career_direction', CAREER_DIRECTION_ID);
-          if (!covered) {
-            return failure(
-              writeError(index, 'READ_REQUIRED', 'Read the career direction before changing it.'),
-            );
-          }
-          if (!covered.has(current.revision)) {
-            return failure(
-              writeError(
-                index,
-                'STALE_READ',
-                'The career direction changed since it was read. Read it again before retrying.',
-              ),
-            );
-          }
-        }
+        const freshness = checkFreshness(tx, parsed, coverage);
+        if (freshness) return failure(freshness);
 
         const results = [];
-        let bumped = false;
+        const bumpedGoals = new Set<number>();
+        let careerBumped = false;
         for (let index = 0; index < parsed.length; index += 1) {
-          tx.update(careerDirection)
-            .set({
-              text: parsed[index].text,
-              ...(bumped ? {} : { revision: sql`${careerDirection.revision} + 1` }),
-            })
-            .where(eq(careerDirection.id, CAREER_DIRECTION_ID))
-            .run();
-          bumped = true;
-          results.push({ change_index: index, id: CAREER_DIRECTION_ID });
+          const change = parsed[index];
+          switch (change.op) {
+            case 'set_career_direction':
+              tx.update(careerDirection)
+                .set({
+                  text: change.text,
+                  ...(careerBumped ? {} : { revision: sql`${careerDirection.revision} + 1` }),
+                })
+                .where(eq(careerDirection.id, CAREER_DIRECTION_ID))
+                .run();
+              careerBumped = true;
+              results.push({ change_index: index, id: CAREER_DIRECTION_ID });
+              break;
+            case 'create_goal':
+              results.push(applyCreateGoal(tx, change, index));
+              break;
+            case 'update_goal': {
+              const bump = !bumpedGoals.has(change.goalId);
+              bumpedGoals.add(change.goalId);
+              applyUpdateGoal(tx, change, bump);
+              results.push({ change_index: index, id: change.id });
+              break;
+            }
+            case 'delete_goal':
+              applyDeleteGoal(tx, change);
+              results.push({ change_index: index, id: change.id });
+              break;
+          }
         }
         return { applied: true, results };
       });
     },
   };
+}
+
+/**
+ * Checks every change against the pre-write snapshot before anything is written.
+ * Returns the first failure so the whole transaction can bounce untouched.
+ */
+function checkFreshness(
+  tx: GoalsDatabase,
+  parsed: ParsedChange[],
+  coverage: Coverage,
+): WriteError | undefined {
+  let careerRevision: number | undefined;
+  if (parsed.some((change) => change.op === 'set_career_direction')) {
+    const row = tx
+      .select({ revision: careerDirection.revision })
+      .from(careerDirection)
+      .where(eq(careerDirection.id, CAREER_DIRECTION_ID))
+      .get();
+    if (!row) throw new Error('The dataset has no career-direction record.');
+    careerRevision = row.revision;
+  }
+
+  const snapshots = new Map<number, { revision: number } | null>();
+  const deleted = new Set<number>();
+  for (let index = 0; index < parsed.length; index += 1) {
+    const change = parsed[index];
+    if (change.op === 'set_career_direction') {
+      const covered = coveredRevisions(coverage, 'career_direction', CAREER_DIRECTION_ID);
+      if (!covered) {
+        return writeError(index, 'READ_REQUIRED', 'Read the career direction before changing it.');
+      }
+      if (!covered.has(careerRevision as number)) {
+        return writeError(
+          index,
+          'STALE_READ',
+          'The career direction changed since it was read. Read it again before retrying.',
+        );
+      }
+      continue;
+    }
+    if (change.op === 'create_goal') continue;
+
+    if (deleted.has(change.goalId)) {
+      return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+    }
+    let snapshot = snapshots.get(change.goalId);
+    if (snapshot === undefined) {
+      snapshot = goalSnapshot(tx, change.goalId);
+      snapshots.set(change.goalId, snapshot);
+    }
+    if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+
+    const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
+    if (stale) return stale;
+    if (change.op === 'delete_goal') deleted.add(change.goalId);
+  }
+  return undefined;
 }
 
 function parseChange(
@@ -170,6 +266,7 @@ function parseChange(
     typeof change === 'object' && change !== null && !Array.isArray(change)
       ? (change as Record<string, unknown>).op
       : undefined;
+  if (isGoalOp(op)) return parseGoalChange(change, index);
   if (op !== 'set_career_direction') {
     return {
       error: writeError(
@@ -190,7 +287,7 @@ function parseChange(
       ),
     };
   }
-  return { change: { text: result.data.data.text } };
+  return { change: { op: 'set_career_direction', text: result.data.data.text } };
 }
 
 function failure(error: WriteError): ApplyChangesResult {

@@ -35,9 +35,34 @@ export interface CareerDirectionItem {
   text: string | null;
 }
 
+export interface GoalFields {
+  title: string;
+  specific: string;
+  measurable: string;
+  achievable: string;
+  relevant: string;
+  target_timeframe: string;
+}
+
+export interface GoalSummary {
+  id: string;
+  title: string;
+}
+
+export interface GoalItem extends GoalFields {
+  id: string;
+  commitments: Array<{ id: string; title: string }>;
+}
+
+export type ListResult<T> =
+  | { items: T[]; read_token: string; next_cursor: string | null }
+  | { error: OperationError };
+
 /** The shared seam every read and write path uses. Later tickets extend this object. */
 export interface Operations {
   getCareerDirection(): ReadResult<CareerDirectionItem>;
+  listGoals(request?: unknown): ListResult<GoalSummary>;
+  getGoal(id: unknown): ReadResult<GoalItem>;
   applyChanges(request: unknown): ApplyChangesResult;
 }
 
