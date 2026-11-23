@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { appMeta, careerDirection } from '../db/schema.js';
-import type { Today } from '../shared/today.js';
+import { systemToday, type Today } from '../shared/today.js';
 import {
   applyCreateCommitment,
   applyDeleteCommitment,
@@ -35,6 +35,19 @@ import {
   type ParsedGoalChange,
 } from './goals.js';
 import {
+  applyCreateResource,
+  applyDeleteResource,
+  applyUpdateResource,
+  checkResourceFreshness,
+  getResource,
+  isResourceOp,
+  listResources,
+  parseResourceChange,
+  resourceSnapshot,
+  type ParsedResourceChange,
+  type ResourceSnapshot,
+} from './resources.js';
+import {
   coveredRevisions,
   readCoverage,
   signReadToken,
@@ -52,6 +65,8 @@ import {
   type ListResult,
   type Operations,
   type ReadResult,
+  type ResourceItem,
+  type ResourceSummary,
   type WriteError,
 } from './types.js';
 
@@ -71,7 +86,8 @@ const setCareerDirectionSchema = z
 type ParsedChange =
   | { op: 'set_career_direction'; text: string | null }
   | ParsedGoalChange
-  | ParsedCommitmentChange;
+  | ParsedCommitmentChange
+  | ParsedResourceChange;
 
 export interface OperationsOptions {
   /** The learner's local calendar day. Tests pin it; serving uses the system clock. */
@@ -81,9 +97,10 @@ export interface OperationsOptions {
 /** Builds the operations object over an already migrated and bootstrapped dataset. */
 export function createOperations(
   sqlite: BetterSqlite3.Database,
-  _options: OperationsOptions = {},
+  options: OperationsOptions = {},
 ): Operations {
   const db = drizzle(sqlite);
+  const today = options.today ?? systemToday;
   const meta = db.select().from(appMeta).where(eq(appMeta.id, 1)).get();
   if (!meta) throw new Error('The dataset has no identity row.');
 
@@ -128,6 +145,14 @@ export function createOperations(
       return getCommitment(db, context, id);
     },
 
+    listResources(request?: unknown): ListResult<ResourceSummary> {
+      return listResources(db, context, request);
+    },
+
+    getResource(id: unknown): ReadResult<ResourceItem> {
+      return getResource(db, context, id);
+    },
+
     applyChanges(request: unknown): ApplyChangesResult {
       if (typeof request !== 'object' || request === null || Array.isArray(request)) {
         return failure(writeError(null, 'VALIDATION_ERROR', 'The request must be an object.'));
@@ -169,17 +194,18 @@ export function createOperations(
           continue;
         }
         const change = result.change;
-        if ('ref' in change && change.ref !== undefined) {
-          if (refs.has(change.ref)) {
+        const ref = 'ref' in change ? change.ref : undefined;
+        if (ref !== undefined) {
+          if (refs.has(ref)) {
             errors.push(
               writeError(
                 index,
                 'VALIDATION_ERROR',
-                `ref "${change.ref}" is used more than once in this request.`,
+                `ref "${ref}" is used more than once in this request.`,
               ),
             );
           } else {
-            refs.add(change.ref);
+            refs.add(ref);
           }
         }
         parsed.push(change);
@@ -204,6 +230,7 @@ export function createOperations(
         const results = [];
         const bumpedGoals = new Set<number>();
         const bumpedCommitments = new Set<number>();
+        const bumpedResources = new Set<number>();
         let careerBumped = false;
         for (let index = 0; index < parsed.length; index += 1) {
           const change = parsed[index];
@@ -247,6 +274,20 @@ export function createOperations(
               applyDeleteCommitment(tx, change);
               results.push({ change_index: index, id: change.id });
               break;
+            case 'create_resource':
+              results.push(applyCreateResource(tx, change, index, today));
+              break;
+            case 'update_resource': {
+              const bump = !bumpedResources.has(change.resourceId);
+              bumpedResources.add(change.resourceId);
+              applyUpdateResource(tx, change, bump);
+              results.push({ change_index: index, id: change.id });
+              break;
+            }
+            case 'delete_resource':
+              applyDeleteResource(tx, change);
+              results.push({ change_index: index, id: change.id });
+              break;
           }
         }
         return { applied: true, results };
@@ -275,11 +316,13 @@ function checkFreshness(
     careerRevision = row.revision;
   }
 
-  const goalSnapshots = new Map<number, { revision: number } | null>();
-  const deletedGoals = new Set<number>();
+  const snapshots = new Map<number, { revision: number } | null>();
+  const deleted = new Set<number>();
   const commitmentSnapshots = new Map<number, CommitmentSnapshot | null>();
   const effectiveCommitments = new Map<number, CommitmentEffective>();
   const deletedCommitments = new Set<number>();
+  const resourceSnapshots = new Map<number, ResourceSnapshot | null>();
+  const deletedResources = new Set<number>();
   for (let index = 0; index < parsed.length; index += 1) {
     const change = parsed[index];
     if (change.op === 'set_career_direction') {
@@ -296,7 +339,7 @@ function checkFreshness(
       }
       continue;
     }
-    if (change.op === 'create_goal') continue;
+    if (change.op === 'create_goal' || change.op === 'create_resource') continue;
     if (change.op === 'create_commitment') {
       const invalid = checkCommitmentRules(
         commitmentCreateValues(change.data),
@@ -308,52 +351,83 @@ function checkFreshness(
     }
 
     if (change.op === 'update_goal' || change.op === 'delete_goal') {
-      if (deletedGoals.has(change.goalId)) {
+      if (deleted.has(change.goalId)) {
         return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
       }
-      let snapshot = goalSnapshots.get(change.goalId);
+      let snapshot = snapshots.get(change.goalId);
       if (snapshot === undefined) {
         snapshot = goalSnapshot(tx, change.goalId);
-        goalSnapshots.set(change.goalId, snapshot);
+        snapshots.set(change.goalId, snapshot);
       }
       if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
 
       const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
       if (stale) return stale;
-      if (change.op === 'delete_goal') deletedGoals.add(change.goalId);
+      if (change.op === 'delete_goal') deleted.add(change.goalId);
       continue;
     }
 
-    if (deletedCommitments.has(change.commitmentId)) {
-      return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
-    }
-    let snapshot = commitmentSnapshots.get(change.commitmentId);
-    if (snapshot === undefined) {
-      snapshot = commitmentSnapshot(tx, change.commitmentId);
-      commitmentSnapshots.set(change.commitmentId, snapshot);
-    }
-    if (!snapshot) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
+    if (change.op === 'update_commitment' || change.op === 'delete_commitment') {
+      if (deletedCommitments.has(change.commitmentId)) {
+        return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
+      }
+      let snapshot = commitmentSnapshots.get(change.commitmentId);
+      if (snapshot === undefined) {
+        snapshot = commitmentSnapshot(tx, change.commitmentId);
+        commitmentSnapshots.set(change.commitmentId, snapshot);
+      }
+      if (!snapshot) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
 
-    const stale = checkCommitmentFreshness(coverage, change.commitmentId, snapshot.revision, index);
+      const stale = checkCommitmentFreshness(
+        coverage,
+        change.commitmentId,
+        snapshot.revision,
+        index,
+      );
+      if (stale) return stale;
+
+      if (change.op === 'delete_commitment') {
+        deletedCommitments.add(change.commitmentId);
+        continue;
+      }
+
+      const current = effectiveCommitments.get(change.commitmentId) ?? {
+        state: snapshot.state,
+        type: snapshot.type,
+        startedDate: snapshot.startedDate,
+        finishedDate: snapshot.finishedDate,
+        courseCode: snapshot.courseCode,
+        credits: snapshot.credits,
+      };
+      const next = nextCommitmentEffective(current, change.data);
+      const invalid = checkCommitmentRules(next, index, 'CONFLICT');
+      if (invalid) return invalid;
+      effectiveCommitments.set(change.commitmentId, next);
+      continue;
+    }
+
+    if (deletedResources.has(change.resourceId)) {
+      return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+    }
+    let resource = resourceSnapshots.get(change.resourceId);
+    if (resource === undefined) {
+      resource = resourceSnapshot(tx, change.resourceId);
+      resourceSnapshots.set(change.resourceId, resource);
+    }
+    if (!resource) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+
+    const stale = checkResourceFreshness(coverage, change.resourceId, resource.revision, index);
     if (stale) return stale;
-
-    if (change.op === 'delete_commitment') {
-      deletedCommitments.add(change.commitmentId);
+    if (change.op === 'delete_resource') {
+      deletedResources.add(change.resourceId);
       continue;
     }
-
-    const current = effectiveCommitments.get(change.commitmentId) ?? {
-      state: snapshot.state,
-      type: snapshot.type,
-      startedDate: snapshot.startedDate,
-      finishedDate: snapshot.finishedDate,
-      courseCode: snapshot.courseCode,
-      credits: snapshot.credits,
-    };
-    const next = nextCommitmentEffective(current, change.data);
-    const invalid = checkCommitmentRules(next, index, 'CONFLICT');
-    if (invalid) return invalid;
-    effectiveCommitments.set(change.commitmentId, next);
+    const title = change.data.title === undefined ? resource.title : change.data.title;
+    const url = change.data.url === undefined ? resource.url : change.data.url;
+    if (title === null && url === null) {
+      return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
+    }
+    resourceSnapshots.set(change.resourceId, { ...resource, title, url });
   }
   return undefined;
 }
@@ -368,6 +442,7 @@ function parseChange(
       : undefined;
   if (isGoalOp(op)) return parseGoalChange(change, index);
   if (isCommitmentOp(op)) return parseCommitmentChange(change, index);
+  if (isResourceOp(op)) return parseResourceChange(change, index);
   if (op !== 'set_career_direction') {
     return {
       error: writeError(
