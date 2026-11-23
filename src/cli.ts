@@ -85,6 +85,10 @@ async function main(): Promise<void> {
     if (result.stopped) {
       const where = result.url ? ` at ${result.url}` : '';
       console.log(`Stopped Blueprint${where} (pid ${result.pid}).`);
+    } else if (result.leftAlive !== undefined) {
+      console.log(
+        `Removed a stale ownership record; did not stop PID ${result.leftAlive} because it no longer looks like Blueprint.`,
+      );
     } else if (result.stale) {
       console.log(`Blueprint is not running for ${dataDir} (removed a stale backend record).`);
     } else {

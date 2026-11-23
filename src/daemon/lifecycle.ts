@@ -13,6 +13,7 @@ import {
   removeUnreadableOwnership,
   urlForPort,
 } from './ownership.js';
+import { isBlueprintProcess } from './process-identity.js';
 
 const cliEntry = path.join(packageRoot, 'dist', 'cli.js');
 const START_TIMEOUT_MS = 30_000;
@@ -137,6 +138,8 @@ export interface StopResult {
   stale: boolean;
   pid?: number;
   url?: string;
+  /** A recorded PID that was left alone because it no longer looks like Blueprint. */
+  leftAlive?: number;
 }
 
 /** Explicitly stops the dataset's owner. Safe to call when nothing runs. */
@@ -165,6 +168,13 @@ export async function stopBackend(options: { dataDir: string }): Promise<StopRes
   if (!isProcessAlive(owner.pid)) {
     removeOwnership(dataDir, owner.instance);
     return { stopped: false, stale: true };
+  }
+
+  if (!status && !(await isBlueprintProcess(owner.pid, dataDir))) {
+    // The record's PID may have been recycled; the URL is silent and the command line
+    // does not identify this backend, so leave the process alone.
+    removeOwnership(dataDir, owner.instance);
+    return { stopped: false, stale: true, leftAlive: owner.pid };
   }
 
   await terminate(owner.pid, owner.detached);
