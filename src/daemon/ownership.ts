@@ -49,6 +49,15 @@ export function urlForPort(port: number): string {
   return `http://127.0.0.1:${port}`;
 }
 
+/** True only when a status response still describes the same owner and dataset. */
+export function statusMatchesOwner(status: Status, owner: Ownership, dataDir: string): boolean {
+  return (
+    status.instance === owner.instance &&
+    status.pid === owner.pid &&
+    path.resolve(status.dataDir) === path.resolve(dataDir)
+  );
+}
+
 export function readOwnership(dataDir: string): Ownership | null {
   try {
     const raw = JSON.parse(readFileSync(ownershipPath(dataDir), 'utf8')) as Partial<Ownership>;
@@ -138,11 +147,7 @@ export async function inspectOwnership(dataDir: string): Promise<OwnershipState>
 
   if (owner.port !== null) {
     const status = await probeStatus(owner.port);
-    if (
-      status?.instance === owner.instance &&
-      status.pid === owner.pid &&
-      path.resolve(status.dataDir) === path.resolve(dataDir)
-    ) {
+    if (status && statusMatchesOwner(status, owner, dataDir)) {
       return { kind: 'running', owner, status };
     }
     // The port answers as some other backend (or dataset); this record no longer owns it.

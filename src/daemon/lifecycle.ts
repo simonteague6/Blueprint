@@ -12,6 +12,7 @@ import {
   readOwnership,
   removeOwnership,
   removeUnreadableOwnership,
+  statusMatchesOwner,
   urlForPort,
 } from './ownership.js';
 import { isBlueprintProcess } from './process-identity.js';
@@ -155,12 +156,7 @@ export async function stopBackend(options: { dataDir: string }): Promise<StopRes
   }
 
   const status = owner.port === null ? null : await probeStatus(owner.port);
-  if (
-    status &&
-    (status.instance !== owner.instance ||
-      status.pid !== owner.pid ||
-      path.resolve(status.dataDir) !== path.resolve(dataDir))
-  ) {
+  if (status && !statusMatchesOwner(status, owner, dataDir)) {
     // The port answers as another backend; never kill the stranger named by a stale record.
     removeOwnership(dataDir, owner.instance);
     return { stopped: false, stale: true };
