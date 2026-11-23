@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
+    "@modelcontextprotocol/server": "2.4.0",
     "better-sqlite3": "13.2.0",
     "cytoscape": "3.35.0",
     "drizzle-orm": "0.45.4",

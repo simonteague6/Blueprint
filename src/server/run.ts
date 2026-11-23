@@ -17,8 +17,9 @@ import { openDatabase } from '../db/database.js';
 import { type Status } from '../shared/status.js';
 import { version } from '../version.js';
 import { createApp } from './app.js';
+import { DEFAULT_PORT } from './config.js';
 
-export const DEFAULT_PORT = 4321;
+export { DEFAULT_PORT };
 export const DEFAULT_HOST = '127.0.0.1';
 const CLAIM_TIMEOUT_MS = 15_000;
 
