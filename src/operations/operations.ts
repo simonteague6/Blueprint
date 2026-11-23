@@ -5,6 +5,23 @@ import { z } from 'zod';
 import { appMeta, careerDirection } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
 import {
+  applyCreateCommitment,
+  applyDeleteCommitment,
+  applyUpdateCommitment,
+  checkCommitmentFreshness,
+  checkCommitmentRules,
+  commitmentCreateValues,
+  commitmentSnapshot,
+  getCommitment,
+  isCommitmentOp,
+  listCommitments,
+  nextCommitmentEffective,
+  parseCommitmentChange,
+  type CommitmentEffective,
+  type CommitmentSnapshot,
+  type ParsedCommitmentChange,
+} from './commitments.js';
+import {
   applyCreateGoal,
   applyDeleteGoal,
   applyUpdateGoal,
@@ -28,6 +45,8 @@ import {
   writeError,
   type ApplyChangesResult,
   type CareerDirectionItem,
+  type CommitmentItem,
+  type CommitmentSummary,
   type GoalItem,
   type GoalSummary,
   type ListResult,
@@ -49,7 +68,10 @@ const setCareerDirectionSchema = z
   })
   .strict();
 
-type ParsedChange = { op: 'set_career_direction'; text: string | null } | ParsedGoalChange;
+type ParsedChange =
+  | { op: 'set_career_direction'; text: string | null }
+  | ParsedGoalChange
+  | ParsedCommitmentChange;
 
 export interface OperationsOptions {
   /** The learner's local calendar day. Tests pin it; serving uses the system clock. */
@@ -98,6 +120,14 @@ export function createOperations(
       return getGoal(db, context, id);
     },
 
+    listCommitments(request?: unknown): ListResult<CommitmentSummary> {
+      return listCommitments(db, context, request);
+    },
+
+    getCommitment(id: unknown): ReadResult<CommitmentItem> {
+      return getCommitment(db, context, id);
+    },
+
     applyChanges(request: unknown): ApplyChangesResult {
       if (typeof request !== 'object' || request === null || Array.isArray(request)) {
         return failure(writeError(null, 'VALIDATION_ERROR', 'The request must be an object.'));
@@ -139,7 +169,7 @@ export function createOperations(
           continue;
         }
         const change = result.change;
-        if (change.op === 'create_goal' && change.ref !== undefined) {
+        if ('ref' in change && change.ref !== undefined) {
           if (refs.has(change.ref)) {
             errors.push(
               writeError(
@@ -173,6 +203,7 @@ export function createOperations(
 
         const results = [];
         const bumpedGoals = new Set<number>();
+        const bumpedCommitments = new Set<number>();
         let careerBumped = false;
         for (let index = 0; index < parsed.length; index += 1) {
           const change = parsed[index];
@@ -200,6 +231,20 @@ export function createOperations(
             }
             case 'delete_goal':
               applyDeleteGoal(tx, change);
+              results.push({ change_index: index, id: change.id });
+              break;
+            case 'create_commitment':
+              results.push(applyCreateCommitment(tx, change, index));
+              break;
+            case 'update_commitment': {
+              const bump = !bumpedCommitments.has(change.commitmentId);
+              bumpedCommitments.add(change.commitmentId);
+              applyUpdateCommitment(tx, change, bump);
+              results.push({ change_index: index, id: change.id });
+              break;
+            }
+            case 'delete_commitment':
+              applyDeleteCommitment(tx, change);
               results.push({ change_index: index, id: change.id });
               break;
           }
@@ -230,8 +275,11 @@ function checkFreshness(
     careerRevision = row.revision;
   }
 
-  const snapshots = new Map<number, { revision: number } | null>();
-  const deleted = new Set<number>();
+  const goalSnapshots = new Map<number, { revision: number } | null>();
+  const deletedGoals = new Set<number>();
+  const commitmentSnapshots = new Map<number, CommitmentSnapshot | null>();
+  const effectiveCommitments = new Map<number, CommitmentEffective>();
+  const deletedCommitments = new Set<number>();
   for (let index = 0; index < parsed.length; index += 1) {
     const change = parsed[index];
     if (change.op === 'set_career_direction') {
@@ -249,20 +297,63 @@ function checkFreshness(
       continue;
     }
     if (change.op === 'create_goal') continue;
-
-    if (deleted.has(change.goalId)) {
-      return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+    if (change.op === 'create_commitment') {
+      const invalid = checkCommitmentRules(
+        commitmentCreateValues(change.data),
+        index,
+        'VALIDATION_ERROR',
+      );
+      if (invalid) return invalid;
+      continue;
     }
-    let snapshot = snapshots.get(change.goalId);
+
+    if (change.op === 'update_goal' || change.op === 'delete_goal') {
+      if (deletedGoals.has(change.goalId)) {
+        return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+      }
+      let snapshot = goalSnapshots.get(change.goalId);
+      if (snapshot === undefined) {
+        snapshot = goalSnapshot(tx, change.goalId);
+        goalSnapshots.set(change.goalId, snapshot);
+      }
+      if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+
+      const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
+      if (stale) return stale;
+      if (change.op === 'delete_goal') deletedGoals.add(change.goalId);
+      continue;
+    }
+
+    if (deletedCommitments.has(change.commitmentId)) {
+      return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
+    }
+    let snapshot = commitmentSnapshots.get(change.commitmentId);
     if (snapshot === undefined) {
-      snapshot = goalSnapshot(tx, change.goalId);
-      snapshots.set(change.goalId, snapshot);
+      snapshot = commitmentSnapshot(tx, change.commitmentId);
+      commitmentSnapshots.set(change.commitmentId, snapshot);
     }
-    if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+    if (!snapshot) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
 
-    const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
+    const stale = checkCommitmentFreshness(coverage, change.commitmentId, snapshot.revision, index);
     if (stale) return stale;
-    if (change.op === 'delete_goal') deleted.add(change.goalId);
+
+    if (change.op === 'delete_commitment') {
+      deletedCommitments.add(change.commitmentId);
+      continue;
+    }
+
+    const current = effectiveCommitments.get(change.commitmentId) ?? {
+      state: snapshot.state,
+      type: snapshot.type,
+      startedDate: snapshot.startedDate,
+      finishedDate: snapshot.finishedDate,
+      courseCode: snapshot.courseCode,
+      credits: snapshot.credits,
+    };
+    const next = nextCommitmentEffective(current, change.data);
+    const invalid = checkCommitmentRules(next, index, 'CONFLICT');
+    if (invalid) return invalid;
+    effectiveCommitments.set(change.commitmentId, next);
   }
   return undefined;
 }
@@ -276,6 +367,7 @@ function parseChange(
       ? (change as Record<string, unknown>).op
       : undefined;
   if (isGoalOp(op)) return parseGoalChange(change, index);
+  if (isCommitmentOp(op)) return parseCommitmentChange(change, index);
   if (op !== 'set_career_direction') {
     return {
       error: writeError(
