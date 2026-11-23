@@ -14,6 +14,7 @@ import {
   removeUnreadableOwnership,
   statusMatchesOwner,
   urlForPort,
+  type OwnershipState,
 } from './ownership.js';
 import { isBlueprintProcess } from './process-identity.js';
 
@@ -35,9 +36,8 @@ export async function ensureBackend(options: {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const state = await inspectOwnership(dataDir);
-    if (state.kind === 'running' && state.owner.port !== null) {
-      return urlForPort(state.owner.port);
-    }
+    const url = runningUrl(state);
+    if (url) return url;
     // None or stale: our child will take over the claim.
     if (state.kind === 'none' || state.kind === 'stale') break;
     // Another start is in flight; give it a chance to become ready.
@@ -46,9 +46,8 @@ export async function ensureBackend(options: {
 
   if (Date.now() >= deadline) {
     const state = await inspectOwnership(dataDir);
-    if (state.kind === 'running' && state.owner.port !== null) {
-      return urlForPort(state.owner.port);
-    }
+    const url = runningUrl(state);
+    if (url) return url;
     if (state.kind === 'starting') {
       throw new Error(
         `A Blueprint process (pid ${state.owner.pid}) already owns ${dataDir} but is not responding. ` +
@@ -98,16 +97,13 @@ async function spawnDetachedBackend(
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const state = await inspectOwnership(dataDir);
-    if (state.kind === 'running' && state.owner.port !== null) {
-      return urlForPort(state.owner.port);
-    }
+    const url = runningUrl(state);
+    if (url) return url;
     if (spawnError) throw new Error(`Could not start the Blueprint backend: ${spawnError.message}`);
     if (exitCode !== undefined) {
       // A concurrent start may have won ownership while our child exited.
-      const concurrent = await inspectOwnership(dataDir);
-      if (concurrent.kind === 'running' && concurrent.owner.port !== null) {
-        return urlForPort(concurrent.owner.port);
-      }
+      const url = runningUrl(await inspectOwnership(dataDir));
+      if (url) return url;
       throw new Error(
         `Blueprint backend exited during startup (code ${exitCode}).\n${logTail(logFile)}`,
       );
@@ -117,6 +113,13 @@ async function spawnDetachedBackend(
 
   stopFailedStart(child.pid);
   throw new Error(`Blueprint backend did not become ready.\n${logTail(logFile)}`);
+}
+
+/** The URL of a confirmed running owner, once its port is known. */
+function runningUrl(state: OwnershipState): string | undefined {
+  return state.kind === 'running' && state.owner.port !== null
+    ? urlForPort(state.owner.port)
+    : undefined;
 }
 
 function stopFailedStart(pid: number | undefined): void {
