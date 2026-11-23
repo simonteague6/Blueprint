@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { appMeta, careerDirection } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
+import { systemToday } from '../shared/today.js';
 import {
   applyCreateGoal,
   applyDeleteGoal,
@@ -17,6 +18,19 @@ import {
   type GoalsDatabase,
   type ParsedGoalChange,
 } from './goals.js';
+import {
+  applyCreatePeriod,
+  applyDeletePeriod,
+  applyUpdatePeriod,
+  checkPeriodFreshness,
+  checkPeriodRules,
+  getPeriod,
+  isPeriodOp,
+  listPeriods,
+  parsePeriodChange,
+  periodSnapshot,
+  type ParsedPeriodChange,
+} from './periods.js';
 import {
   coveredRevisions,
   readCoverage,
@@ -32,6 +46,8 @@ import {
   type GoalSummary,
   type ListResult,
   type Operations,
+  type PeriodItem,
+  type PeriodSummary,
   type ReadResult,
   type WriteError,
 } from './types.js';
@@ -49,7 +65,10 @@ const setCareerDirectionSchema = z
   })
   .strict();
 
-type ParsedChange = { op: 'set_career_direction'; text: string | null } | ParsedGoalChange;
+type ParsedChange =
+  | { op: 'set_career_direction'; text: string | null }
+  | ParsedGoalChange
+  | ParsedPeriodChange;
 
 export interface OperationsOptions {
   /** The learner's local calendar day. Tests pin it; serving uses the system clock. */
@@ -59,7 +78,7 @@ export interface OperationsOptions {
 /** Builds the operations object over an already migrated and bootstrapped dataset. */
 export function createOperations(
   sqlite: BetterSqlite3.Database,
-  _options: OperationsOptions = {},
+  options: OperationsOptions = {},
 ): Operations {
   const db = drizzle(sqlite);
   const meta = db.select().from(appMeta).where(eq(appMeta.id, 1)).get();
@@ -68,6 +87,7 @@ export function createOperations(
   const key = Buffer.from(meta.tokenKey, 'hex');
   if (key.length !== 32) throw new Error('The dataset signing key is invalid.');
   const context: ReadTokenContext = { datasetId: meta.datasetId, key };
+  const today = options.today ?? systemToday;
 
   return {
     getCareerDirection(): ReadResult<CareerDirectionItem> {
@@ -96,6 +116,14 @@ export function createOperations(
 
     getGoal(id: unknown): ReadResult<GoalItem> {
       return getGoal(db, context, id);
+    },
+
+    listPeriods(request?: unknown): ListResult<PeriodSummary> {
+      return listPeriods(db, context, request, today);
+    },
+
+    getPeriod(id: unknown): ReadResult<PeriodItem> {
+      return getPeriod(db, context, id);
     },
 
     applyChanges(request: unknown): ApplyChangesResult {
@@ -139,17 +167,19 @@ export function createOperations(
           continue;
         }
         const change = result.change;
-        if (change.op === 'create_goal' && change.ref !== undefined) {
-          if (refs.has(change.ref)) {
-            errors.push(
-              writeError(
-                index,
-                'VALIDATION_ERROR',
-                `ref "${change.ref}" is used more than once in this request.`,
-              ),
-            );
-          } else {
-            refs.add(change.ref);
+        if (change.op === 'create_goal' || change.op === 'create_period') {
+          if (change.ref !== undefined) {
+            if (refs.has(change.ref)) {
+              errors.push(
+                writeError(
+                  index,
+                  'VALIDATION_ERROR',
+                  `ref "${change.ref}" is used more than once in this request.`,
+                ),
+              );
+            } else {
+              refs.add(change.ref);
+            }
           }
         }
         parsed.push(change);
@@ -171,8 +201,15 @@ export function createOperations(
         const freshness = checkFreshness(tx, parsed, coverage);
         if (freshness) return failure(freshness);
 
+        const periodError = checkPeriodRules(
+          tx,
+          parsed.filter((change): change is ParsedPeriodChange => isPeriodOp(change.op)),
+        );
+        if (periodError) return failure(periodError);
+
         const results = [];
         const bumpedGoals = new Set<number>();
+        const bumpedPeriods = new Set<number>();
         let careerBumped = false;
         for (let index = 0; index < parsed.length; index += 1) {
           const change = parsed[index];
@@ -191,6 +228,9 @@ export function createOperations(
             case 'create_goal':
               results.push(applyCreateGoal(tx, change, index));
               break;
+            case 'create_period':
+              results.push(applyCreatePeriod(tx, change, index));
+              break;
             case 'update_goal': {
               const bump = !bumpedGoals.has(change.goalId);
               bumpedGoals.add(change.goalId);
@@ -200,6 +240,17 @@ export function createOperations(
             }
             case 'delete_goal':
               applyDeleteGoal(tx, change);
+              results.push({ change_index: index, id: change.id });
+              break;
+            case 'update_period': {
+              const bump = !bumpedPeriods.has(change.periodId);
+              bumpedPeriods.add(change.periodId);
+              applyUpdatePeriod(tx, change, bump);
+              results.push({ change_index: index, id: change.id });
+              break;
+            }
+            case 'delete_period':
+              applyDeletePeriod(tx, change);
               results.push({ change_index: index, id: change.id });
               break;
           }
@@ -230,8 +281,10 @@ function checkFreshness(
     careerRevision = row.revision;
   }
 
-  const snapshots = new Map<number, { revision: number } | null>();
-  const deleted = new Set<number>();
+  const goalSnapshots = new Map<number, { revision: number } | null>();
+  const deletedGoals = new Set<number>();
+  const periodSnapshots = new Map<number, { revision: number } | null>();
+  const deletedPeriods = new Set<number>();
   for (let index = 0; index < parsed.length; index += 1) {
     const change = parsed[index];
     if (change.op === 'set_career_direction') {
@@ -248,21 +301,38 @@ function checkFreshness(
       }
       continue;
     }
-    if (change.op === 'create_goal') continue;
+    if (change.op === 'create_goal' || change.op === 'create_period') continue;
 
-    if (deleted.has(change.goalId)) {
-      return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
-    }
-    let snapshot = snapshots.get(change.goalId);
-    if (snapshot === undefined) {
-      snapshot = goalSnapshot(tx, change.goalId);
-      snapshots.set(change.goalId, snapshot);
-    }
-    if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+    if (change.op === 'update_goal' || change.op === 'delete_goal') {
+      if (deletedGoals.has(change.goalId)) {
+        return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+      }
+      let snapshot = goalSnapshots.get(change.goalId);
+      if (snapshot === undefined) {
+        snapshot = goalSnapshot(tx, change.goalId);
+        goalSnapshots.set(change.goalId, snapshot);
+      }
+      if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
 
-    const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
-    if (stale) return stale;
-    if (change.op === 'delete_goal') deleted.add(change.goalId);
+      const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
+      if (stale) return stale;
+      if (change.op === 'delete_goal') deletedGoals.add(change.goalId);
+      continue;
+    }
+
+    if (deletedPeriods.has(change.periodId)) {
+      return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
+    }
+    let periodRow = periodSnapshots.get(change.periodId);
+    if (periodRow === undefined) {
+      periodRow = periodSnapshot(tx, change.periodId);
+      periodSnapshots.set(change.periodId, periodRow);
+    }
+    if (!periodRow) return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
+
+    const stalePeriod = checkPeriodFreshness(coverage, change.periodId, periodRow.revision, index);
+    if (stalePeriod) return stalePeriod;
+    if (change.op === 'delete_period') deletedPeriods.add(change.periodId);
   }
   return undefined;
 }
@@ -276,6 +346,7 @@ function parseChange(
       ? (change as Record<string, unknown>).op
       : undefined;
   if (isGoalOp(op)) return parseGoalChange(change, index);
+  if (isPeriodOp(op)) return parsePeriodChange(change, index);
   if (op !== 'set_career_direction') {
     return {
       error: writeError(
