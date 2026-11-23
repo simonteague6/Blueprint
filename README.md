@@ -28,6 +28,9 @@ npx @simonteague6/blueprint serve
 when you are done with `npx @simonteague6/blueprint stop` (or `blueprint stop` if installed).
 The backend stays up when you close the browser tab; only `stop` ends it.
 
+The backend binds loopback only. `--host 0.0.0.0` is accepted solely for containers and prints a
+warning to stderr; any other non-loopback address is rejected.
+
 For daily use, install the short command:
 
 ```sh

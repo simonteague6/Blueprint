@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isIP } from 'node:net';
 import { parseArgs } from 'node:util';
 import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
 import { backendLogPath } from './daemon/ownership.js';
@@ -19,7 +20,8 @@ Commands:
 Options:
   --data-dir <path>     Store the dataset in this directory instead of the OS default
   --port <number>       Loopback port (default ${DEFAULT_PORT}; explicit ports must be free)
-  --host <address>      Interface to bind (default 127.0.0.1; 0.0.0.0 inside containers)
+  --host <address>      Loopback address to bind (default 127.0.0.1).
+                        Container-only: 0.0.0.0 binds every interface and warns.
   --foreground          With serve, stay attached to the terminal (containers, debugging)
   -h, --help            Show this help
   -v, --version         Print the package version
@@ -115,7 +117,17 @@ function parseHost(value: string | undefined): string | undefined {
   if (value !== undefined && !host) {
     throw new Error('--host must name an interface to bind, for example 127.0.0.1');
   }
-  return host;
+  if (host === undefined) return undefined;
+  if (host === '0.0.0.0') {
+    console.error(
+      'Blueprint warning: --host 0.0.0.0 is intended for container use. Publish only on host loopback.',
+    );
+    return host;
+  }
+  if (isIP(host) === 4 && host.startsWith('127.')) return host;
+  throw new Error(
+    `--host only accepts a loopback address (127.0.0.0/8) or the container wildcard 0.0.0.0, got "${host}"`,
+  );
 }
 
 main().catch((error: unknown) => {

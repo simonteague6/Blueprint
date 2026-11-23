@@ -27,7 +27,7 @@ export interface RunServerOptions {
   dataDir?: string;
   /** Explicit port. When omitted, the default port falls back to a free one if taken. */
   port?: number;
-  /** Interface to bind. Containers need `0.0.0.0`; the default stays loopback-only. */
+  /** Interface to bind. Loopback only, except `0.0.0.0` for containers (enforced by the CLI). */
   host?: string;
 }
 
@@ -64,6 +64,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
 
     const listening = await listenWithFallback(app.fetch, options.port, host);
     server = listening.server;
+    status.host = listening.address.address;
     // A stopped backend must refuse new requests quickly instead of holding idle sockets.
     if ('keepAliveTimeout' in server) server.keepAliveTimeout = 1_000;
     if ('headersTimeout' in server) server.headersTimeout = 2_000;
