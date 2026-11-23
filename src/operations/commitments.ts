@@ -1,7 +1,39 @@
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
-import { commitments } from '../db/schema.js';
+import {
+  commitmentGoals,
+  commitmentPeriods,
+  commitmentResources,
+  commitmentTopics,
+  commitments,
+  goals,
+  periods,
+  resources,
+  topics,
+} from '../db/schema.js';
+import {
+  idInputSchema,
+  markRefCreated,
+  requestIdOf,
+  resolveIdInput,
+  type IdInput,
+  type IdKind,
+  type RefTable,
+} from './ids.js';
+import {
+  loadCommitmentLinks,
+  writeCommitmentLinks,
+  type CommitmentLinkData,
+} from './commitment-links.js';
+import {
+  bumpCommitmentRevision,
+  bumpGoalRevision,
+  bumpPeriodRevision,
+  bumpResourceRevision,
+  bumpTopicRevision,
+  type BumpedRevisions,
+} from './revisions.js';
 import { paginate } from './cursor.js';
 import {
   coveredRevisions,
@@ -29,6 +61,10 @@ import {
 export type CommitmentsDatabase = BetterSQLite3Database;
 
 const COMMITMENT_ID = /^commitment_([1-9]\d*)$/;
+const GOAL_ID = /^goal_([1-9]\d*)$/;
+const PERIOD_ID = /^period_([1-9]\d*)$/;
+const RESOURCE_ID = /^resource_([1-9]\d*)$/;
+const TOPIC_ID = /^topic_([1-9]\d*)$/;
 
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
 
@@ -64,6 +100,22 @@ const type = z.enum(COMMITMENT_TYPES, 'type must be a valid commitment type');
 const state = z.enum(COMMITMENT_STATES, 'state must be a valid commitment state');
 const workload = z.enum(COMMITMENT_WORKLOADS, 'workload must be light, medium, or heavy').nullish();
 
+const linkIds = (kind: IdKind, field: string) =>
+  z.array(idInputSchema(kind, `${field} must contain ${kind} IDs such as ${kind}_1`));
+
+const commitmentLinkFields = {
+  goal_ids: linkIds('goal', 'goal_ids').optional(),
+  period_ids: linkIds('period', 'period_ids').optional(),
+  topic_ids: linkIds('topic', 'topic_ids').optional(),
+  main_resource_id: idInputSchema(
+    'resource',
+    'main_resource_id must be a resource ID such as resource_1',
+  )
+    .nullable()
+    .optional(),
+  supporting_resource_ids: linkIds('resource', 'supporting_resource_ids').optional(),
+};
+
 const commitmentFields = z
   .object({
     title,
@@ -81,6 +133,7 @@ const commitmentFields = z
       .min(0, 'credits must be from 0 to 9900')
       .max(9900, 'credits must be from 0 to 9900')
       .nullish(),
+    ...commitmentLinkFields,
   })
   .strict();
 
@@ -97,7 +150,7 @@ const createCommitmentChange = z
 const updateCommitmentChange = z
   .object({
     op: z.literal('update_commitment'),
-    id: z.string().regex(COMMITMENT_ID, 'id must be a commitment ID such as commitment_1'),
+    id: idInputSchema('commitment'),
     data: commitmentFields.partial(),
   })
   .strict();
@@ -105,7 +158,7 @@ const updateCommitmentChange = z
 const deleteCommitmentChange = z
   .object({
     op: z.literal('delete_commitment'),
-    id: z.string().regex(COMMITMENT_ID, 'id must be a commitment ID such as commitment_1'),
+    id: idInputSchema('commitment'),
   })
   .strict();
 
@@ -114,17 +167,42 @@ const listCommitmentsRequest = z
     query: z.string().optional(),
     state: state.optional(),
     type: type.optional(),
+    goal_id: z.string().regex(GOAL_ID, 'goal_id must be a goal ID such as goal_1').optional(),
+    period_id: z
+      .string()
+      .regex(PERIOD_ID, 'period_id must be a period ID such as period_1')
+      .optional(),
+    resource_id: z
+      .string()
+      .regex(RESOURCE_ID, 'resource_id must be a resource ID such as resource_1')
+      .optional(),
+    topic_id: z.string().regex(TOPIC_ID, 'topic_id must be a topic ID such as topic_1').optional(),
     limit: z.number().int().optional(),
     cursor: z.string().optional(),
   })
   .strict();
 
-export type CreateCommitmentData = z.infer<typeof createCommitmentData>;
+export type RawCommitmentChange =
+  | { op: 'create_commitment'; ref?: string; data: z.infer<typeof createCommitmentData> }
+  | {
+      op: 'update_commitment';
+      id: IdInput;
+      data: Partial<z.infer<typeof commitmentFields>>;
+    }
+  | { op: 'delete_commitment'; id: IdInput };
+
+export type CreateCommitmentData = Omit<
+  z.infer<typeof createCommitmentData>,
+  'goal_ids' | 'period_ids' | 'topic_ids' | 'main_resource_id' | 'supporting_resource_ids'
+> &
+  CommitmentLinkData;
+
+export type UpdateCommitmentData = Partial<CommitmentFields> & CommitmentLinkData;
 
 export type ParsedCommitmentChange =
-  | { op: 'create_commitment'; ref?: string; data: CreateCommitmentData }
-  | { op: 'update_commitment'; id: string; commitmentId: number; data: Partial<CommitmentFields> }
-  | { op: 'delete_commitment'; id: string; commitmentId: number };
+  | { op: 'create_commitment'; ref?: string; requestId?: number; data: CreateCommitmentData }
+  | { op: 'update_commitment'; commitmentId: number; data: UpdateCommitmentData }
+  | { op: 'delete_commitment'; commitmentId: number };
 
 /** The values a state/date/type rule depends on, before or after a change. */
 export interface CommitmentEffective {
@@ -147,7 +225,7 @@ export function isCommitmentOp(op: unknown): boolean {
 export function parseCommitmentChange(
   change: unknown,
   index: number,
-): { change: ParsedCommitmentChange } | { error: WriteError } {
+): { change: RawCommitmentChange } | { error: WriteError } {
   const op = (change as { op?: unknown }).op;
   if (op === 'create_commitment') {
     const result = createCommitmentChange.safeParse(change);
@@ -164,23 +242,124 @@ export function parseCommitmentChange(
     const result = updateCommitmentChange.safeParse(change);
     if (!result.success) return invalid(result.error.issues[0]?.message, index);
     return {
-      change: {
-        op: 'update_commitment',
-        id: result.data.id,
-        commitmentId: commitmentIdOf(result.data.id),
-        data: result.data.data,
-      },
+      change: { op: 'update_commitment', id: result.data.id, data: result.data.data },
     };
   }
   const result = deleteCommitmentChange.safeParse(change);
   if (!result.success) return invalid(result.error.issues[0]?.message, index);
-  return {
-    change: {
-      op: 'delete_commitment',
-      id: result.data.id,
-      commitmentId: commitmentIdOf(result.data.id),
-    },
-  };
+  return { change: { op: 'delete_commitment', id: result.data.id } };
+}
+
+/** Resolves request-local references and writes every ID as its numeric placeholder. */
+export function resolveCommitmentChange(
+  change: RawCommitmentChange,
+  index: number,
+  refs: RefTable,
+): { change: ParsedCommitmentChange } | { error: WriteError } {
+  if (change.op === 'create_commitment') {
+    const links = resolveLinkInputs(change.data, refs, index);
+    if ('error' in links) return links;
+    const {
+      goal_ids: _goals,
+      period_ids: _periods,
+      topic_ids: _topics,
+      main_resource_id: _main,
+      supporting_resource_ids: _supporting,
+      ...fields
+    } = change.data;
+    const requestId = requestIdOf(refs, change.ref);
+    markRefCreated(refs, change.ref);
+    return {
+      change: {
+        op: 'create_commitment',
+        ...(change.ref === undefined ? {} : { ref: change.ref }),
+        ...(requestId === undefined ? {} : { requestId }),
+        data: { ...fields, ...links.data },
+      },
+    };
+  }
+  if (change.op === 'update_commitment') {
+    const target = resolveIdInput(refs, change.id, 'commitment', index);
+    if ('error' in target) return target;
+    const links = resolveLinkInputs(change.data, refs, index);
+    if ('error' in links) return links;
+    const {
+      goal_ids: _goals,
+      period_ids: _periods,
+      topic_ids: _topics,
+      main_resource_id: _main,
+      supporting_resource_ids: _supporting,
+      ...fields
+    } = change.data;
+    return {
+      change: {
+        op: 'update_commitment',
+        commitmentId: target.id,
+        data: { ...fields, ...links.data },
+      },
+    };
+  }
+  const target = resolveIdInput(refs, change.id, 'commitment', index);
+  if ('error' in target) return target;
+  return { change: { op: 'delete_commitment', commitmentId: target.id } };
+}
+
+function resolveLinkInputs(
+  data: {
+    goal_ids?: IdInput[];
+    period_ids?: IdInput[];
+    topic_ids?: IdInput[];
+    main_resource_id?: IdInput | null;
+    supporting_resource_ids?: IdInput[];
+  },
+  refs: RefTable,
+  index: number,
+): { data: CommitmentLinkData } | { error: WriteError } {
+  const resolved: CommitmentLinkData = {};
+  for (const [field, kind] of [
+    ['goal_ids', 'goal'],
+    ['period_ids', 'period'],
+    ['topic_ids', 'topic'],
+    ['supporting_resource_ids', 'resource'],
+  ] as const) {
+    const inputs = data[field];
+    if (inputs === undefined) continue;
+    const ids: number[] = [];
+    for (const input of inputs) {
+      const target = resolveIdInput(refs, input, kind, index);
+      if ('error' in target) return target;
+      ids.push(target.id);
+    }
+    if (new Set(ids).size !== ids.length) {
+      return {
+        error: writeError(index, 'VALIDATION_ERROR', `${field} must not contain duplicate IDs.`),
+      };
+    }
+    resolved[field] = ids;
+  }
+  if (data.main_resource_id !== undefined) {
+    if (data.main_resource_id === null) {
+      resolved.main_resource_id = null;
+    } else {
+      const target = resolveIdInput(refs, data.main_resource_id, 'resource', index);
+      if ('error' in target) return target;
+      resolved.main_resource_id = target.id;
+    }
+  }
+  if (
+    resolved.main_resource_id !== null &&
+    resolved.main_resource_id !== undefined &&
+    resolved.supporting_resource_ids?.includes(resolved.main_resource_id)
+  ) {
+    return {
+      error: writeError(
+        index,
+        'VALIDATION_ERROR',
+        'main_resource_id must not also appear in supporting_resource_ids.',
+      ),
+    };
+  }
+  return { data: resolved };
 }
 
 /** The effective values a creation would store. */
@@ -266,7 +445,15 @@ export function listCommitments(
     };
   }
 
-  const { query, state: stateFilter, type: typeFilter } = parsed.data;
+  const {
+    query,
+    state: stateFilter,
+    type: typeFilter,
+    goal_id: goalFilter,
+    period_id: periodFilter,
+    resource_id: resourceFilter,
+    topic_id: topicFilter,
+  } = parsed.data;
   const rows = db
     .select({
       id: commitments.id,
@@ -277,16 +464,77 @@ export function listCommitments(
     })
     .from(commitments)
     .all();
+
+  const linkedTo = (filter: string | undefined, kind: 'goal' | 'period' | 'resource' | 'topic') => {
+    if (filter === undefined) return undefined;
+    const id = numericIdOf(filter);
+    switch (kind) {
+      case 'goal':
+        return new Set(
+          db
+            .select({ id: commitmentGoals.commitmentId })
+            .from(commitmentGoals)
+            .where(eq(commitmentGoals.goalId, id))
+            .all()
+            .map((row) => row.id),
+        );
+      case 'period':
+        return new Set(
+          db
+            .select({ id: commitmentPeriods.commitmentId })
+            .from(commitmentPeriods)
+            .where(eq(commitmentPeriods.periodId, id))
+            .all()
+            .map((row) => row.id),
+        );
+      case 'resource':
+        return new Set(
+          db
+            .select({ id: commitmentResources.commitmentId })
+            .from(commitmentResources)
+            .where(eq(commitmentResources.resourceId, id))
+            .all()
+            .map((row) => row.id),
+        );
+      case 'topic':
+        return new Set(
+          db
+            .select({ id: commitmentTopics.commitmentId })
+            .from(commitmentTopics)
+            .where(eq(commitmentTopics.topicId, id))
+            .all()
+            .map((row) => row.id),
+        );
+    }
+  };
+
+  const goalMatches = linkedTo(goalFilter, 'goal');
+  const periodMatches = linkedTo(periodFilter, 'period');
+  const resourceMatches = linkedTo(resourceFilter, 'resource');
+  const topicMatches = linkedTo(topicFilter, 'topic');
+
   const matches = rows.filter(
     (row) =>
       (query === undefined || row.title.toLowerCase().includes(query.toLowerCase())) &&
       (stateFilter === undefined || row.state === stateFilter) &&
-      (typeFilter === undefined || row.type === typeFilter),
+      (typeFilter === undefined || row.type === typeFilter) &&
+      (goalMatches === undefined || goalMatches.has(row.id)) &&
+      (periodMatches === undefined || periodMatches.has(row.id)) &&
+      (resourceMatches === undefined || resourceMatches.has(row.id)) &&
+      (topicMatches === undefined || topicMatches.has(row.id)),
   );
 
   const page = paginate(matches, {
     collection: 'commitment',
-    query: { query, state: stateFilter, type: typeFilter },
+    query: {
+      query,
+      state: stateFilter,
+      type: typeFilter,
+      goal_id: goalFilter,
+      period_id: periodFilter,
+      resource_id: resourceFilter,
+      topic_id: topicFilter,
+    },
     limit: parsed.data.limit,
     cursor: parsed.data.cursor,
   });
@@ -323,6 +571,40 @@ export function getCommitment(
   const row = db.select().from(commitments).where(eq(commitments.id, commitmentId)).get();
   if (!row) return commitmentNotFound();
 
+  const linkedGoals = db
+    .select({ id: goals.id, title: goals.title, revision: goals.revision })
+    .from(commitmentGoals)
+    .innerJoin(goals, eq(commitmentGoals.goalId, goals.id))
+    .where(eq(commitmentGoals.commitmentId, commitmentId))
+    .orderBy(goals.id)
+    .all();
+  const linkedPeriods = db
+    .select({ id: periods.id, name: periods.name, revision: periods.revision })
+    .from(commitmentPeriods)
+    .innerJoin(periods, eq(commitmentPeriods.periodId, periods.id))
+    .where(eq(commitmentPeriods.commitmentId, commitmentId))
+    .orderBy(periods.id)
+    .all();
+  const linkedTopics = db
+    .select({ id: topics.id, name: topics.name, revision: topics.revision })
+    .from(commitmentTopics)
+    .innerJoin(topics, eq(commitmentTopics.topicId, topics.id))
+    .where(eq(commitmentTopics.commitmentId, commitmentId))
+    .orderBy(topics.id)
+    .all();
+  const linkedResources = db
+    .select({
+      id: resources.id,
+      title: resources.title,
+      role: commitmentResources.role,
+      revision: resources.revision,
+    })
+    .from(commitmentResources)
+    .innerJoin(resources, eq(commitmentResources.resourceId, resources.id))
+    .where(eq(commitmentResources.commitmentId, commitmentId))
+    .orderBy(resources.id)
+    .all();
+
   const item: CommitmentItem = {
     id: formatCommitmentId(row.id),
     title: row.title,
@@ -335,15 +617,42 @@ export function getCommitment(
     finished_date: row.finishedDate,
     course_code: row.courseCode,
     credits: row.credits,
-    goals: [],
-    periods: [],
-    topics: [],
-    resources: [],
+    goals: linkedGoals.map((goal) => ({ id: formatGoalId(goal.id), title: goal.title })),
+    periods: linkedPeriods.map((period) => ({
+      id: formatPeriodId(period.id),
+      name: period.name,
+    })),
+    topics: linkedTopics.map((topic) => ({ id: formatTopicId(topic.id), name: topic.name })),
+    resources: linkedResources.map((resource) => ({
+      id: formatResourceId(resource.id),
+      title: resource.title,
+      role: resource.role as 'main' | 'supporting',
+    })),
   };
   return {
     item,
     read_token: signReadToken(context, [
       { kind: 'commitment', id: item.id, revision: row.revision },
+      ...linkedGoals.map((goal) => ({
+        kind: 'goal',
+        id: formatGoalId(goal.id),
+        revision: goal.revision,
+      })),
+      ...linkedPeriods.map((period) => ({
+        kind: 'period',
+        id: formatPeriodId(period.id),
+        revision: period.revision,
+      })),
+      ...linkedTopics.map((topic) => ({
+        kind: 'topic',
+        id: formatTopicId(topic.id),
+        revision: topic.revision,
+      })),
+      ...linkedResources.map((resource) => ({
+        kind: 'resource',
+        id: formatResourceId(resource.id),
+        revision: resource.revision,
+      })),
     ]),
   };
 }
@@ -392,7 +701,9 @@ export function applyCreateCommitment(
   db: CommitmentsDatabase,
   change: Extract<ParsedCommitmentChange, { op: 'create_commitment' }>,
   index: number,
-): AppliedChange {
+  resolve: (id: number) => number,
+  bumped: BumpedRevisions,
+): { result: AppliedChange } | { error: WriteError } {
   const data = change.data;
   const row = db
     .insert(commitments)
@@ -410,18 +721,24 @@ export function applyCreateCommitment(
     })
     .returning({ id: commitments.id })
     .get();
+  const links = writeCommitmentLinks(db, row.id, data, resolve, index, bumped);
+  if ('error' in links) return links;
   return {
-    change_index: index,
-    ...(change.ref === undefined ? {} : { ref: change.ref }),
-    id: formatCommitmentId(row.id),
+    result: {
+      change_index: index,
+      ...(change.ref === undefined ? {} : { ref: change.ref }),
+      id: formatCommitmentId(row.id),
+    },
   };
 }
 
 export function applyUpdateCommitment(
   db: CommitmentsDatabase,
   change: Extract<ParsedCommitmentChange, { op: 'update_commitment' }>,
-  bumpRevision: boolean,
-): void {
+  index: number,
+  resolve: (id: number) => number,
+  bumped: BumpedRevisions,
+): { error: WriteError } | undefined {
   const values: {
     title?: string;
     type?: string;
@@ -433,7 +750,6 @@ export function applyUpdateCommitment(
     finishedDate?: string | null;
     courseCode?: string | null;
     credits?: number | null;
-    revision?: number | SQL;
   } = {};
   const data = change.data;
   if (data.title !== undefined) values.title = data.title;
@@ -446,31 +762,58 @@ export function applyUpdateCommitment(
   if (data.finished_date !== undefined) values.finishedDate = data.finished_date;
   if (data.course_code !== undefined) values.courseCode = data.course_code;
   if (data.credits !== undefined) values.credits = data.credits;
-  if (bumpRevision) values.revision = sql`${commitments.revision} + 1`;
-  if (Object.keys(values).length === 0) return;
 
-  db.update(commitments).set(values).where(eq(commitments.id, change.commitmentId)).run();
+  const fieldsChanged = Object.keys(values).length > 0;
+  const links = writeCommitmentLinks(db, change.commitmentId, data, resolve, index, bumped);
+  if ('error' in links) return links;
+  if (fieldsChanged) {
+    db.update(commitments).set(values).where(eq(commitments.id, change.commitmentId)).run();
+  }
+  if (fieldsChanged || links.changed) {
+    bumpCommitmentRevision(db, change.commitmentId, bumped);
+  }
+  return undefined;
 }
 
 export function applyDeleteCommitment(
   db: CommitmentsDatabase,
   change: Extract<ParsedCommitmentChange, { op: 'delete_commitment' }>,
+  bumped: BumpedRevisions,
 ): void {
+  const links = loadCommitmentLinks(db, change.commitmentId);
   db.delete(commitments).where(eq(commitments.id, change.commitmentId)).run();
+  for (const id of links.goals) bumpGoalRevision(db, id, bumped);
+  for (const id of links.periods) bumpPeriodRevision(db, id, bumped);
+  for (const id of links.topics) bumpTopicRevision(db, id, bumped);
+  for (const id of links.resources.keys()) bumpResourceRevision(db, id, bumped);
 }
 
 export function commitmentNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This commitment no longer exists.' } };
 }
 
-function commitmentIdOf(id: string): number {
-  const match = COMMITMENT_ID.exec(id);
-  if (!match) throw new Error(`Invalid commitment ID: ${id}`);
-  return Number(match[1]);
-}
-
 function formatCommitmentId(id: number): string {
   return `commitment_${id}`;
+}
+
+function formatGoalId(id: number): string {
+  return `goal_${id}`;
+}
+
+function formatPeriodId(id: number): string {
+  return `period_${id}`;
+}
+
+function formatResourceId(id: number): string {
+  return `resource_${id}`;
+}
+
+function formatTopicId(id: number): string {
+  return `topic_${id}`;
+}
+
+function numericIdOf(id: string): number {
+  return Number(id.slice(id.indexOf('_') + 1));
 }
 
 function parseCommitmentId(id: string): number | undefined {

@@ -1,8 +1,17 @@
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
-import { periods } from '../db/schema.js';
+import { commitmentPeriods, commitments, periods } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
+import {
+  idInputSchema,
+  markRefCreated,
+  requestIdOf,
+  resolveIdInput,
+  type IdInput,
+  type RefTable,
+} from './ids.js';
+import { bumpCommitmentRevision, bumpPeriodRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
 import {
   coveredRevisions,
@@ -82,7 +91,7 @@ const createPeriodChange = z
 const updatePeriodChange = z
   .object({
     op: z.literal('update_period'),
-    id: z.string().regex(PERIOD_ID, 'id must be a period ID such as period_1'),
+    id: idInputSchema('period'),
     data: z
       .object({
         name: name.optional(),
@@ -97,14 +106,19 @@ const updatePeriodChange = z
 const deletePeriodChange = z
   .object({
     op: z.literal('delete_period'),
-    id: z.string().regex(PERIOD_ID, 'id must be a period ID such as period_1'),
+    id: idInputSchema('period'),
   })
   .strict();
 
-export type ParsedPeriodChange =
+export type RawPeriodChange =
   | { op: 'create_period'; ref?: string; data: PeriodFields }
-  | { op: 'update_period'; id: string; periodId: number; data: Partial<PeriodFields> }
-  | { op: 'delete_period'; id: string; periodId: number };
+  | { op: 'update_period'; id: IdInput; data: Partial<PeriodFields> }
+  | { op: 'delete_period'; id: IdInput };
+
+export type ParsedPeriodChange =
+  | { op: 'create_period'; ref?: string; requestId?: number; data: PeriodFields }
+  | { op: 'update_period'; periodId: number; data: Partial<PeriodFields> }
+  | { op: 'delete_period'; periodId: number };
 
 export function isPeriodOp(op: unknown): boolean {
   return op === 'create_period' || op === 'update_period' || op === 'delete_period';
@@ -113,7 +127,7 @@ export function isPeriodOp(op: unknown): boolean {
 export function parsePeriodChange(
   change: unknown,
   index: number,
-): { change: ParsedPeriodChange } | { error: WriteError } {
+): { change: RawPeriodChange } | { error: WriteError } {
   const op = (change as { op?: unknown }).op;
   if (op === 'create_period') {
     const result = createPeriodChange.safeParse(change);
@@ -134,24 +148,37 @@ export function parsePeriodChange(
   if (op === 'update_period') {
     const result = updatePeriodChange.safeParse(change);
     if (!result.success) return invalid(result.error.issues[0]?.message, index);
-    return {
-      change: {
-        op: 'update_period',
-        id: result.data.id,
-        periodId: periodIdOf(result.data.id),
-        data: result.data.data,
-      },
-    };
+    return { change: { op: 'update_period', id: result.data.id, data: result.data.data } };
   }
   const result = deletePeriodChange.safeParse(change);
   if (!result.success) return invalid(result.error.issues[0]?.message, index);
-  return {
-    change: {
-      op: 'delete_period',
-      id: result.data.id,
-      periodId: periodIdOf(result.data.id),
-    },
-  };
+  return { change: { op: 'delete_period', id: result.data.id } };
+}
+
+/** Resolves request-local references and writes every ID as its numeric placeholder. */
+export function resolvePeriodChange(
+  change: RawPeriodChange,
+  index: number,
+  refs: RefTable,
+): { change: ParsedPeriodChange } | { error: WriteError } {
+  if (change.op === 'create_period') {
+    const requestId = requestIdOf(refs, change.ref);
+    markRefCreated(refs, change.ref);
+    return {
+      change: {
+        op: 'create_period',
+        ...(change.ref === undefined ? {} : { ref: change.ref }),
+        ...(requestId === undefined ? {} : { requestId }),
+        data: change.data,
+      },
+    };
+  }
+  const target = resolveIdInput(refs, change.id, 'period', index);
+  if ('error' in target) return target;
+  if (change.op === 'update_period') {
+    return { change: { op: 'update_period', periodId: target.id, data: change.data } };
+  }
+  return { change: { op: 'delete_period', periodId: target.id } };
 }
 
 const listPeriodsRequest = z
@@ -249,17 +276,41 @@ export function getPeriod(
   const row = db.select().from(periods).where(eq(periods.id, periodId)).get();
   if (!row) return periodNotFound();
 
+  const linked = db
+    .select({
+      id: commitments.id,
+      title: commitments.title,
+      type: commitments.type,
+      revision: commitments.revision,
+    })
+    .from(commitmentPeriods)
+    .innerJoin(commitments, eq(commitmentPeriods.commitmentId, commitments.id))
+    .where(eq(commitmentPeriods.periodId, periodId))
+    .orderBy(commitments.id)
+    .all();
+
   const item: PeriodItem = {
     id: formatPeriodId(row.id),
     name: row.name,
     start_date: row.startDate,
     end_date: row.endDate,
     university: row.university === 1,
-    commitments: [],
+    commitments: linked.map((commitment) => ({
+      id: `commitment_${commitment.id}`,
+      title: commitment.title,
+      type: commitment.type,
+    })),
   };
   return {
     item,
-    read_token: signReadToken(context, [{ kind: 'period', id: item.id, revision: row.revision }]),
+    read_token: signReadToken(context, [
+      { kind: 'period', id: item.id, revision: row.revision },
+      ...linked.map((commitment) => ({
+        kind: 'commitment',
+        id: `commitment_${commitment.id}`,
+        revision: commitment.revision,
+      })),
+    ]),
   };
 }
 
@@ -345,7 +396,15 @@ export function checkPeriodRules(
     if (change.op === 'create_period') {
       const key = change.data.name.toLowerCase();
       if (owners.has(key)) return duplicateName(index, change.data.name);
-      owners.set(key, `create:${index}`);
+      const owner = change.requestId ?? `create:${index}`;
+      owners.set(key, owner);
+      if (change.requestId !== undefined) {
+        state.set(change.requestId, {
+          name: change.data.name,
+          startDate: change.data.start_date,
+          endDate: change.data.end_date,
+        });
+      }
       continue;
     }
 
@@ -383,14 +442,13 @@ export function checkPeriodRules(
 export function applyUpdatePeriod(
   db: PeriodsDatabase,
   change: Extract<ParsedPeriodChange, { op: 'update_period' }>,
-  bumpRevision: boolean,
+  bumped: BumpedRevisions,
 ): void {
   const values: {
     name?: string;
     startDate?: string;
     endDate?: string;
     university?: number;
-    revision?: number | SQL;
   } = {};
   if (change.data.name !== undefined) values.name = change.data.name;
   if (change.data.start_date !== undefined) values.startDate = change.data.start_date;
@@ -398,17 +456,24 @@ export function applyUpdatePeriod(
   if (change.data.university !== undefined) {
     values.university = change.data.university ? 1 : 0;
   }
-  if (bumpRevision) values.revision = sql`${periods.revision} + 1`;
   if (Object.keys(values).length === 0) return;
 
   db.update(periods).set(values).where(eq(periods.id, change.periodId)).run();
+  bumpPeriodRevision(db, change.periodId, bumped);
 }
 
 export function applyDeletePeriod(
   db: PeriodsDatabase,
   change: Extract<ParsedPeriodChange, { op: 'delete_period' }>,
+  bumped: BumpedRevisions,
 ): void {
+  const linked = db
+    .selectDistinct({ id: commitmentPeriods.commitmentId })
+    .from(commitmentPeriods)
+    .where(eq(commitmentPeriods.periodId, change.periodId))
+    .all();
   db.delete(periods).where(eq(periods.id, change.periodId)).run();
+  for (const commitment of linked) bumpCommitmentRevision(db, commitment.id, bumped);
 }
 
 export function periodNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
@@ -421,12 +486,6 @@ function duplicateName(index: number, name: string): WriteError {
 
 function formatPeriodId(id: number): string {
   return `period_${id}`;
-}
-
-function periodIdOf(id: string): number {
-  const match = PERIOD_ID.exec(id);
-  if (!match) throw new Error(`Invalid period ID: ${id}`);
-  return Number(match[1]);
 }
 
 function parsePeriodId(id: string): number | undefined {
