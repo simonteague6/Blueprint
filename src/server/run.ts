@@ -13,7 +13,7 @@ import {
   writeOwnership,
   type Ownership,
 } from '../daemon/ownership.js';
-import { openDatabase } from '../db/database.js';
+import { openDataset, type Dataset } from '../db/database.js';
 import type { BackendTarget } from '../shared/backend-target.js';
 import { type Status } from '../shared/status.js';
 import { sleep } from '../shared/sleep.js';
@@ -43,7 +43,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   const ownership = await claimOwnership(dataDir);
   if (!ownership) return;
 
-  let sqlite: ReturnType<typeof openDatabase> | undefined;
+  let dataset: Dataset | undefined;
   let server: ServerType | undefined;
   try {
     const status: Status = {
@@ -55,7 +55,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
       pid: process.pid,
       startedAt: ownership.startedAt,
     };
-    sqlite = openDatabase(dbPath);
+    dataset = openDataset(dbPath);
     const app = createApp(status);
 
     const listening = await listenWithFallback(app.fetch, options.port, host);
@@ -73,7 +73,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     );
   } catch (error) {
     if (server) server.close();
-    sqlite?.close();
+    dataset?.close();
     removeOwnership(dataDir, ownership.instance);
     throw error;
   }
@@ -84,7 +84,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     stopping = true;
     removeOwnership(dataDir, ownership.instance);
     server.close(() => {
-      sqlite.close();
+      dataset.close();
       process.exit(0);
     });
     if ('closeIdleConnections' in server) server.closeIdleConnections();
