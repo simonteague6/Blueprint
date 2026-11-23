@@ -1,7 +1,16 @@
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
-import { goals } from '../db/schema.js';
+import { commitmentGoals, commitments, goals } from '../db/schema.js';
+import {
+  idInputSchema,
+  markRefCreated,
+  requestIdOf,
+  resolveIdInput,
+  type IdInput,
+  type RefTable,
+} from './ids.js';
+import { bumpCommitmentRevision, bumpGoalRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
 import {
   coveredRevisions,
@@ -60,7 +69,7 @@ const createGoalChange = z
 const updateGoalChange = z
   .object({
     op: z.literal('update_goal'),
-    id: z.string().regex(GOAL_ID, 'id must be a goal ID such as goal_1'),
+    id: idInputSchema('goal'),
     data: goalFields.partial(),
   })
   .strict();
@@ -68,7 +77,7 @@ const updateGoalChange = z
 const deleteGoalChange = z
   .object({
     op: z.literal('delete_goal'),
-    id: z.string().regex(GOAL_ID, 'id must be a goal ID such as goal_1'),
+    id: idInputSchema('goal'),
   })
   .strict();
 
@@ -80,10 +89,15 @@ const listGoalsRequest = z
   })
   .strict();
 
-export type ParsedGoalChange =
+export type RawGoalChange =
   | { op: 'create_goal'; ref?: string; data: GoalFields }
-  | { op: 'update_goal'; id: string; goalId: number; data: Partial<GoalFields> }
-  | { op: 'delete_goal'; id: string; goalId: number };
+  | { op: 'update_goal'; id: IdInput; data: Partial<GoalFields> }
+  | { op: 'delete_goal'; id: IdInput };
+
+export type ParsedGoalChange =
+  | { op: 'create_goal'; ref?: string; requestId?: number; data: GoalFields }
+  | { op: 'update_goal'; goalId: number; data: Partial<GoalFields> }
+  | { op: 'delete_goal'; goalId: number };
 
 export function isGoalOp(op: unknown): boolean {
   return op === 'create_goal' || op === 'update_goal' || op === 'delete_goal';
@@ -92,7 +106,7 @@ export function isGoalOp(op: unknown): boolean {
 export function parseGoalChange(
   change: unknown,
   index: number,
-): { change: ParsedGoalChange } | { error: WriteError } {
+): { change: RawGoalChange } | { error: WriteError } {
   const op = (change as { op?: unknown }).op;
   if (op === 'create_goal') {
     const result = createGoalChange.safeParse(change);
@@ -108,24 +122,37 @@ export function parseGoalChange(
   if (op === 'update_goal') {
     const result = updateGoalChange.safeParse(change);
     if (!result.success) return invalid(result.error.issues[0]?.message, index);
-    return {
-      change: {
-        op: 'update_goal',
-        id: result.data.id,
-        goalId: goalIdOf(result.data.id),
-        data: result.data.data,
-      },
-    };
+    return { change: { op: 'update_goal', id: result.data.id, data: result.data.data } };
   }
   const result = deleteGoalChange.safeParse(change);
   if (!result.success) return invalid(result.error.issues[0]?.message, index);
-  return {
-    change: {
-      op: 'delete_goal',
-      id: result.data.id,
-      goalId: goalIdOf(result.data.id),
-    },
-  };
+  return { change: { op: 'delete_goal', id: result.data.id } };
+}
+
+/** Resolves request-local references and writes every ID as its numeric placeholder. */
+export function resolveGoalChange(
+  change: RawGoalChange,
+  index: number,
+  refs: RefTable,
+): { change: ParsedGoalChange } | { error: WriteError } {
+  if (change.op === 'create_goal') {
+    const requestId = requestIdOf(refs, change.ref);
+    markRefCreated(refs, change.ref);
+    return {
+      change: {
+        op: 'create_goal',
+        ...(change.ref === undefined ? {} : { ref: change.ref }),
+        ...(requestId === undefined ? {} : { requestId }),
+        data: change.data,
+      },
+    };
+  }
+  const target = resolveIdInput(refs, change.id, 'goal', index);
+  if ('error' in target) return target;
+  if (change.op === 'update_goal') {
+    return { change: { op: 'update_goal', goalId: target.id, data: change.data } };
+  }
+  return { change: { op: 'delete_goal', goalId: target.id } };
 }
 
 /** Summaries for one page, with a token covering exactly the shown goals. */
@@ -189,6 +216,14 @@ export function getGoal(
   const row = db.select().from(goals).where(eq(goals.id, goalId)).get();
   if (!row) return goalNotFound();
 
+  const linked = db
+    .select({ id: commitments.id, title: commitments.title, revision: commitments.revision })
+    .from(commitmentGoals)
+    .innerJoin(commitments, eq(commitmentGoals.commitmentId, commitments.id))
+    .where(eq(commitmentGoals.goalId, goalId))
+    .orderBy(commitments.id)
+    .all();
+
   const item: GoalItem = {
     id: formatGoalId(row.id),
     title: row.title,
@@ -197,11 +232,21 @@ export function getGoal(
     achievable: row.achievable,
     relevant: row.relevant,
     target_timeframe: row.targetTimeframe,
-    commitments: [],
+    commitments: linked.map((commitment) => ({
+      id: `commitment_${commitment.id}`,
+      title: commitment.title,
+    })),
   };
   return {
     item,
-    read_token: signReadToken(context, [{ kind: 'goal', id: item.id, revision: row.revision }]),
+    read_token: signReadToken(context, [
+      { kind: 'goal', id: item.id, revision: row.revision },
+      ...linked.map((commitment) => ({
+        kind: 'commitment',
+        id: `commitment_${commitment.id}`,
+        revision: commitment.revision,
+      })),
+    ]),
   };
 }
 
@@ -257,7 +302,7 @@ export function applyCreateGoal(
 export function applyUpdateGoal(
   db: GoalsDatabase,
   change: Extract<ParsedGoalChange, { op: 'update_goal' }>,
-  bumpRevision: boolean,
+  bumped: BumpedRevisions,
 ): void {
   const values: {
     title?: string;
@@ -266,7 +311,6 @@ export function applyUpdateGoal(
     achievable?: string;
     relevant?: string;
     targetTimeframe?: string;
-    revision?: number | SQL;
   } = {};
   if (change.data.title !== undefined) values.title = change.data.title;
   if (change.data.specific !== undefined) values.specific = change.data.specific;
@@ -276,27 +320,28 @@ export function applyUpdateGoal(
   if (change.data.target_timeframe !== undefined) {
     values.targetTimeframe = change.data.target_timeframe;
   }
-  if (bumpRevision) values.revision = sql`${goals.revision} + 1`;
   if (Object.keys(values).length === 0) return;
 
   db.update(goals).set(values).where(eq(goals.id, change.goalId)).run();
+  bumpGoalRevision(db, change.goalId, bumped);
 }
 
 export function applyDeleteGoal(
   db: GoalsDatabase,
   change: Extract<ParsedGoalChange, { op: 'delete_goal' }>,
+  bumped: BumpedRevisions,
 ): void {
+  const linked = db
+    .selectDistinct({ id: commitmentGoals.commitmentId })
+    .from(commitmentGoals)
+    .where(eq(commitmentGoals.goalId, change.goalId))
+    .all();
   db.delete(goals).where(eq(goals.id, change.goalId)).run();
+  for (const commitment of linked) bumpCommitmentRevision(db, commitment.id, bumped);
 }
 
 export function goalNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This goal no longer exists.' } };
-}
-
-function goalIdOf(id: string): number {
-  const match = GOAL_ID.exec(id);
-  if (!match) throw new Error(`Invalid goal ID: ${id}`);
-  return Number(match[1]);
 }
 
 function formatGoalId(id: number): string {

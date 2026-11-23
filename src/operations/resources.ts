@@ -1,8 +1,17 @@
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
-import { evaluations, resources } from '../db/schema.js';
+import { commitmentResources, commitments, evaluations, resources } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
+import {
+  idInputSchema,
+  markRefCreated,
+  requestIdOf,
+  resolveIdInput,
+  type IdInput,
+  type RefTable,
+} from './ids.js';
+import { bumpCommitmentRevision, bumpResourceRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
 import {
   coveredRevisions,
@@ -125,7 +134,7 @@ const createResourceChange = z
 const updateResourceChange = z
   .object({
     op: z.literal('update_resource'),
-    id: z.string().regex(RESOURCE_ID, 'id must be a resource ID such as resource_1'),
+    id: idInputSchema('resource'),
     data: updateResourceData,
   })
   .strict();
@@ -133,7 +142,7 @@ const updateResourceChange = z
 const deleteResourceChange = z
   .object({
     op: z.literal('delete_resource'),
-    id: z.string().regex(RESOURCE_ID, 'id must be a resource ID such as resource_1'),
+    id: idInputSchema('resource'),
   })
   .strict();
 
@@ -149,15 +158,20 @@ const listResourcesRequest = z
 
 type EvaluationInput = z.infer<typeof evaluation>;
 
-export type ParsedResourceChange =
+export type RawResourceChange =
   | { op: 'create_resource'; ref?: string; data: z.infer<typeof createResourceData> }
+  | { op: 'update_resource'; id: IdInput; data: z.infer<typeof updateResourceData> }
+  | { op: 'delete_resource'; id: IdInput };
+
+export type ParsedResourceChange =
   | {
-      op: 'update_resource';
-      id: string;
-      resourceId: number;
-      data: z.infer<typeof updateResourceData>;
+      op: 'create_resource';
+      ref?: string;
+      requestId?: number;
+      data: z.infer<typeof createResourceData>;
     }
-  | { op: 'delete_resource'; id: string; resourceId: number };
+  | { op: 'update_resource'; resourceId: number; data: z.infer<typeof updateResourceData> }
+  | { op: 'delete_resource'; resourceId: number };
 
 export function isResourceOp(op: unknown): boolean {
   return op === 'create_resource' || op === 'update_resource' || op === 'delete_resource';
@@ -166,7 +180,7 @@ export function isResourceOp(op: unknown): boolean {
 export function parseResourceChange(
   change: unknown,
   index: number,
-): { change: ParsedResourceChange } | { error: WriteError } {
+): { change: RawResourceChange } | { error: WriteError } {
   const op = (change as { op?: unknown }).op;
   if (op === 'create_resource') {
     const result = createResourceChange.safeParse(change);
@@ -182,24 +196,37 @@ export function parseResourceChange(
   if (op === 'update_resource') {
     const result = updateResourceChange.safeParse(change);
     if (!result.success) return invalid(result.error.issues[0]?.message, index);
-    return {
-      change: {
-        op: 'update_resource',
-        id: result.data.id,
-        resourceId: resourceIdOf(result.data.id),
-        data: result.data.data,
-      },
-    };
+    return { change: { op: 'update_resource', id: result.data.id, data: result.data.data } };
   }
   const result = deleteResourceChange.safeParse(change);
   if (!result.success) return invalid(result.error.issues[0]?.message, index);
-  return {
-    change: {
-      op: 'delete_resource',
-      id: result.data.id,
-      resourceId: resourceIdOf(result.data.id),
-    },
-  };
+  return { change: { op: 'delete_resource', id: result.data.id } };
+}
+
+/** Resolves request-local references and writes every ID as its numeric placeholder. */
+export function resolveResourceChange(
+  change: RawResourceChange,
+  index: number,
+  refs: RefTable,
+): { change: ParsedResourceChange } | { error: WriteError } {
+  if (change.op === 'create_resource') {
+    const requestId = requestIdOf(refs, change.ref);
+    markRefCreated(refs, change.ref);
+    return {
+      change: {
+        op: 'create_resource',
+        ...(change.ref === undefined ? {} : { ref: change.ref }),
+        ...(requestId === undefined ? {} : { requestId }),
+        data: change.data,
+      },
+    };
+  }
+  const target = resolveIdInput(refs, change.id, 'resource', index);
+  if ('error' in target) return target;
+  if (change.op === 'update_resource') {
+    return { change: { op: 'update_resource', resourceId: target.id, data: change.data } };
+  }
+  return { change: { op: 'delete_resource', resourceId: target.id } };
 }
 
 /** Summaries for one page, with a token covering exactly the shown resources. */
@@ -290,6 +317,19 @@ export function getResource(
     .where(eq(evaluations.resourceId, resourceId))
     .get();
 
+  const linked = db
+    .select({
+      id: commitments.id,
+      title: commitments.title,
+      role: commitmentResources.role,
+      revision: commitments.revision,
+    })
+    .from(commitmentResources)
+    .innerJoin(commitments, eq(commitmentResources.commitmentId, commitments.id))
+    .where(eq(commitmentResources.resourceId, resourceId))
+    .orderBy(commitments.id)
+    .all();
+
   const item: ResourceItem = {
     id: formatResourceId(row.id),
     title: row.title,
@@ -297,11 +337,22 @@ export function getResource(
     note: row.note,
     saved_date: row.savedDate,
     latest_evaluation: evaluationRow ? evaluationOf(evaluationRow) : null,
-    commitments: [],
+    commitments: linked.map((commitment) => ({
+      id: `commitment_${commitment.id}`,
+      title: commitment.title,
+      role: commitment.role as 'main' | 'supporting',
+    })),
   };
   return {
     item,
-    read_token: signReadToken(context, [{ kind: 'resource', id: item.id, revision: row.revision }]),
+    read_token: signReadToken(context, [
+      { kind: 'resource', id: item.id, revision: row.revision },
+      ...linked.map((commitment) => ({
+        kind: 'commitment',
+        id: `commitment_${commitment.id}`,
+        revision: commitment.revision,
+      })),
+    ]),
   };
 }
 
@@ -376,32 +427,43 @@ export function applyCreateResource(
 export function applyUpdateResource(
   db: ResourcesDatabase,
   change: Extract<ParsedResourceChange, { op: 'update_resource' }>,
-  bumpRevision: boolean,
+  bumped: BumpedRevisions,
 ): void {
   const values: {
     title?: string | null;
     url?: string | null;
     note?: string | null;
     savedDate?: string;
-    revision?: number | SQL;
   } = {};
-  if (change.data.title !== undefined) values.title = change.data.title;
-  if (change.data.url !== undefined) values.url = change.data.url;
-  if (change.data.note !== undefined) values.note = change.data.note;
-  if (change.data.saved_date !== undefined) values.savedDate = change.data.saved_date;
-  if (bumpRevision) values.revision = sql`${resources.revision} + 1`;
+  const data = change.data;
+  if (data.title !== undefined) values.title = data.title;
+  if (data.url !== undefined) values.url = data.url;
+  if (data.note !== undefined) values.note = data.note;
+  if (data.saved_date !== undefined) values.savedDate = data.saved_date;
 
-  db.update(resources).set(values).where(eq(resources.id, change.resourceId)).run();
-  if (change.data.latest_evaluation !== undefined) {
-    writeEvaluation(db, change.resourceId, change.data.latest_evaluation);
+  if (Object.keys(values).length > 0) {
+    db.update(resources).set(values).where(eq(resources.id, change.resourceId)).run();
+  }
+  if (data.latest_evaluation !== undefined) {
+    writeEvaluation(db, change.resourceId, data.latest_evaluation);
+  }
+  if (Object.keys(values).length > 0 || data.latest_evaluation !== undefined) {
+    bumpResourceRevision(db, change.resourceId, bumped);
   }
 }
 
 export function applyDeleteResource(
   db: ResourcesDatabase,
   change: Extract<ParsedResourceChange, { op: 'delete_resource' }>,
+  bumped: BumpedRevisions,
 ): void {
+  const linked = db
+    .selectDistinct({ id: commitmentResources.commitmentId })
+    .from(commitmentResources)
+    .where(eq(commitmentResources.resourceId, change.resourceId))
+    .all();
   db.delete(resources).where(eq(resources.id, change.resourceId)).run();
+  for (const commitment of linked) bumpCommitmentRevision(db, commitment.id, bumped);
 }
 
 export function resourceNotFound(): {
@@ -446,12 +508,6 @@ function evaluationOf(row: typeof evaluations.$inferSelect): ResourceEvaluation 
     not_inspected: row.notInspected,
     revisit: row.revisit,
   };
-}
-
-function resourceIdOf(id: string): number {
-  const match = RESOURCE_ID.exec(id);
-  if (!match) throw new Error(`Invalid resource ID: ${id}`);
-  return Number(match[1]);
 }
 
 function formatResourceId(id: number): string {

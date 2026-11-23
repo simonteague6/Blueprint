@@ -422,7 +422,10 @@ describe('commitments', () => {
       { limit: 101 },
       { limit: 0 },
       { query: 5 },
-      { goal_id: 'goal_1' },
+      { goal_id: 'goal_1x' },
+      { period_id: 'period_0' },
+      { resource_id: 4 },
+      { topic_id: 'topic_01' },
     ]) {
       expect(dataset.operations.listCommitments(request)).toMatchObject({
         error: { code: 'VALIDATION_ERROR' },

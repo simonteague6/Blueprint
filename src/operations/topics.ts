@@ -2,6 +2,15 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { commitmentTopics, commitments, topics } from '../db/schema.js';
+import {
+  idInputSchema,
+  markRefCreated,
+  requestIdOf,
+  resolveIdInput,
+  type IdInput,
+  type RefTable,
+} from './ids.js';
+import { bumpCommitmentRevision, bumpTopicRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
 import {
   coveredRevisions,
@@ -48,7 +57,8 @@ const name = z
 
 const proficiency = z.enum(['none', 'beginner', 'intermediate', 'advanced', 'expert']).nullable();
 
-const parentId = z.string().regex(TOPIC_ID, 'parent_id must be a topic ID such as topic_1');
+const writeParentId = idInputSchema('topic', 'parent_id must be a topic ID such as topic_1');
+const readParentId = z.string().regex(TOPIC_ID, 'parent_id must be a topic ID such as topic_1');
 
 const createTopicChange = z
   .object({
@@ -58,7 +68,7 @@ const createTopicChange = z
       .object({
         name,
         proficiency: proficiency.optional(),
-        parent_id: parentId.nullable().optional(),
+        parent_id: writeParentId.nullable().optional(),
       })
       .strict(),
   })
@@ -67,12 +77,12 @@ const createTopicChange = z
 const updateTopicChange = z
   .object({
     op: z.literal('update_topic'),
-    id: z.string().regex(TOPIC_ID, TOPIC_ID_MESSAGE),
+    id: idInputSchema('topic', TOPIC_ID_MESSAGE),
     data: z
       .object({
         name: name.optional(),
         proficiency: proficiency.optional(),
-        parent_id: parentId.nullable().optional(),
+        parent_id: writeParentId.nullable().optional(),
       })
       .strict(),
   })
@@ -81,14 +91,14 @@ const updateTopicChange = z
 const deleteTopicChange = z
   .object({
     op: z.literal('delete_topic'),
-    id: z.string().regex(TOPIC_ID, TOPIC_ID_MESSAGE),
+    id: idInputSchema('topic', TOPIC_ID_MESSAGE),
   })
   .strict();
 
 const listTopicsRequest = z
   .object({
-    parent_id: parentId.optional(),
-    subtree_id: parentId.optional(),
+    parent_id: readParentId.optional(),
+    subtree_id: readParentId.optional(),
     query: z.string().optional(),
     limit: z.number().int().optional(),
     cursor: z.string().optional(),
@@ -98,17 +108,36 @@ const listTopicsRequest = z
     message: 'parent_id and subtree_id cannot be used together',
   });
 
+export type RawTopicChange =
+  | {
+      op: 'create_topic';
+      ref?: string;
+      name: string;
+      proficiency: TopicProficiency | null;
+      parentId: IdInput | null;
+    }
+  | {
+      op: 'update_topic';
+      id: IdInput;
+      data: {
+        name?: string;
+        proficiency?: TopicProficiency | null;
+        parentId?: IdInput | null;
+      };
+    }
+  | { op: 'delete_topic'; id: IdInput };
+
 export type ParsedTopicChange =
   | {
       op: 'create_topic';
       ref?: string;
+      requestId?: number;
       name: string;
       proficiency: TopicProficiency | null;
       parentId: number | null;
     }
   | {
       op: 'update_topic';
-      id: string;
       topicId: number;
       data: {
         name?: string;
@@ -116,7 +145,7 @@ export type ParsedTopicChange =
         parentId?: number | null;
       };
     }
-  | { op: 'delete_topic'; id: string; topicId: number };
+  | { op: 'delete_topic'; topicId: number };
 
 export function isTopicOp(op: unknown): boolean {
   return op === 'create_topic' || op === 'update_topic' || op === 'delete_topic';
@@ -131,7 +160,7 @@ export function isTopicChange(change: { op: string }): change is ParsedTopicChan
 export function parseTopicChange(
   change: unknown,
   index: number,
-): { change: ParsedTopicChange } | { error: WriteError } {
+): { change: RawTopicChange } | { error: WriteError } {
   const op = (change as { op?: unknown }).op;
   if (op === 'create_topic') {
     const result = createTopicChange.safeParse(change);
@@ -145,36 +174,75 @@ export function parseTopicChange(
         parentId:
           result.data.data.parent_id === undefined || result.data.data.parent_id === null
             ? null
-            : topicIdOf(result.data.data.parent_id),
+            : result.data.data.parent_id,
       },
     };
   }
   if (op === 'update_topic') {
     const result = updateTopicChange.safeParse(change);
     if (!result.success) return invalid(result.error.issues[0]?.message, index);
-    const data: Extract<ParsedTopicChange, { op: 'update_topic' }>['data'] = {};
+    const data: Extract<RawTopicChange, { op: 'update_topic' }>['data'] = {};
     if (result.data.data.name !== undefined) data.name = result.data.data.name;
     if (result.data.data.proficiency !== undefined) {
       data.proficiency = result.data.data.proficiency;
     }
     if (result.data.data.parent_id !== undefined) {
-      data.parentId =
-        result.data.data.parent_id === null ? null : topicIdOf(result.data.data.parent_id);
+      data.parentId = result.data.data.parent_id;
     }
-    return {
-      change: {
-        op: 'update_topic',
-        id: result.data.id,
-        topicId: topicIdOf(result.data.id),
-        data,
-      },
-    };
+    return { change: { op: 'update_topic', id: result.data.id, data } };
   }
   const result = deleteTopicChange.safeParse(change);
   if (!result.success) return invalid(result.error.issues[0]?.message, index);
-  return {
-    change: { op: 'delete_topic', id: result.data.id, topicId: topicIdOf(result.data.id) },
-  };
+  return { change: { op: 'delete_topic', id: result.data.id } };
+}
+
+/** Resolves request-local references and writes every ID as its numeric placeholder. */
+export function resolveTopicChange(
+  change: RawTopicChange,
+  index: number,
+  refs: RefTable,
+): { change: ParsedTopicChange } | { error: WriteError } {
+  if (change.op === 'create_topic') {
+    const requestId = requestIdOf(refs, change.ref);
+    if (change.parentId === null) {
+      markRefCreated(refs, change.ref);
+      return {
+        change: {
+          ...change,
+          ...(requestId === undefined ? {} : { requestId }),
+          parentId: null,
+        },
+      };
+    }
+    const parent = resolveIdInput(refs, change.parentId, 'topic', index);
+    if ('error' in parent) return parent;
+    markRefCreated(refs, change.ref);
+    return {
+      change: {
+        ...change,
+        ...(requestId === undefined ? {} : { requestId }),
+        parentId: parent.id,
+      },
+    };
+  }
+  const target = resolveIdInput(refs, change.id, 'topic', index);
+  if ('error' in target) return target;
+  if (change.op === 'update_topic') {
+    const data: Extract<ParsedTopicChange, { op: 'update_topic' }>['data'] = {};
+    if (change.data.name !== undefined) data.name = change.data.name;
+    if (change.data.proficiency !== undefined) data.proficiency = change.data.proficiency;
+    if (change.data.parentId !== undefined) {
+      if (change.data.parentId === null) {
+        data.parentId = null;
+      } else {
+        const parent = resolveIdInput(refs, change.data.parentId, 'topic', index);
+        if ('error' in parent) return parent;
+        data.parentId = parent.id;
+      }
+    }
+    return { change: { op: 'update_topic', topicId: target.id, data } };
+  }
+  return { change: { op: 'delete_topic', topicId: target.id } };
 }
 
 /** Summaries for one page, with a token covering exactly the shown topics. */
@@ -265,6 +333,13 @@ export function getTopic(
   const children = rows
     .filter((child) => child.parentId === topicId)
     .sort((left, right) => left.id - right.id);
+  const linked = db
+    .select({ id: commitments.id, title: commitments.title, revision: commitments.revision })
+    .from(commitmentTopics)
+    .innerJoin(commitments, eq(commitmentTopics.commitmentId, commitments.id))
+    .where(eq(commitmentTopics.topicId, topicId))
+    .orderBy(commitments.id)
+    .all();
   const item: TopicItem = {
     id: formatTopicId(row.id),
     name: row.name,
@@ -274,18 +349,25 @@ export function getTopic(
       id: formatTopicId(child.id),
       name: child.name,
     })),
-    commitments: [],
+    commitments: linked.map((commitment) => ({
+      id: `commitment_${commitment.id}`,
+      title: commitment.title,
+    })),
   };
   return {
     item,
-    read_token: signReadToken(
-      context,
-      [row, ...(parent ? [parent] : []), ...children].map((covered) => ({
+    read_token: signReadToken(context, [
+      ...[row, ...(parent ? [parent] : []), ...children].map((covered) => ({
         kind: 'topic',
         id: formatTopicId(covered.id),
         revision: covered.revision,
       })),
-    ),
+      ...linked.map((commitment) => ({
+        kind: 'commitment',
+        id: `commitment_${commitment.id}`,
+        revision: commitment.revision,
+      })),
+    ]),
   };
 }
 
@@ -315,7 +397,7 @@ export function checkTopicFreshness(
   const byId = new Map(rows.map((row) => [row.id, row]));
 
   if (change.op === 'create_topic') {
-    if (change.parentId === null) return undefined;
+    if (change.parentId === null || change.parentId < 0) return undefined;
     const parent = byId.get(change.parentId);
     if (!parent) return parentNotFound(index);
     return coverageError(
@@ -326,13 +408,17 @@ export function checkTopicFreshness(
     );
   }
 
+  const isNew = change.topicId < 0;
   const row = byId.get(change.topicId);
-  if (!row) return topicNotFoundError(index);
+  if (!row && !isNew) return topicNotFoundError(index);
 
-  const own = coverageError(coverage, row, 'Read the topic before changing it.', index);
-  if (own) return own;
+  if (row) {
+    const own = coverageError(coverage, row, 'Read the topic before changing it.', index);
+    if (own) return own;
+  }
 
   if (change.op === 'delete_topic') {
+    if (isNew) return undefined;
     for (const branchId of branchIds(rows, change.topicId)) {
       const branchRow = byId.get(branchId);
       if (!branchRow) continue;
@@ -343,8 +429,8 @@ export function checkTopicFreshness(
   }
 
   const newParentId = change.data.parentId;
-  if (newParentId === undefined || newParentId === row.parentId) return undefined;
-  if (newParentId === null) return undefined;
+  if (newParentId === undefined || newParentId === row?.parentId) return undefined;
+  if (newParentId === null || newParentId < 0) return undefined;
 
   const parent = byId.get(newParentId);
   if (!parent) return parentNotFound(index);
@@ -355,7 +441,7 @@ export function checkTopicFreshness(
     index,
   );
   if (parentError) return parentError;
-  if (createsCycle(byId, row.id, newParentId)) {
+  if (row && createsCycle(byId, row.id, newParentId)) {
     return writeError(index, 'CONFLICT', CYCLE_MESSAGE);
   }
   return undefined;
@@ -365,7 +451,7 @@ export function applyCreateTopic(
   db: TopicsDatabase,
   change: Extract<ParsedTopicChange, { op: 'create_topic' }>,
   index: number,
-  bumpedTopics: Set<number>,
+  bumped: BumpedRevisions,
 ): TopicApplyOutcome {
   if (change.parentId !== null && !findTopicRow(db, change.parentId)) {
     return { error: parentNotFound(index) };
@@ -383,7 +469,7 @@ export function applyCreateTopic(
     })
     .returning({ id: topics.id })
     .get();
-  if (change.parentId !== null) bumpTopicRevision(db, change.parentId, bumpedTopics);
+  if (change.parentId !== null) bumpTopicRevision(db, change.parentId, bumped);
 
   return {
     result: {
@@ -398,7 +484,7 @@ export function applyUpdateTopic(
   db: TopicsDatabase,
   change: Extract<ParsedTopicChange, { op: 'update_topic' }>,
   index: number,
-  bumpedTopics: Set<number>,
+  bumped: BumpedRevisions,
 ): TopicApplyOutcome {
   const current = findTopicRow(db, change.topicId);
   if (!current) return { error: topicNotFoundError(index) };
@@ -431,17 +517,17 @@ export function applyUpdateTopic(
   if (Object.keys(values).length > 0) {
     db.update(topics).set(values).where(eq(topics.id, current.id)).run();
   }
-  bumpTopicRevision(db, current.id, bumpedTopics);
+  bumpTopicRevision(db, current.id, bumped);
 
   if (parentChanged) {
-    if (current.parentId !== null) bumpTopicRevision(db, current.parentId, bumpedTopics);
-    if (newParentId !== null) bumpTopicRevision(db, newParentId, bumpedTopics);
+    if (current.parentId !== null) bumpTopicRevision(db, current.parentId, bumped);
+    if (newParentId !== null) bumpTopicRevision(db, newParentId, bumped);
   } else if (nameChanged && current.parentId !== null) {
     // A parent read shows its children's names, so a rename invalidates that read too.
-    bumpTopicRevision(db, current.parentId, bumpedTopics);
+    bumpTopicRevision(db, current.parentId, bumped);
   }
 
-  return { result: { change_index: index, id: change.id } };
+  return { result: { change_index: index, id: formatTopicId(current.id) } };
 }
 
 export function applyDeleteTopic(
@@ -450,8 +536,7 @@ export function applyDeleteTopic(
   index: number,
   preWriteTopics: ReadonlyMap<number, TopicRow>,
   coverage: Coverage,
-  bumpedTopics: Set<number>,
-  bumpedCommitments: Set<number>,
+  bumped: BumpedRevisions,
 ): TopicApplyOutcome {
   const current = findTopicRow(db, change.topicId);
   if (!current) return { error: topicNotFoundError(index) };
@@ -471,19 +556,12 @@ export function applyDeleteTopic(
     .all();
 
   db.delete(topics).where(eq(topics.id, change.topicId)).run();
-  if (current.parentId !== null) bumpTopicRevision(db, current.parentId, bumpedTopics);
-  const commitmentsToBump = linkedCommitments
-    .map((linked) => linked.id)
-    .filter((id) => !bumpedCommitments.has(id));
-  if (commitmentsToBump.length > 0) {
-    for (const id of commitmentsToBump) bumpedCommitments.add(id);
-    db.update(commitments)
-      .set({ revision: sql`${commitments.revision} + 1` })
-      .where(inArray(commitments.id, commitmentsToBump))
-      .run();
+  if (current.parentId !== null) bumpTopicRevision(db, current.parentId, bumped);
+  for (const linked of linkedCommitments) {
+    bumpCommitmentRevision(db, linked.id, bumped);
   }
 
-  return { result: { change_index: index, id: change.id } };
+  return { result: { change_index: index, id: formatTopicId(current.id) } };
 }
 
 function coverageError(
@@ -558,13 +636,8 @@ function hasSiblingName(
   );
 }
 
-function bumpTopicRevision(db: TopicsDatabase, id: number, bumped: Set<number>): void {
-  if (bumped.has(id)) return;
-  bumped.add(id);
-  db.update(topics)
-    .set({ revision: sql`${topics.revision} + 1` })
-    .where(eq(topics.id, id))
-    .run();
+export function branchTopicIds(rows: readonly TopicRow[], rootId: number): number[] {
+  return branchIds(rows, rootId);
 }
 
 function branchIds(rows: readonly TopicRow[], rootId: number): number[] {

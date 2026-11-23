@@ -17,10 +17,20 @@ import {
   listCommitments,
   nextCommitmentEffective,
   parseCommitmentChange,
+  resolveCommitmentChange,
   type CommitmentEffective,
   type CommitmentSnapshot,
   type ParsedCommitmentChange,
+  type RawCommitmentChange,
 } from './commitments.js';
+import {
+  emptyCommitmentLinks,
+  loadCommitmentLinks,
+  planCommitmentLinks,
+  checkLinkedRecord,
+  type CommitmentLinkData,
+  type CommitmentLinkSets,
+} from './commitment-links.js';
 import {
   applyCreateGoal,
   applyDeleteGoal,
@@ -31,8 +41,10 @@ import {
   isGoalOp,
   listGoals,
   parseGoalChange,
+  resolveGoalChange,
   type GoalsDatabase,
   type ParsedGoalChange,
+  type RawGoalChange,
 } from './goals.js';
 import {
   applyCreatePeriod,
@@ -45,7 +57,9 @@ import {
   listPeriods,
   parsePeriodChange,
   periodSnapshot,
+  resolvePeriodChange,
   type ParsedPeriodChange,
+  type RawPeriodChange,
 } from './periods.js';
 import {
   applyCreateResource,
@@ -56,8 +70,10 @@ import {
   isResourceOp,
   listResources,
   parseResourceChange,
+  resolveResourceChange,
   resourceSnapshot,
   type ParsedResourceChange,
+  type RawResourceChange,
   type ResourceSnapshot,
 } from './resources.js';
 import {
@@ -71,6 +87,7 @@ import {
   applyCreateTopic,
   applyDeleteTopic,
   applyUpdateTopic,
+  branchTopicIds,
   checkTopicFreshness,
   getTopic,
   isTopicChange,
@@ -78,12 +95,24 @@ import {
   listTopics,
   loadTopicRows,
   parseTopicChange,
+  resolveTopicChange,
   type ParsedTopicChange,
+  type RawTopicChange,
   type TopicRow,
 } from './topics.js';
 import {
+  buildRefTable,
+  createKindOf,
+  formatRecordId,
+  parseRecordId,
+  type IdKind,
+  type RefTable,
+} from './ids.js';
+import { createBumpedRevisions } from './revisions.js';
+import {
   writeError,
   type ApplyChangesResult,
+  type AppliedChange,
   type CareerDirectionItem,
   type CommitmentItem,
   type CommitmentSummary,
@@ -113,6 +142,14 @@ const setCareerDirectionSchema = z
       .strict(),
   })
   .strict();
+
+type RawChange =
+  | { op: 'set_career_direction'; text: string | null }
+  | RawGoalChange
+  | RawCommitmentChange
+  | RawTopicChange
+  | RawPeriodChange
+  | RawResourceChange;
 
 type ParsedChange =
   | { op: 'set_career_direction'; text: string | null }
@@ -233,31 +270,35 @@ export function createOperations(
         return failure(writeError(null, 'VALIDATION_ERROR', 'changes must be a non-empty array.'));
       }
 
-      const parsed: ParsedChange[] = [];
+      const raw: RawChange[] = [];
       const errors: WriteError[] = [];
-      const refs = new Set<string>();
       for (let index = 0; index < changes.length; index += 1) {
         const result = parseChange(changes[index], index);
         if ('error' in result) {
           errors.push(result.error);
           continue;
         }
-        const change = result.change;
-        const ref = 'ref' in change ? change.ref : undefined;
-        if (ref !== undefined) {
-          if (refs.has(ref)) {
-            errors.push(
-              writeError(
-                index,
-                'VALIDATION_ERROR',
-                `ref "${ref}" is used more than once in this request.`,
-              ),
-            );
-          } else {
-            refs.add(ref);
-          }
+        raw.push(result.change);
+      }
+      if (errors.length > 0) return { applied: false, errors };
+
+      const refs = buildRefTable(
+        raw.map((change, index) => ({
+          index,
+          op: change.op,
+          ...('ref' in change && change.ref !== undefined ? { ref: change.ref } : {}),
+        })),
+      );
+      if ('error' in refs) return failure(refs.error);
+
+      const parsed: ParsedChange[] = [];
+      for (let index = 0; index < raw.length; index += 1) {
+        const result = resolveChange(raw[index], index, refs.table);
+        if ('error' in result) {
+          errors.push(result.error);
+          continue;
         }
-        parsed.push(change);
+        parsed.push(result.change);
       }
       if (errors.length > 0) return { applied: false, errors };
 
@@ -284,16 +325,14 @@ export function createOperations(
           );
           if (periodError) return failure(periodError);
 
-          const results = [];
-          const bumpedGoals = new Set<number>();
-          const bumpedPeriods = new Set<number>();
-          const bumpedResources = new Set<number>();
-          const bumpedTopics = new Set<number>();
-          const bumpedCommitments = new Set<number>();
+          const results: AppliedChange[] = [];
+          const bumped = createBumpedRevisions();
           const preWriteTopics = new Map(topicRows.map((row) => [row.id, row]));
+          const requestIds = new Map<number, number>();
+          const resolve = (id: number): number => (id < 0 ? (requestIds.get(id) ?? id) : id);
           let careerBumped = false;
           for (let index = 0; index < parsed.length; index += 1) {
-            const change = parsed[index];
+            const change = resolveParsedChange(parsed[index], resolve);
             switch (change.op) {
               case 'set_career_direction':
                 tx.update(careerDirection)
@@ -306,70 +345,92 @@ export function createOperations(
                 careerBumped = true;
                 results.push({ change_index: index, id: CAREER_DIRECTION_ID });
                 break;
-              case 'create_goal':
-                results.push(applyCreateGoal(tx, change, index));
-                break;
-              case 'create_period':
-                results.push(applyCreatePeriod(tx, change, index));
-                break;
-              case 'create_commitment':
-                results.push(applyCreateCommitment(tx, change, index));
-                break;
-              case 'update_goal': {
-                const bump = !bumpedGoals.has(change.goalId);
-                bumpedGoals.add(change.goalId);
-                applyUpdateGoal(tx, change, bump);
-                results.push({ change_index: index, id: change.id });
+              case 'create_goal': {
+                const result = applyCreateGoal(tx, change, index);
+                rememberCreation(change, result, requestIds);
+                results.push(result);
                 break;
               }
+              case 'create_period': {
+                const result = applyCreatePeriod(tx, change, index);
+                rememberCreation(change, result, requestIds);
+                results.push(result);
+                break;
+              }
+              case 'create_commitment': {
+                const outcome = applyCreateCommitment(tx, change, index, resolve, bumped);
+                if ('error' in outcome) abort(outcome.error);
+                rememberCreation(change, outcome.result, requestIds);
+                results.push(outcome.result);
+                break;
+              }
+              case 'update_goal':
+                applyUpdateGoal(tx, change, bumped);
+                results.push({ change_index: index, id: formatRecordId('goal', change.goalId) });
+                break;
               case 'delete_goal':
-                applyDeleteGoal(tx, change);
-                results.push({ change_index: index, id: change.id });
+                applyDeleteGoal(tx, change, bumped);
+                results.push({ change_index: index, id: formatRecordId('goal', change.goalId) });
                 break;
-              case 'update_period': {
-                const bump = !bumpedPeriods.has(change.periodId);
-                bumpedPeriods.add(change.periodId);
-                applyUpdatePeriod(tx, change, bump);
-                results.push({ change_index: index, id: change.id });
+              case 'update_period':
+                applyUpdatePeriod(tx, change, bumped);
+                results.push({
+                  change_index: index,
+                  id: formatRecordId('period', change.periodId),
+                });
                 break;
-              }
-              case 'update_commitment': {
-                const bump = !bumpedCommitments.has(change.commitmentId);
-                bumpedCommitments.add(change.commitmentId);
-                applyUpdateCommitment(tx, change, bump);
-                results.push({ change_index: index, id: change.id });
-                break;
-              }
               case 'delete_period':
-                applyDeletePeriod(tx, change);
-                results.push({ change_index: index, id: change.id });
+                applyDeletePeriod(tx, change, bumped);
+                results.push({
+                  change_index: index,
+                  id: formatRecordId('period', change.periodId),
+                });
                 break;
-              case 'delete_commitment':
-                applyDeleteCommitment(tx, change);
-                results.push({ change_index: index, id: change.id });
-                break;
-              case 'create_resource':
-                results.push(applyCreateResource(tx, change, index, today));
-                break;
-              case 'update_resource': {
-                const bump = !bumpedResources.has(change.resourceId);
-                bumpedResources.add(change.resourceId);
-                applyUpdateResource(tx, change, bump);
-                results.push({ change_index: index, id: change.id });
+              case 'update_commitment': {
+                const outcome = applyUpdateCommitment(tx, change, index, resolve, bumped);
+                if (outcome) abort(outcome.error);
+                results.push({
+                  change_index: index,
+                  id: formatRecordId('commitment', change.commitmentId),
+                });
                 break;
               }
+              case 'delete_commitment':
+                applyDeleteCommitment(tx, change, bumped);
+                results.push({
+                  change_index: index,
+                  id: formatRecordId('commitment', change.commitmentId),
+                });
+                break;
+              case 'create_resource': {
+                const result = applyCreateResource(tx, change, index, today);
+                rememberCreation(change, result, requestIds);
+                results.push(result);
+                break;
+              }
+              case 'update_resource':
+                applyUpdateResource(tx, change, bumped);
+                results.push({
+                  change_index: index,
+                  id: formatRecordId('resource', change.resourceId),
+                });
+                break;
               case 'delete_resource':
-                applyDeleteResource(tx, change);
-                results.push({ change_index: index, id: change.id });
+                applyDeleteResource(tx, change, bumped);
+                results.push({
+                  change_index: index,
+                  id: formatRecordId('resource', change.resourceId),
+                });
                 break;
               case 'create_topic': {
-                const outcome = applyCreateTopic(tx, change, index, bumpedTopics);
+                const outcome = applyCreateTopic(tx, change, index, bumped);
                 if ('error' in outcome) abort(outcome.error);
+                rememberCreation(change, outcome.result, requestIds);
                 results.push(outcome.result);
                 break;
               }
               case 'update_topic': {
-                const outcome = applyUpdateTopic(tx, change, index, bumpedTopics);
+                const outcome = applyUpdateTopic(tx, change, index, bumped);
                 if ('error' in outcome) abort(outcome.error);
                 results.push(outcome.result);
                 break;
@@ -381,8 +442,7 @@ export function createOperations(
                   index,
                   preWriteTopics,
                   coverage,
-                  bumpedTopics,
-                  bumpedCommitments,
+                  bumped,
                 );
                 if ('error' in outcome) abort(outcome.error);
                 results.push(outcome.result);
@@ -417,6 +477,8 @@ function abort(error: WriteError): never {
 /**
  * Checks every change against the pre-write snapshot before anything is written.
  * Returns the first failure so the whole transaction can bounce untouched.
+ * Request-local references use negative placeholders; those records are created
+ * by this call, so they need no prior read and are never bumped.
  */
 function checkFreshness(
   tx: GoalsDatabase,
@@ -439,11 +501,15 @@ function checkFreshness(
   const deletedGoals = new Set<number>();
   const commitmentSnapshots = new Map<number, CommitmentSnapshot | null>();
   const effectiveCommitments = new Map<number, CommitmentEffective>();
+  const commitmentLinkStates = new Map<number, CommitmentLinkSets>();
   const deletedCommitments = new Set<number>();
   const periodSnapshots = new Map<number, { revision: number } | null>();
   const deletedPeriods = new Set<number>();
   const resourceSnapshots = new Map<number, ResourceSnapshot | null>();
+  const createdResourceValues = new Map<number, { title: string | null; url: string | null }>();
   const deletedResources = new Set<number>();
+  const deletedTopics = new Set<number>();
+
   for (let index = 0; index < parsed.length; index += 1) {
     const change = parsed[index];
     if (change.op === 'set_career_direction') {
@@ -463,13 +529,22 @@ function checkFreshness(
     if (isTopicChange(change)) {
       const stale = checkTopicFreshness(topicRows, coverage, change, index);
       if (stale) return stale;
+      if (change.op === 'delete_topic') {
+        for (const id of branchTopicIds(topicRows, change.topicId)) deletedTopics.add(id);
+        deletedTopics.add(change.topicId);
+      }
       continue;
     }
-    if (
-      change.op === 'create_goal' ||
-      change.op === 'create_period' ||
-      change.op === 'create_resource'
-    ) {
+    if (change.op === 'create_goal' || change.op === 'create_period') {
+      continue;
+    }
+    if (change.op === 'create_resource') {
+      if (change.requestId !== undefined) {
+        createdResourceValues.set(change.requestId, {
+          title: change.data.title ?? null,
+          url: change.data.url ?? null,
+        });
+      }
       continue;
     }
     if (change.op === 'create_commitment') {
@@ -479,12 +554,32 @@ function checkFreshness(
         'VALIDATION_ERROR',
       );
       if (invalid) return invalid;
+      const links = checkAddedLinks(
+        tx,
+        coverage,
+        emptyCommitmentLinks(),
+        change.data,
+        index,
+        deletedGoals,
+        deletedPeriods,
+        deletedTopics,
+        deletedResources,
+      );
+      if ('error' in links) return links.error;
+      if (change.requestId !== undefined) {
+        effectiveCommitments.set(change.requestId, commitmentCreateValues(change.data));
+        commitmentLinkStates.set(change.requestId, links.links);
+      }
       continue;
     }
 
     if (change.op === 'update_goal' || change.op === 'delete_goal') {
       if (deletedGoals.has(change.goalId)) {
         return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+      }
+      if (change.goalId < 0) {
+        if (change.op === 'delete_goal') deletedGoals.add(change.goalId);
+        continue;
       }
       let snapshot = goalSnapshots.get(change.goalId);
       if (snapshot === undefined) {
@@ -502,6 +597,10 @@ function checkFreshness(
     if (change.op === 'update_period' || change.op === 'delete_period') {
       if (deletedPeriods.has(change.periodId)) {
         return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
+      }
+      if (change.periodId < 0) {
+        if (change.op === 'delete_period') deletedPeriods.add(change.periodId);
+        continue;
       }
       let periodRow = periodSnapshots.get(change.periodId);
       if (periodRow === undefined) {
@@ -525,6 +624,34 @@ function checkFreshness(
       if (deletedCommitments.has(change.commitmentId)) {
         return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
       }
+
+      if (change.commitmentId < 0) {
+        if (change.op === 'delete_commitment') {
+          deletedCommitments.add(change.commitmentId);
+          continue;
+        }
+        const current = effectiveCommitments.get(change.commitmentId);
+        if (!current) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
+        const next = nextCommitmentEffective(current, change.data);
+        const invalid = checkCommitmentRules(next, index, 'CONFLICT');
+        if (invalid) return invalid;
+        const links = checkAddedLinks(
+          tx,
+          coverage,
+          commitmentLinkStates.get(change.commitmentId) ?? emptyCommitmentLinks(),
+          change.data,
+          index,
+          deletedGoals,
+          deletedPeriods,
+          deletedTopics,
+          deletedResources,
+        );
+        if ('error' in links) return links.error;
+        effectiveCommitments.set(change.commitmentId, next);
+        commitmentLinkStates.set(change.commitmentId, links.links);
+        continue;
+      }
+
       let snapshot = commitmentSnapshots.get(change.commitmentId);
       if (snapshot === undefined) {
         snapshot = commitmentSnapshot(tx, change.commitmentId);
@@ -556,12 +683,41 @@ function checkFreshness(
       const next = nextCommitmentEffective(current, change.data);
       const invalid = checkCommitmentRules(next, index, 'CONFLICT');
       if (invalid) return invalid;
+      const links = checkAddedLinks(
+        tx,
+        coverage,
+        commitmentLinkStates.get(change.commitmentId) ??
+          loadCommitmentLinks(tx, change.commitmentId),
+        change.data,
+        index,
+        deletedGoals,
+        deletedPeriods,
+        deletedTopics,
+        deletedResources,
+      );
+      if ('error' in links) return links.error;
       effectiveCommitments.set(change.commitmentId, next);
+      commitmentLinkStates.set(change.commitmentId, links.links);
       continue;
     }
 
     if (deletedResources.has(change.resourceId)) {
       return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+    }
+    if (change.resourceId < 0) {
+      if (change.op === 'delete_resource') {
+        deletedResources.add(change.resourceId);
+        continue;
+      }
+      const current = createdResourceValues.get(change.resourceId);
+      if (!current) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+      const title = change.data.title === undefined ? current.title : change.data.title;
+      const url = change.data.url === undefined ? current.url : change.data.url;
+      if (title === null && url === null) {
+        return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
+      }
+      createdResourceValues.set(change.resourceId, { title, url });
+      continue;
     }
     let resource = resourceSnapshots.get(change.resourceId);
     if (resource === undefined) {
@@ -591,10 +747,178 @@ function checkFreshness(
   return undefined;
 }
 
+/** Adds only the links that are new; keeping or removing a link needs no extra read. */
+function checkAddedLinks(
+  tx: GoalsDatabase,
+  coverage: Coverage,
+  before: CommitmentLinkSets,
+  data: CommitmentLinkData,
+  index: number,
+  deletedGoals: ReadonlySet<number>,
+  deletedPeriods: ReadonlySet<number>,
+  deletedTopics: ReadonlySet<number>,
+  deletedResources: ReadonlySet<number>,
+): { links: CommitmentLinkSets } | { error: WriteError } {
+  const plan = planCommitmentLinks(before, data);
+  if ('error' in plan) {
+    return { error: writeError(index, 'VALIDATION_ERROR', plan.error) };
+  }
+  const submitted: Array<[Exclude<IdKind, 'commitment'>, number[], ReadonlySet<number>]> = [
+    ['goal', data.goal_ids ?? [], deletedGoals],
+    ['period', data.period_ids ?? [], deletedPeriods],
+    ['topic', data.topic_ids ?? [], deletedTopics],
+    [
+      'resource',
+      [
+        ...(data.main_resource_id === undefined || data.main_resource_id === null
+          ? []
+          : [data.main_resource_id]),
+        ...(data.supporting_resource_ids ?? []),
+      ],
+      deletedResources,
+    ],
+  ];
+  for (const [kind, ids, deleted] of submitted) {
+    for (const id of ids) {
+      if (deleted.has(id)) {
+        return { error: writeError(index, 'NOT_FOUND', `This ${kind} no longer exists.`) };
+      }
+    }
+  }
+
+  const groups: Array<[Exclude<IdKind, 'commitment'>, number[]]> = [
+    ['goal', plan.added.goals],
+    ['period', plan.added.periods],
+    ['topic', plan.added.topics],
+    ['resource', plan.added.resources],
+  ];
+  for (const [kind, ids] of groups) {
+    for (const id of ids) {
+      if (id < 0) continue;
+      const error = checkLinkedRecord(tx, coverage, kind, id, index);
+      if (error) return { error };
+    }
+  }
+  return { links: plan.links };
+}
+
+function resolveChange(
+  change: RawChange,
+  index: number,
+  refs: RefTable,
+): { change: ParsedChange } | { error: WriteError } {
+  switch (change.op) {
+    case 'set_career_direction':
+      return { change };
+    case 'create_goal':
+    case 'update_goal':
+    case 'delete_goal':
+      return resolveGoalChange(change, index, refs);
+    case 'create_commitment':
+    case 'update_commitment':
+    case 'delete_commitment':
+      return resolveCommitmentChange(change, index, refs);
+    case 'create_topic':
+    case 'update_topic':
+    case 'delete_topic':
+      return resolveTopicChange(change, index, refs);
+    case 'create_period':
+    case 'update_period':
+    case 'delete_period':
+      return resolvePeriodChange(change, index, refs);
+    case 'create_resource':
+    case 'update_resource':
+    case 'delete_resource':
+      return resolveResourceChange(change, index, refs);
+  }
+}
+
+/** Replaces this request's placeholders with the IDs its creations received. */
+function resolveParsedChange(change: ParsedChange, resolve: (id: number) => number): ParsedChange {
+  switch (change.op) {
+    case 'update_goal':
+      return { ...change, goalId: resolve(change.goalId) };
+    case 'delete_goal':
+      return { ...change, goalId: resolve(change.goalId) };
+    case 'update_period':
+      return { ...change, periodId: resolve(change.periodId) };
+    case 'delete_period':
+      return { ...change, periodId: resolve(change.periodId) };
+    case 'create_topic':
+      return {
+        ...change,
+        parentId: change.parentId === null ? null : resolve(change.parentId),
+      };
+    case 'update_topic':
+      return {
+        ...change,
+        topicId: resolve(change.topicId),
+        data: {
+          ...change.data,
+          ...(change.data.parentId === undefined
+            ? {}
+            : {
+                parentId: change.data.parentId === null ? null : resolve(change.data.parentId),
+              }),
+        },
+      };
+    case 'delete_topic':
+      return { ...change, topicId: resolve(change.topicId) };
+    case 'create_commitment':
+      return { ...change, data: resolveLinkData(change.data, resolve) };
+    case 'update_commitment':
+      return {
+        ...change,
+        commitmentId: resolve(change.commitmentId),
+        data: resolveLinkData(change.data, resolve),
+      };
+    case 'delete_commitment':
+      return { ...change, commitmentId: resolve(change.commitmentId) };
+    case 'update_resource':
+      return { ...change, resourceId: resolve(change.resourceId) };
+    case 'delete_resource':
+      return { ...change, resourceId: resolve(change.resourceId) };
+    default:
+      return change;
+  }
+}
+
+function resolveLinkData<T extends CommitmentLinkData>(
+  data: T,
+  resolve: (id: number) => number,
+): T {
+  return {
+    ...data,
+    ...(data.goal_ids === undefined ? {} : { goal_ids: data.goal_ids.map(resolve) }),
+    ...(data.period_ids === undefined ? {} : { period_ids: data.period_ids.map(resolve) }),
+    ...(data.topic_ids === undefined ? {} : { topic_ids: data.topic_ids.map(resolve) }),
+    ...(data.main_resource_id === undefined
+      ? {}
+      : {
+          main_resource_id: data.main_resource_id === null ? null : resolve(data.main_resource_id),
+        }),
+    ...(data.supporting_resource_ids === undefined
+      ? {}
+      : { supporting_resource_ids: data.supporting_resource_ids.map(resolve) }),
+  };
+}
+
+function rememberCreation(
+  change: ParsedChange,
+  result: AppliedChange,
+  requestIds: Map<number, number>,
+): void {
+  if (!('requestId' in change) || change.requestId === undefined) return;
+  const kind = createKindOf(change.op);
+  if (kind === undefined) return;
+  const id = parseRecordId(kind, result.id);
+  if (id !== undefined) requestIds.set(change.requestId, id);
+}
+
 function parseChange(
   change: unknown,
   index: number,
-): { change: ParsedChange } | { error: WriteError } {
+): { change: RawChange } | { error: WriteError } {
   const op =
     typeof change === 'object' && change !== null && !Array.isArray(change)
       ? (change as Record<string, unknown>).op
