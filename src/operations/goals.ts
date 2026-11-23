@@ -3,14 +3,16 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { commitmentGoals, commitments, goals } from '../db/schema.js';
 import {
+  formatRecordId,
   idInputSchema,
   markRefCreated,
+  parseRecordId,
   requestIdOf,
   resolveIdInput,
   type IdInput,
   type RefTable,
 } from './ids.js';
-import { bumpCommitmentRevision, bumpGoalRevision, type BumpedRevisions } from './revisions.js';
+import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
 import {
   coveredRevisions,
@@ -30,8 +32,6 @@ import {
 } from './types.js';
 
 export type GoalsDatabase = BetterSQLite3Database;
-
-const GOAL_ID = /^goal_([1-9]\d*)$/;
 
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
 
@@ -191,12 +191,12 @@ export function listGoals(
   if ('error' in page) return page;
 
   return {
-    items: page.items.map((row) => ({ id: formatGoalId(row.id), title: row.title })),
+    items: page.items.map((row) => ({ id: formatRecordId('goal', row.id), title: row.title })),
     read_token: signReadToken(
       context,
       page.items.map((row) => ({
         kind: 'goal',
-        id: formatGoalId(row.id),
+        id: formatRecordId('goal', row.id),
         revision: row.revision,
       })),
     ),
@@ -210,7 +210,7 @@ export function getGoal(
   context: ReadTokenContext,
   id: unknown,
 ): ReadResult<GoalItem> {
-  const goalId = typeof id === 'string' ? parseGoalId(id) : undefined;
+  const goalId = typeof id === 'string' ? parseRecordId('goal', id) : undefined;
   if (goalId === undefined) return goalNotFound();
 
   const row = db.select().from(goals).where(eq(goals.id, goalId)).get();
@@ -225,7 +225,7 @@ export function getGoal(
     .all();
 
   const item: GoalItem = {
-    id: formatGoalId(row.id),
+    id: formatRecordId('goal', row.id),
     title: row.title,
     specific: row.specific,
     measurable: row.measurable,
@@ -233,7 +233,7 @@ export function getGoal(
     relevant: row.relevant,
     target_timeframe: row.targetTimeframe,
     commitments: linked.map((commitment) => ({
-      id: `commitment_${commitment.id}`,
+      id: formatRecordId('commitment', commitment.id),
       title: commitment.title,
     })),
   };
@@ -243,7 +243,7 @@ export function getGoal(
       { kind: 'goal', id: item.id, revision: row.revision },
       ...linked.map((commitment) => ({
         kind: 'commitment',
-        id: `commitment_${commitment.id}`,
+        id: formatRecordId('commitment', commitment.id),
         revision: commitment.revision,
       })),
     ]),
@@ -263,7 +263,7 @@ export function checkGoalFreshness(
   revision: number,
   index: number,
 ): WriteError | undefined {
-  const covered = coveredRevisions(coverage, 'goal', formatGoalId(goalId));
+  const covered = coveredRevisions(coverage, 'goal', formatRecordId('goal', goalId));
   if (!covered) return writeError(index, 'READ_REQUIRED', 'Read the goal before changing it.');
   if (!covered.has(revision)) {
     return writeError(
@@ -295,7 +295,7 @@ export function applyCreateGoal(
   return {
     change_index: index,
     ...(change.ref === undefined ? {} : { ref: change.ref }),
-    id: formatGoalId(row.id),
+    id: formatRecordId('goal', row.id),
   };
 }
 
@@ -323,7 +323,7 @@ export function applyUpdateGoal(
   if (Object.keys(values).length === 0) return;
 
   db.update(goals).set(values).where(eq(goals.id, change.goalId)).run();
-  bumpGoalRevision(db, change.goalId, bumped);
+  bumpRevision(db, 'goal', change.goalId, bumped);
 }
 
 export function applyDeleteGoal(
@@ -337,20 +337,11 @@ export function applyDeleteGoal(
     .where(eq(commitmentGoals.goalId, change.goalId))
     .all();
   db.delete(goals).where(eq(goals.id, change.goalId)).run();
-  for (const commitment of linked) bumpCommitmentRevision(db, commitment.id, bumped);
+  for (const commitment of linked) bumpRevision(db, 'commitment', commitment.id, bumped);
 }
 
 export function goalNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This goal no longer exists.' } };
-}
-
-function formatGoalId(id: number): string {
-  return `goal_${id}`;
-}
-
-function parseGoalId(id: string): number | undefined {
-  const match = GOAL_ID.exec(id);
-  return match ? Number(match[1]) : undefined;
 }
 
 function invalid(message: string | undefined, index: number) {

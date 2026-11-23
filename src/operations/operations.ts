@@ -103,6 +103,7 @@ import {
 } from './topics.js';
 import {
   buildRefTable,
+  CAREER_DIRECTION_ID,
   createKindOf,
   formatRecordId,
   parseRecordId,
@@ -131,8 +132,6 @@ import {
   type TopicSummary,
   type WriteError,
 } from './types.js';
-
-const CAREER_DIRECTION_ID = 'career_direction';
 
 const setCareerDirectionSchema = z
   .object({
@@ -480,6 +479,103 @@ function abort(error: WriteError): never {
   throw new WriteFailure(error);
 }
 
+/** Records deleted earlier in this call, so later links cannot point at them. */
+type Deletions = Record<Exclude<IdKind, 'commitment'>, Set<number>>;
+
+interface ResourceValues {
+  title: string | null;
+  url: string | null;
+}
+
+interface ChangedRecordCheck<T extends { revision: number }> {
+  /** Prior deletions in this call, which make the record disappear. */
+  deleted: Set<number>;
+  deleting: boolean;
+  notFound: string;
+  snapshots: Map<number, T | null>;
+  loadSnapshot: (db: GoalsDatabase, id: number) => T | null;
+  checkFreshness: (
+    coverage: Coverage,
+    id: number,
+    revision: number,
+    index: number,
+  ) => WriteError | undefined;
+  /** Runs when the change targets a record this same call creates. */
+  checkRequestLocal?: () => WriteError | undefined;
+  /** Runs when the change targets a stored record, after freshness passes. */
+  checkStored?: (snapshot: T) => WriteError | undefined;
+}
+
+/**
+ * The checks every changed record shares: a prior deletion, a request-local
+ * creation, the pre-write snapshot, and read freshness. Each kind supplies only
+ * the snapshot lookup, freshness rule, and any update-specific checks.
+ */
+function checkChangedRecord<T extends { revision: number }>(
+  db: GoalsDatabase,
+  coverage: Coverage,
+  index: number,
+  id: number,
+  check: ChangedRecordCheck<T>,
+): WriteError | undefined {
+  if (check.deleted.has(id)) return writeError(index, 'NOT_FOUND', check.notFound);
+  if (id < 0) {
+    if (check.deleting) {
+      check.deleted.add(id);
+      return undefined;
+    }
+    return check.checkRequestLocal?.();
+  }
+
+  let snapshot = check.snapshots.get(id);
+  if (snapshot === undefined) {
+    snapshot = check.loadSnapshot(db, id);
+    check.snapshots.set(id, snapshot);
+  }
+  if (!snapshot) return writeError(index, 'NOT_FOUND', check.notFound);
+
+  const stale = check.checkFreshness(coverage, id, snapshot.revision, index);
+  if (stale) return stale;
+  if (check.deleting) {
+    check.deleted.add(id);
+    return undefined;
+  }
+  return check.checkStored?.(snapshot);
+}
+
+/** Applies one resource update's supplied fields over the values already in effect. */
+function nextResourceValues(
+  current: ResourceValues,
+  data: { title?: string | null; url?: string | null },
+): ResourceValues | undefined {
+  const title = data.title === undefined ? current.title : data.title;
+  const url = data.url === undefined ? current.url : data.url;
+  return title === null && url === null ? undefined : { title, url };
+}
+
+/** Checks one commitment update's rules and new links, remembering its state. */
+function checkCommitmentUpdate(
+  tx: GoalsDatabase,
+  coverage: Coverage,
+  index: number,
+  current: CommitmentEffective,
+  before: CommitmentLinkSets,
+  commitmentId: number,
+  data: Extract<ParsedCommitmentChange, { op: 'update_commitment' }>['data'],
+  deleted: Deletions,
+  effectiveCommitments: Map<number, CommitmentEffective>,
+  commitmentLinkStates: Map<number, CommitmentLinkSets>,
+): WriteError | undefined {
+  const next = nextCommitmentEffective(current, data);
+  const invalid = checkCommitmentRules(next, index, 'CONFLICT');
+  if (invalid) return invalid;
+  const links = checkAddedLinks(tx, coverage, before, data, index, deleted);
+  if ('error' in links) return links.error;
+  effectiveCommitments.set(commitmentId, next);
+  commitmentLinkStates.set(commitmentId, links.links);
+  return undefined;
+}
+
 /**
  * Checks every change against the pre-write snapshot before anything is written.
  * Returns the first failure so the whole transaction can bounce untouched.
@@ -504,17 +600,19 @@ function checkFreshness(
   }
 
   const goalSnapshots = new Map<number, { revision: number } | null>();
-  const deletedGoals = new Set<number>();
   const commitmentSnapshots = new Map<number, CommitmentSnapshot | null>();
   const effectiveCommitments = new Map<number, CommitmentEffective>();
   const commitmentLinkStates = new Map<number, CommitmentLinkSets>();
   const deletedCommitments = new Set<number>();
   const periodSnapshots = new Map<number, { revision: number } | null>();
-  const deletedPeriods = new Set<number>();
   const resourceSnapshots = new Map<number, ResourceSnapshot | null>();
-  const createdResourceValues = new Map<number, { title: string | null; url: string | null }>();
-  const deletedResources = new Set<number>();
-  const deletedTopics = new Set<number>();
+  const createdResourceValues = new Map<number, ResourceValues>();
+  const deleted: Deletions = {
+    goal: new Set(),
+    period: new Set(),
+    topic: new Set(),
+    resource: new Set(),
+  };
 
   for (let index = 0; index < parsed.length; index += 1) {
     const change = parsed[index];
@@ -536,8 +634,8 @@ function checkFreshness(
       const stale = checkTopicFreshness(topicRows, coverage, change, index);
       if (stale) return stale;
       if (change.op === 'delete_topic') {
-        for (const id of branchTopicIds(topicRows, change.topicId)) deletedTopics.add(id);
-        deletedTopics.add(change.topicId);
+        for (const id of branchTopicIds(topicRows, change.topicId)) deleted.topic.add(id);
+        deleted.topic.add(change.topicId);
       }
       continue;
     }
@@ -566,10 +664,7 @@ function checkFreshness(
         emptyCommitmentLinks(),
         change.data,
         index,
-        deletedGoals,
-        deletedPeriods,
-        deletedTopics,
-        deletedResources,
+        deleted,
       );
       if ('error' in links) return links.error;
       if (change.requestId !== undefined) {
@@ -580,175 +675,129 @@ function checkFreshness(
     }
 
     if (change.op === 'update_goal' || change.op === 'delete_goal') {
-      if (deletedGoals.has(change.goalId)) {
-        return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
-      }
-      if (change.goalId < 0) {
-        if (change.op === 'delete_goal') deletedGoals.add(change.goalId);
-        continue;
-      }
-      let snapshot = goalSnapshots.get(change.goalId);
-      if (snapshot === undefined) {
-        snapshot = goalSnapshot(tx, change.goalId);
-        goalSnapshots.set(change.goalId, snapshot);
-      }
-      if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
-
-      const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
-      if (stale) return stale;
-      if (change.op === 'delete_goal') deletedGoals.add(change.goalId);
+      const error = checkChangedRecord(tx, coverage, index, change.goalId, {
+        deleted: deleted.goal,
+        deleting: change.op === 'delete_goal',
+        notFound: 'This goal no longer exists.',
+        snapshots: goalSnapshots,
+        loadSnapshot: goalSnapshot,
+        checkFreshness: checkGoalFreshness,
+      });
+      if (error) return error;
       continue;
     }
 
     if (change.op === 'update_period' || change.op === 'delete_period') {
-      if (deletedPeriods.has(change.periodId)) {
-        return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
-      }
-      if (change.periodId < 0) {
-        if (change.op === 'delete_period') deletedPeriods.add(change.periodId);
-        continue;
-      }
-      let periodRow = periodSnapshots.get(change.periodId);
-      if (periodRow === undefined) {
-        periodRow = periodSnapshot(tx, change.periodId);
-        periodSnapshots.set(change.periodId, periodRow);
-      }
-      if (!periodRow) return writeError(index, 'NOT_FOUND', 'This period no longer exists.');
-
-      const stalePeriod = checkPeriodFreshness(
-        coverage,
-        change.periodId,
-        periodRow.revision,
-        index,
-      );
-      if (stalePeriod) return stalePeriod;
-      if (change.op === 'delete_period') deletedPeriods.add(change.periodId);
+      const error = checkChangedRecord(tx, coverage, index, change.periodId, {
+        deleted: deleted.period,
+        deleting: change.op === 'delete_period',
+        notFound: 'This period no longer exists.',
+        snapshots: periodSnapshots,
+        loadSnapshot: periodSnapshot,
+        checkFreshness: checkPeriodFreshness,
+      });
+      if (error) return error;
       continue;
     }
 
-    if (change.op === 'update_commitment' || change.op === 'delete_commitment') {
-      if (deletedCommitments.has(change.commitmentId)) {
-        return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
-      }
-
-      if (change.commitmentId < 0) {
-        if (change.op === 'delete_commitment') {
-          deletedCommitments.add(change.commitmentId);
-          continue;
-        }
-        const current = effectiveCommitments.get(change.commitmentId);
-        if (!current) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
-        const next = nextCommitmentEffective(current, change.data);
-        const invalid = checkCommitmentRules(next, index, 'CONFLICT');
-        if (invalid) return invalid;
-        const links = checkAddedLinks(
-          tx,
-          coverage,
-          commitmentLinkStates.get(change.commitmentId) ?? emptyCommitmentLinks(),
-          change.data,
-          index,
-          deletedGoals,
-          deletedPeriods,
-          deletedTopics,
-          deletedResources,
-        );
-        if ('error' in links) return links.error;
-        effectiveCommitments.set(change.commitmentId, next);
-        commitmentLinkStates.set(change.commitmentId, links.links);
-        continue;
-      }
-
-      let snapshot = commitmentSnapshots.get(change.commitmentId);
-      if (snapshot === undefined) {
-        snapshot = commitmentSnapshot(tx, change.commitmentId);
-        commitmentSnapshots.set(change.commitmentId, snapshot);
-      }
-      if (!snapshot) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
-
-      const stale = checkCommitmentFreshness(
-        coverage,
-        change.commitmentId,
-        snapshot.revision,
-        index,
-      );
-      if (stale) return stale;
-
-      if (change.op === 'delete_commitment') {
-        deletedCommitments.add(change.commitmentId);
-        continue;
-      }
-
-      const current = effectiveCommitments.get(change.commitmentId) ?? {
-        state: snapshot.state,
-        type: snapshot.type,
-        startedDate: snapshot.startedDate,
-        finishedDate: snapshot.finishedDate,
-        courseCode: snapshot.courseCode,
-        credits: snapshot.credits,
-      };
-      const next = nextCommitmentEffective(current, change.data);
-      const invalid = checkCommitmentRules(next, index, 'CONFLICT');
-      if (invalid) return invalid;
-      const links = checkAddedLinks(
-        tx,
-        coverage,
-        commitmentLinkStates.get(change.commitmentId) ??
-          loadCommitmentLinks(tx, change.commitmentId),
-        change.data,
-        index,
-        deletedGoals,
-        deletedPeriods,
-        deletedTopics,
-        deletedResources,
-      );
-      if ('error' in links) return links.error;
-      effectiveCommitments.set(change.commitmentId, next);
-      commitmentLinkStates.set(change.commitmentId, links.links);
+    if (change.op === 'delete_commitment') {
+      const error = checkChangedRecord(tx, coverage, index, change.commitmentId, {
+        deleted: deletedCommitments,
+        deleting: true,
+        notFound: 'This commitment no longer exists.',
+        snapshots: commitmentSnapshots,
+        loadSnapshot: commitmentSnapshot,
+        checkFreshness: checkCommitmentFreshness,
+      });
+      if (error) return error;
       continue;
     }
 
-    if (deletedResources.has(change.resourceId)) {
-      return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
-    }
-    if (change.resourceId < 0) {
-      if (change.op === 'delete_resource') {
-        deletedResources.add(change.resourceId);
-        continue;
-      }
-      const current = createdResourceValues.get(change.resourceId);
-      if (!current) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
-      const title = change.data.title === undefined ? current.title : change.data.title;
-      const url = change.data.url === undefined ? current.url : change.data.url;
-      if (title === null && url === null) {
-        return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
-      }
-      createdResourceValues.set(change.resourceId, { title, url });
+    if (change.op === 'update_commitment') {
+      const data = change.data;
+      const error = checkChangedRecord(tx, coverage, index, change.commitmentId, {
+        deleted: deletedCommitments,
+        deleting: false,
+        notFound: 'This commitment no longer exists.',
+        snapshots: commitmentSnapshots,
+        loadSnapshot: commitmentSnapshot,
+        checkFreshness: checkCommitmentFreshness,
+        checkRequestLocal: () => {
+          const current = effectiveCommitments.get(change.commitmentId);
+          if (!current) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
+          return checkCommitmentUpdate(
+            tx,
+            coverage,
+            index,
+            current,
+            commitmentLinkStates.get(change.commitmentId) ?? emptyCommitmentLinks(),
+            change.commitmentId,
+            data,
+            deleted,
+            effectiveCommitments,
+            commitmentLinkStates,
+          );
+        },
+        checkStored: (snapshot) =>
+          checkCommitmentUpdate(
+            tx,
+            coverage,
+            index,
+            effectiveCommitments.get(change.commitmentId) ?? snapshot,
+            commitmentLinkStates.get(change.commitmentId) ??
+              loadCommitmentLinks(tx, change.commitmentId),
+            change.commitmentId,
+            data,
+            deleted,
+            effectiveCommitments,
+            commitmentLinkStates,
+          ),
+      });
+      if (error) return error;
       continue;
     }
-    let resource = resourceSnapshots.get(change.resourceId);
-    if (resource === undefined) {
-      resource = resourceSnapshot(tx, change.resourceId);
-      resourceSnapshots.set(change.resourceId, resource);
-    }
-    if (!resource) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
 
-    const staleResource = checkResourceFreshness(
-      coverage,
-      change.resourceId,
-      resource.revision,
-      index,
-    );
-    if (staleResource) return staleResource;
-    if (change.op === 'delete_resource') {
-      deletedResources.add(change.resourceId);
+    if (change.op === 'update_resource') {
+      const data = change.data;
+      const error = checkChangedRecord(tx, coverage, index, change.resourceId, {
+        deleted: deleted.resource,
+        deleting: false,
+        notFound: 'This resource no longer exists.',
+        snapshots: resourceSnapshots,
+        loadSnapshot: resourceSnapshot,
+        checkFreshness: checkResourceFreshness,
+        checkRequestLocal: () => {
+          const current = createdResourceValues.get(change.resourceId);
+          if (!current) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+          const next = nextResourceValues(current, data);
+          if (!next) {
+            return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
+          }
+          createdResourceValues.set(change.resourceId, next);
+          return undefined;
+        },
+        checkStored: (resource) => {
+          const next = nextResourceValues(resource, data);
+          if (!next) {
+            return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
+          }
+          resourceSnapshots.set(change.resourceId, { ...resource, ...next });
+          return undefined;
+        },
+      });
+      if (error) return error;
       continue;
     }
-    const title = change.data.title === undefined ? resource.title : change.data.title;
-    const url = change.data.url === undefined ? resource.url : change.data.url;
-    if (title === null && url === null) {
-      return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
-    }
-    resourceSnapshots.set(change.resourceId, { ...resource, title, url });
+
+    const error = checkChangedRecord(tx, coverage, index, change.resourceId, {
+      deleted: deleted.resource,
+      deleting: true,
+      notFound: 'This resource no longer exists.',
+      snapshots: resourceSnapshots,
+      loadSnapshot: resourceSnapshot,
+      checkFreshness: checkResourceFreshness,
+    });
+    if (error) return error;
   }
   return undefined;
 }
@@ -760,19 +809,16 @@ function checkAddedLinks(
   before: CommitmentLinkSets,
   data: CommitmentLinkData,
   index: number,
-  deletedGoals: ReadonlySet<number>,
-  deletedPeriods: ReadonlySet<number>,
-  deletedTopics: ReadonlySet<number>,
-  deletedResources: ReadonlySet<number>,
+  deleted: Deletions,
 ): { links: CommitmentLinkSets } | { error: WriteError } {
   const plan = planCommitmentLinks(before, data);
   if ('error' in plan) {
     return { error: writeError(index, 'VALIDATION_ERROR', plan.error) };
   }
-  const submitted: Array<[Exclude<IdKind, 'commitment'>, number[], ReadonlySet<number>]> = [
-    ['goal', data.goal_ids ?? [], deletedGoals],
-    ['period', data.period_ids ?? [], deletedPeriods],
-    ['topic', data.topic_ids ?? [], deletedTopics],
+  const submitted: Array<[Exclude<IdKind, 'commitment'>, number[]]> = [
+    ['goal', data.goal_ids ?? []],
+    ['period', data.period_ids ?? []],
+    ['topic', data.topic_ids ?? []],
     [
       'resource',
       [
@@ -781,12 +827,11 @@ function checkAddedLinks(
           : [data.main_resource_id]),
         ...(data.supporting_resource_ids ?? []),
       ],
-      deletedResources,
     ],
   ];
-  for (const [kind, ids, deleted] of submitted) {
+  for (const [kind, ids] of submitted) {
     for (const id of ids) {
-      if (deleted.has(id)) {
+      if (deleted[kind].has(id)) {
         return { error: writeError(index, 'NOT_FOUND', `This ${kind} no longer exists.`) };
       }
     }

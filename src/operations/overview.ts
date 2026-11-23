@@ -12,6 +12,7 @@ import {
   topics,
 } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
+import { CAREER_DIRECTION_ID, formatRecordId } from './ids.js';
 import { noticeOf } from './notices.js';
 import { signReadToken, type CoveredRecord, type ReadTokenContext } from './read-token.js';
 import {
@@ -25,7 +26,6 @@ import {
 
 export type OverviewDatabase = BetterSQLite3Database;
 
-const CAREER_DIRECTION_ID = 'career_direction';
 const SUMMARY_CAP = 10;
 
 const overviewRequest = z.object({}).strict();
@@ -130,12 +130,12 @@ export function getOverview(
     career_direction: career.text,
     goals: {
       total: goalRows.length,
-      items: shownGoals.map((row) => ({ id: `goal_${row.id}`, title: row.title })),
+      items: shownGoals.map((row) => ({ id: formatRecordId('goal', row.id), title: row.title })),
     },
     active_commitments: {
       total: activeRows.length,
       items: shownActive.map((row) => ({
-        id: `commitment_${row.id}`,
+        id: formatRecordId('commitment', row.id),
         title: row.title,
         type: row.type as CommitmentType,
         state: row.state as CommitmentState,
@@ -146,7 +146,10 @@ export function getOverview(
       total: periodRows.length,
       current: {
         total: currentRows.length,
-        items: shownCurrent.map((row) => ({ id: `period_${row.id}`, name: row.name })),
+        items: shownCurrent.map((row) => ({
+          id: formatRecordId('period', row.id),
+          name: row.name,
+        })),
       },
       notice_count: noticeCount,
     },
@@ -154,7 +157,7 @@ export function getOverview(
       total_topics: topicRows.length,
       total_roots: rootRows.length,
       roots: shownRoots.map((row) => ({
-        id: `topic_${row.id}`,
+        id: formatRecordId('topic', row.id),
         name: row.name,
         proficiency: row.proficiency as TopicProficiency | null,
       })),
@@ -167,18 +170,26 @@ export function getOverview(
 
   const covered: CoveredRecord[] = [
     { kind: 'career_direction', id: CAREER_DIRECTION_ID, revision: career.revision },
-    ...shownGoals.map((row) => ({ kind: 'goal', id: `goal_${row.id}`, revision: row.revision })),
+    ...shownGoals.map((row) => ({
+      kind: 'goal',
+      id: formatRecordId('goal', row.id),
+      revision: row.revision,
+    })),
     ...shownActive.map((row) => ({
       kind: 'commitment',
-      id: `commitment_${row.id}`,
+      id: formatRecordId('commitment', row.id),
       revision: row.revision,
     })),
     ...shownCurrent.map((row) => ({
       kind: 'period',
-      id: `period_${row.id}`,
+      id: formatRecordId('period', row.id),
       revision: row.revision,
     })),
-    ...shownRoots.map((row) => ({ kind: 'topic', id: `topic_${row.id}`, revision: row.revision })),
+    ...shownRoots.map((row) => ({
+      kind: 'topic',
+      id: formatRecordId('topic', row.id),
+      revision: row.revision,
+    })),
   ];
   return { item, read_token: signReadToken(context, covered) };
 }

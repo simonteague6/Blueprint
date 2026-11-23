@@ -4,14 +4,17 @@ import { z } from 'zod';
 import { commitmentResources, commitments, evaluations, resources } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
 import {
+  formatRecordId,
   idInputSchema,
   markRefCreated,
+  parseRecordId,
   requestIdOf,
   resolveIdInput,
   type IdInput,
   type RefTable,
 } from './ids.js';
-import { bumpCommitmentRevision, bumpResourceRevision, type BumpedRevisions } from './revisions.js';
+import { bumpRevision, type BumpedRevisions } from './revisions.js';
+import { calendarDate } from './dates.js';
 import { paginate } from './cursor.js';
 import {
   coveredRevisions,
@@ -32,24 +35,10 @@ import {
 
 export type ResourcesDatabase = BetterSQLite3Database;
 
-const RESOURCE_ID = /^resource_([1-9]\d*)$/;
-
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
 
 const localDate = (field: string) =>
-  z.string().refine(isLocalDate, `${field} must be a local date such as 2026-11-21`);
-
-function isLocalDate(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
-}
+  calendarDate(field, `${field} must be a local date such as 2026-11-21`);
 
 const resourceTitle = z
   .string()
@@ -281,7 +270,7 @@ export function listResources(
 
   return {
     items: page.items.map((row) => ({
-      id: formatResourceId(row.id),
+      id: formatRecordId('resource', row.id),
       title: row.title,
       url: row.url,
       saved_date: row.savedDate,
@@ -291,7 +280,7 @@ export function listResources(
       context,
       page.items.map((row) => ({
         kind: 'resource',
-        id: formatResourceId(row.id),
+        id: formatRecordId('resource', row.id),
         revision: row.revision,
       })),
     ),
@@ -305,7 +294,7 @@ export function getResource(
   context: ReadTokenContext,
   id: unknown,
 ): ReadResult<ResourceItem> {
-  const resourceId = typeof id === 'string' ? parseResourceId(id) : undefined;
+  const resourceId = typeof id === 'string' ? parseRecordId('resource', id) : undefined;
   if (resourceId === undefined) return resourceNotFound();
 
   const row = db.select().from(resources).where(eq(resources.id, resourceId)).get();
@@ -331,14 +320,14 @@ export function getResource(
     .all();
 
   const item: ResourceItem = {
-    id: formatResourceId(row.id),
+    id: formatRecordId('resource', row.id),
     title: row.title,
     url: row.url,
     note: row.note,
     saved_date: row.savedDate,
     latest_evaluation: evaluationRow ? evaluationOf(evaluationRow) : null,
     commitments: linked.map((commitment) => ({
-      id: `commitment_${commitment.id}`,
+      id: formatRecordId('commitment', commitment.id),
       title: commitment.title,
       role: commitment.role as 'main' | 'supporting',
     })),
@@ -349,7 +338,7 @@ export function getResource(
       { kind: 'resource', id: item.id, revision: row.revision },
       ...linked.map((commitment) => ({
         kind: 'commitment',
-        id: `commitment_${commitment.id}`,
+        id: formatRecordId('commitment', commitment.id),
         revision: commitment.revision,
       })),
     ]),
@@ -386,7 +375,7 @@ export function checkResourceFreshness(
   revision: number,
   index: number,
 ): WriteError | undefined {
-  const covered = coveredRevisions(coverage, 'resource', formatResourceId(resourceId));
+  const covered = coveredRevisions(coverage, 'resource', formatRecordId('resource', resourceId));
   if (!covered) return writeError(index, 'READ_REQUIRED', 'Read the resource before changing it.');
   if (!covered.has(revision)) {
     return writeError(
@@ -420,7 +409,7 @@ export function applyCreateResource(
   return {
     change_index: index,
     ...(change.ref === undefined ? {} : { ref: change.ref }),
-    id: formatResourceId(row.id),
+    id: formatRecordId('resource', row.id),
   };
 }
 
@@ -448,7 +437,7 @@ export function applyUpdateResource(
     writeEvaluation(db, change.resourceId, data.latest_evaluation);
   }
   if (Object.keys(values).length > 0 || data.latest_evaluation !== undefined) {
-    bumpResourceRevision(db, change.resourceId, bumped);
+    bumpRevision(db, 'resource', change.resourceId, bumped);
   }
 }
 
@@ -463,7 +452,7 @@ export function applyDeleteResource(
     .where(eq(commitmentResources.resourceId, change.resourceId))
     .all();
   db.delete(resources).where(eq(resources.id, change.resourceId)).run();
-  for (const commitment of linked) bumpCommitmentRevision(db, commitment.id, bumped);
+  for (const commitment of linked) bumpRevision(db, 'commitment', commitment.id, bumped);
 }
 
 export function resourceNotFound(): {
@@ -508,15 +497,6 @@ function evaluationOf(row: typeof evaluations.$inferSelect): ResourceEvaluation 
     not_inspected: row.notInspected,
     revisit: row.revisit,
   };
-}
-
-function formatResourceId(id: number): string {
-  return `resource_${id}`;
-}
-
-function parseResourceId(id: string): number | undefined {
-  const match = RESOURCE_ID.exec(id);
-  return match ? Number(match[1]) : undefined;
 }
 
 function invalid(message: string | undefined, index: number) {

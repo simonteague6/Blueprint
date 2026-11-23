@@ -14,27 +14,25 @@ import {
 } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
 import {
+  formatRecordId,
   idInputSchema,
   markRefCreated,
+  parseRecordId,
+  recordIdPattern,
   requestIdOf,
+  requiredRecordId,
   resolveIdInput,
   type IdInput,
   type IdKind,
   type RefTable,
 } from './ids.js';
+import { calendarDate } from './dates.js';
 import {
   loadCommitmentLinks,
   writeCommitmentLinks,
   type CommitmentLinkData,
 } from './commitment-links.js';
-import {
-  bumpCommitmentRevision,
-  bumpGoalRevision,
-  bumpPeriodRevision,
-  bumpResourceRevision,
-  bumpTopicRevision,
-  type BumpedRevisions,
-} from './revisions.js';
+import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
 import { noticeOf } from './notices.js';
 import {
@@ -62,25 +60,7 @@ import {
 
 export type CommitmentsDatabase = BetterSQLite3Database;
 
-const COMMITMENT_ID = /^commitment_([1-9]\d*)$/;
-const GOAL_ID = /^goal_([1-9]\d*)$/;
-const PERIOD_ID = /^period_([1-9]\d*)$/;
-const RESOURCE_ID = /^resource_([1-9]\d*)$/;
-const TOPIC_ID = /^topic_([1-9]\d*)$/;
-
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
-
-function isCalendarDate(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1) return false;
-  const leapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
-  return day <= daysInMonth;
-}
 
 const title = z
   .string()
@@ -95,8 +75,7 @@ const optionalText = (field: string, max: number) =>
     .refine(isSingleLine, `${field} must be a single line`)
     .nullish();
 
-const calendarDate = (field: string) =>
-  z.string().refine(isCalendarDate, `${field} must be a real date in YYYY-MM-DD form`).nullish();
+const optionalCalendarDate = (field: string) => calendarDate(field).nullish();
 
 const type = z.enum(COMMITMENT_TYPES, 'type must be a valid commitment type');
 const state = z.enum(COMMITMENT_STATES, 'state must be a valid commitment state');
@@ -126,8 +105,8 @@ const commitmentFields = z
     scope: optionalText('scope', 280),
     resume_note: optionalText('resume_note', 280),
     workload,
-    started_date: calendarDate('started_date'),
-    finished_date: calendarDate('finished_date'),
+    started_date: optionalCalendarDate('started_date'),
+    finished_date: optionalCalendarDate('finished_date'),
     course_code: optionalText('course_code', 16),
     credits: z
       .number()
@@ -169,16 +148,22 @@ const listCommitmentsRequest = z
     query: z.string().optional(),
     state: state.optional(),
     type: type.optional(),
-    goal_id: z.string().regex(GOAL_ID, 'goal_id must be a goal ID such as goal_1').optional(),
+    goal_id: z
+      .string()
+      .regex(recordIdPattern('goal'), 'goal_id must be a goal ID such as goal_1')
+      .optional(),
     period_id: z
       .string()
-      .regex(PERIOD_ID, 'period_id must be a period ID such as period_1')
+      .regex(recordIdPattern('period'), 'period_id must be a period ID such as period_1')
       .optional(),
     resource_id: z
       .string()
-      .regex(RESOURCE_ID, 'resource_id must be a resource ID such as resource_1')
+      .regex(recordIdPattern('resource'), 'resource_id must be a resource ID such as resource_1')
       .optional(),
-    topic_id: z.string().regex(TOPIC_ID, 'topic_id must be a topic ID such as topic_1').optional(),
+    topic_id: z
+      .string()
+      .regex(recordIdPattern('topic'), 'topic_id must be a topic ID such as topic_1')
+      .optional(),
     limit: z.number().int().optional(),
     cursor: z.string().optional(),
   })
@@ -469,7 +454,7 @@ export function listCommitments(
 
   const linkedTo = (filter: string | undefined, kind: 'goal' | 'period' | 'resource' | 'topic') => {
     if (filter === undefined) return undefined;
-    const id = numericIdOf(filter);
+    const id = requiredRecordId(kind, filter);
     switch (kind) {
       case 'goal':
         return new Set(
@@ -544,7 +529,7 @@ export function listCommitments(
 
   return {
     items: page.items.map((row) => ({
-      id: formatCommitmentId(row.id),
+      id: formatRecordId('commitment', row.id),
       title: row.title,
       type: row.type as CommitmentType,
       state: row.state as CommitmentState,
@@ -553,7 +538,7 @@ export function listCommitments(
       context,
       page.items.map((row) => ({
         kind: 'commitment',
-        id: formatCommitmentId(row.id),
+        id: formatRecordId('commitment', row.id),
         revision: row.revision,
       })),
     ),
@@ -568,7 +553,7 @@ export function getCommitment(
   id: unknown,
   today: Today,
 ): ReadResult<CommitmentItem> {
-  const commitmentId = typeof id === 'string' ? parseCommitmentId(id) : undefined;
+  const commitmentId = typeof id === 'string' ? parseRecordId('commitment', id) : undefined;
   if (commitmentId === undefined) return commitmentNotFound();
 
   const row = db.select().from(commitments).where(eq(commitments.id, commitmentId)).get();
@@ -616,7 +601,7 @@ export function getCommitment(
     .all();
 
   const item: CommitmentItem = {
-    id: formatCommitmentId(row.id),
+    id: formatRecordId('commitment', row.id),
     title: row.title,
     type: row.type as CommitmentType,
     state: row.state as CommitmentState,
@@ -627,14 +612,17 @@ export function getCommitment(
     finished_date: row.finishedDate,
     course_code: row.courseCode,
     credits: row.credits,
-    goals: linkedGoals.map((goal) => ({ id: formatGoalId(goal.id), title: goal.title })),
+    goals: linkedGoals.map((goal) => ({ id: formatRecordId('goal', goal.id), title: goal.title })),
     periods: linkedPeriods.map((period) => ({
-      id: formatPeriodId(period.id),
+      id: formatRecordId('period', period.id),
       name: period.name,
     })),
-    topics: linkedTopics.map((topic) => ({ id: formatTopicId(topic.id), name: topic.name })),
+    topics: linkedTopics.map((topic) => ({
+      id: formatRecordId('topic', topic.id),
+      name: topic.name,
+    })),
     resources: linkedResources.map((resource) => ({
-      id: formatResourceId(resource.id),
+      id: formatRecordId('resource', resource.id),
       title: resource.title,
       role: resource.role as 'main' | 'supporting',
     })),
@@ -646,7 +634,7 @@ export function getCommitment(
       );
       return type === null
         ? []
-        : [{ type, period: { id: formatPeriodId(period.id), name: period.name } }];
+        : [{ type, period: { id: formatRecordId('period', period.id), name: period.name } }];
     }),
   };
   return {
@@ -655,22 +643,22 @@ export function getCommitment(
       { kind: 'commitment', id: item.id, revision: row.revision },
       ...linkedGoals.map((goal) => ({
         kind: 'goal',
-        id: formatGoalId(goal.id),
+        id: formatRecordId('goal', goal.id),
         revision: goal.revision,
       })),
       ...linkedPeriods.map((period) => ({
         kind: 'period',
-        id: formatPeriodId(period.id),
+        id: formatRecordId('period', period.id),
         revision: period.revision,
       })),
       ...linkedTopics.map((topic) => ({
         kind: 'topic',
-        id: formatTopicId(topic.id),
+        id: formatRecordId('topic', topic.id),
         revision: topic.revision,
       })),
       ...linkedResources.map((resource) => ({
         kind: 'resource',
-        id: formatResourceId(resource.id),
+        id: formatRecordId('resource', resource.id),
         revision: resource.revision,
       })),
     ]),
@@ -703,7 +691,11 @@ export function checkCommitmentFreshness(
   revision: number,
   index: number,
 ): WriteError | undefined {
-  const covered = coveredRevisions(coverage, 'commitment', formatCommitmentId(commitmentId));
+  const covered = coveredRevisions(
+    coverage,
+    'commitment',
+    formatRecordId('commitment', commitmentId),
+  );
   if (!covered) {
     return writeError(index, 'READ_REQUIRED', 'Read the commitment before changing it.');
   }
@@ -747,7 +739,7 @@ export function applyCreateCommitment(
     result: {
       change_index: index,
       ...(change.ref === undefined ? {} : { ref: change.ref }),
-      id: formatCommitmentId(row.id),
+      id: formatRecordId('commitment', row.id),
     },
   };
 }
@@ -790,7 +782,7 @@ export function applyUpdateCommitment(
     db.update(commitments).set(values).where(eq(commitments.id, change.commitmentId)).run();
   }
   if (fieldsChanged || links.changed) {
-    bumpCommitmentRevision(db, change.commitmentId, bumped);
+    bumpRevision(db, 'commitment', change.commitmentId, bumped);
   }
   return undefined;
 }
@@ -802,43 +794,14 @@ export function applyDeleteCommitment(
 ): void {
   const links = loadCommitmentLinks(db, change.commitmentId);
   db.delete(commitments).where(eq(commitments.id, change.commitmentId)).run();
-  for (const id of links.goals) bumpGoalRevision(db, id, bumped);
-  for (const id of links.periods) bumpPeriodRevision(db, id, bumped);
-  for (const id of links.topics) bumpTopicRevision(db, id, bumped);
-  for (const id of links.resources.keys()) bumpResourceRevision(db, id, bumped);
+  for (const id of links.goals) bumpRevision(db, 'goal', id, bumped);
+  for (const id of links.periods) bumpRevision(db, 'period', id, bumped);
+  for (const id of links.topics) bumpRevision(db, 'topic', id, bumped);
+  for (const id of links.resources.keys()) bumpRevision(db, 'resource', id, bumped);
 }
 
 export function commitmentNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This commitment no longer exists.' } };
-}
-
-function formatCommitmentId(id: number): string {
-  return `commitment_${id}`;
-}
-
-function formatGoalId(id: number): string {
-  return `goal_${id}`;
-}
-
-function formatPeriodId(id: number): string {
-  return `period_${id}`;
-}
-
-function formatResourceId(id: number): string {
-  return `resource_${id}`;
-}
-
-function formatTopicId(id: number): string {
-  return `topic_${id}`;
-}
-
-function numericIdOf(id: string): number {
-  return Number(id.slice(id.indexOf('_') + 1));
-}
-
-function parseCommitmentId(id: string): number | undefined {
-  const match = COMMITMENT_ID.exec(id);
-  return match ? Number(match[1]) : undefined;
 }
 
 function invalid(message: string | undefined, index: number) {
