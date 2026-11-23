@@ -132,6 +132,14 @@ export class McpClient {
     return this.request('tools/list', {});
   }
 
+  async listPrompts(): Promise<JsonRpcFrame> {
+    return this.request('prompts/list', {});
+  }
+
+  async getPrompt(name: string, args: Record<string, string> = {}): Promise<JsonRpcFrame> {
+    return this.request('prompts/get', { name, arguments: args });
+  }
+
   async callTool(
     name: string,
     args: Record<string, unknown> = {},
