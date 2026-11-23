@@ -7,6 +7,7 @@ import { resolveDataDir } from './data-dir.js';
 import { runMcpAdapter } from './mcp/adapter.js';
 import { DEFAULT_PORT } from './server/config.js';
 import type { BackendTarget } from './shared/backend-target.js';
+import { SQLITE_LOAD_ERROR_NAME } from './shared/error-names.js';
 import { version } from './version.js';
 
 const HELP = `Blueprint ${version}
@@ -139,7 +140,7 @@ function parseHost(value: string | undefined): string | undefined {
 
 main().catch((error: unknown) => {
   // Matched by name so the SQLite-owned module stays out of the MCP adapter's import graph.
-  if (error instanceof Error && error.name === 'SqliteLoadError') {
+  if (error instanceof Error && error.name === SQLITE_LOAD_ERROR_NAME) {
     console.error(error.message);
   } else {
     console.error(`Blueprint failed: ${error instanceof Error ? error.message : String(error)}`);

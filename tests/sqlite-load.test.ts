@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { loadBetterSqlite3, SqliteLoadError } from '../src/db/load.js';
+import { SQLITE_LOAD_ERROR_NAME } from '../src/shared/error-names.js';
 
 describe('loading the SQLite driver', () => {
   it('returns the loader result when the native addon loads', () => {
@@ -22,6 +23,7 @@ describe('loading the SQLite driver', () => {
     }
 
     expect(caught).toBeInstanceOf(SqliteLoadError);
+    expect((caught as Error).name).toBe(SQLITE_LOAD_ERROR_NAME);
     const message = (caught as Error).message;
     expect(message).toContain('Blueprint could not load its SQLite driver');
     expect(message).toContain(`${process.platform}-${process.arch}`);
