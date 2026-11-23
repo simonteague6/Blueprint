@@ -1047,6 +1047,54 @@ describe('commitments', () => {
     );
   });
 
+  it('unions tokens from separate reads for one batch', () => {
+    dataset = openTestDataset();
+    createCommitment(dataset.operations);
+    createCommitment(dataset.operations);
+    const first = readCommitment(dataset.operations, 'commitment_1');
+    const second = readCommitment(dataset.operations, 'commitment_2');
+
+    expect(
+      dataset.operations.applyChanges({
+        read_tokens: [first.read_token],
+        changes: [
+          { op: 'update_commitment', id: 'commitment_1', data: { title: 'One' } },
+          { op: 'update_commitment', id: 'commitment_2', data: { title: 'Two' } },
+        ],
+      }),
+    ).toEqual({
+      applied: false,
+      errors: [
+        {
+          change_index: 1,
+          code: 'READ_REQUIRED',
+          message: 'Read the commitment before changing it.',
+        },
+      ],
+    });
+    expect(readCommitment(dataset.operations, 'commitment_1').item.title).toBe(
+      'Finish the database course',
+    );
+
+    expect(
+      dataset.operations.applyChanges({
+        read_tokens: [first.read_token, second.read_token],
+        changes: [
+          { op: 'update_commitment', id: 'commitment_1', data: { title: 'One' } },
+          { op: 'update_commitment', id: 'commitment_2', data: { title: 'Two' } },
+        ],
+      }),
+    ).toEqual({
+      applied: true,
+      results: [
+        { change_index: 0, id: 'commitment_1' },
+        { change_index: 1, id: 'commitment_2' },
+      ],
+    });
+    expect(readCommitment(dataset.operations, 'commitment_1').item.title).toBe('One');
+    expect(readCommitment(dataset.operations, 'commitment_2').item.title).toBe('Two');
+  });
+
   it('shares request-local refs across record kinds', () => {
     dataset = openTestDataset();
 
