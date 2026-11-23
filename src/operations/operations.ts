@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { appMeta, careerDirection } from '../db/schema.js';
-import type { Today } from '../shared/today.js';
+import { systemToday, type Today } from '../shared/today.js';
 import {
   applyCreateGoal,
   applyDeleteGoal,
@@ -17,6 +17,19 @@ import {
   type GoalsDatabase,
   type ParsedGoalChange,
 } from './goals.js';
+import {
+  applyCreateResource,
+  applyDeleteResource,
+  applyUpdateResource,
+  checkResourceFreshness,
+  getResource,
+  isResourceOp,
+  listResources,
+  parseResourceChange,
+  resourceSnapshot,
+  type ParsedResourceChange,
+  type ResourceSnapshot,
+} from './resources.js';
 import {
   coveredRevisions,
   readCoverage,
@@ -47,6 +60,8 @@ import {
   type ListResult,
   type Operations,
   type ReadResult,
+  type ResourceItem,
+  type ResourceSummary,
   type TopicItem,
   type TopicSummary,
   type WriteError,
@@ -68,7 +83,8 @@ const setCareerDirectionSchema = z
 type ParsedChange =
   | { op: 'set_career_direction'; text: string | null }
   | ParsedGoalChange
-  | ParsedTopicChange;
+  | ParsedTopicChange
+  | ParsedResourceChange;
 
 export interface OperationsOptions {
   /** The learner's local calendar day. Tests pin it; serving uses the system clock. */
@@ -78,9 +94,10 @@ export interface OperationsOptions {
 /** Builds the operations object over an already migrated and bootstrapped dataset. */
 export function createOperations(
   sqlite: BetterSqlite3.Database,
-  _options: OperationsOptions = {},
+  options: OperationsOptions = {},
 ): Operations {
   const db = drizzle(sqlite);
+  const today = options.today ?? systemToday;
   const meta = db.select().from(appMeta).where(eq(appMeta.id, 1)).get();
   if (!meta) throw new Error('The dataset has no identity row.');
 
@@ -125,6 +142,14 @@ export function createOperations(
       return getTopic(db, context, id);
     },
 
+    listResources(request?: unknown): ListResult<ResourceSummary> {
+      return listResources(db, context, request);
+    },
+
+    getResource(id: unknown): ReadResult<ResourceItem> {
+      return getResource(db, context, id);
+    },
+
     applyChanges(request: unknown): ApplyChangesResult {
       if (typeof request !== 'object' || request === null || Array.isArray(request)) {
         return failure(writeError(null, 'VALIDATION_ERROR', 'The request must be an object.'));
@@ -166,19 +191,18 @@ export function createOperations(
           continue;
         }
         const change = result.change;
-        if (change.op === 'create_goal' || change.op === 'create_topic') {
-          if (change.ref !== undefined) {
-            if (refs.has(change.ref)) {
-              errors.push(
-                writeError(
-                  index,
-                  'VALIDATION_ERROR',
-                  `ref "${change.ref}" is used more than once in this request.`,
-                ),
-              );
-            } else {
-              refs.add(change.ref);
-            }
+        const ref = 'ref' in change ? change.ref : undefined;
+        if (ref !== undefined) {
+          if (refs.has(ref)) {
+            errors.push(
+              writeError(
+                index,
+                'VALIDATION_ERROR',
+                `ref "${ref}" is used more than once in this request.`,
+              ),
+            );
+          } else {
+            refs.add(ref);
           }
         }
         parsed.push(change);
@@ -204,6 +228,7 @@ export function createOperations(
 
           const results = [];
           const bumpedGoals = new Set<number>();
+          const bumpedResources = new Set<number>();
           const bumpedTopics = new Set<number>();
           const bumpedCommitments = new Set<number>();
           const preWriteTopics = new Map(topicRows.map((row) => [row.id, row]));
@@ -234,6 +259,20 @@ export function createOperations(
               }
               case 'delete_goal':
                 applyDeleteGoal(tx, change);
+                results.push({ change_index: index, id: change.id });
+                break;
+              case 'create_resource':
+                results.push(applyCreateResource(tx, change, index, today));
+                break;
+              case 'update_resource': {
+                const bump = !bumpedResources.has(change.resourceId);
+                bumpedResources.add(change.resourceId);
+                applyUpdateResource(tx, change, bump);
+                results.push({ change_index: index, id: change.id });
+                break;
+              }
+              case 'delete_resource':
+                applyDeleteResource(tx, change);
                 results.push({ change_index: index, id: change.id });
                 break;
               case 'create_topic': {
@@ -311,6 +350,8 @@ function checkFreshness(
 
   const snapshots = new Map<number, { revision: number } | null>();
   const deleted = new Set<number>();
+  const resourceSnapshots = new Map<number, ResourceSnapshot | null>();
+  const deletedResources = new Set<number>();
   for (let index = 0; index < parsed.length; index += 1) {
     const change = parsed[index];
     if (change.op === 'set_career_direction') {
@@ -332,21 +373,47 @@ function checkFreshness(
       if (stale) return stale;
       continue;
     }
-    if (change.op === 'create_goal') continue;
+    if (change.op === 'create_goal' || change.op === 'create_resource') continue;
 
-    if (deleted.has(change.goalId)) {
-      return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
-    }
-    let snapshot = snapshots.get(change.goalId);
-    if (snapshot === undefined) {
-      snapshot = goalSnapshot(tx, change.goalId);
-      snapshots.set(change.goalId, snapshot);
-    }
-    if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+    if (change.op === 'update_goal' || change.op === 'delete_goal') {
+      if (deleted.has(change.goalId)) {
+        return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
+      }
+      let snapshot = snapshots.get(change.goalId);
+      if (snapshot === undefined) {
+        snapshot = goalSnapshot(tx, change.goalId);
+        snapshots.set(change.goalId, snapshot);
+      }
+      if (!snapshot) return writeError(index, 'NOT_FOUND', 'This goal no longer exists.');
 
-    const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
+      const stale = checkGoalFreshness(coverage, change.goalId, snapshot.revision, index);
+      if (stale) return stale;
+      if (change.op === 'delete_goal') deleted.add(change.goalId);
+      continue;
+    }
+
+    if (deletedResources.has(change.resourceId)) {
+      return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+    }
+    let resource = resourceSnapshots.get(change.resourceId);
+    if (resource === undefined) {
+      resource = resourceSnapshot(tx, change.resourceId);
+      resourceSnapshots.set(change.resourceId, resource);
+    }
+    if (!resource) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+
+    const stale = checkResourceFreshness(coverage, change.resourceId, resource.revision, index);
     if (stale) return stale;
-    if (change.op === 'delete_goal') deleted.add(change.goalId);
+    if (change.op === 'delete_resource') {
+      deletedResources.add(change.resourceId);
+      continue;
+    }
+    const title = change.data.title === undefined ? resource.title : change.data.title;
+    const url = change.data.url === undefined ? resource.url : change.data.url;
+    if (title === null && url === null) {
+      return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
+    }
+    resourceSnapshots.set(change.resourceId, { ...resource, title, url });
   }
   return undefined;
 }
@@ -361,6 +428,7 @@ function parseChange(
       : undefined;
   if (isGoalOp(op)) return parseGoalChange(change, index);
   if (isTopicOp(op)) return parseTopicChange(change, index);
+  if (isResourceOp(op)) return parseResourceChange(change, index);
   if (op !== 'set_career_direction') {
     return {
       error: writeError(

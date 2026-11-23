@@ -215,7 +215,7 @@ describe('career direction', () => {
       read_tokens: [read.read_token],
       changes: [
         { op: 'set_career_direction', data: { text: 'Would have saved.' } },
-        { op: 'create_resource', data: { title: 'Not in this ticket' } },
+        { op: 'create_unknown', data: { title: 'Not an operation' } },
       ],
     });
 
@@ -225,7 +225,7 @@ describe('career direction', () => {
         {
           change_index: 1,
           code: 'VALIDATION_ERROR',
-          message: 'Unknown operation "create_resource".',
+          message: 'Unknown operation "create_unknown".',
         },
       ],
     });
