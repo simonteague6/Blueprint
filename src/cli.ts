@@ -4,6 +4,7 @@ import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
 import { backendLogPath } from './daemon/ownership.js';
 import { resolveDataDir } from './data-dir.js';
 import { SqliteLoadError } from './db/load.js';
+import { runMcpAdapter } from './mcp/adapter.js';
 import { DEFAULT_PORT, runServer } from './server/run.js';
 import { version } from './version.js';
 
@@ -13,6 +14,7 @@ Usage: blueprint <command> [options]
 
 Commands:
   serve                 Start Blueprint in the background and print its URL
+  mcp                   Run the stdio MCP adapter that agent clients register
   stop                  Stop this data directory's backend
 
 Options:
@@ -51,10 +53,7 @@ async function main(): Promise<void> {
   }
 
   if (command === 'serve' || command === '__serve') {
-    const port = values.port === undefined ? undefined : Number(values.port);
-    if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) {
-      throw new Error(`--port must be an integer between 0 and 65535, got "${values.port}"`);
-    }
+    const port = parsePort(values.port);
     const dataDir = resolveDataDir(values['data-dir']);
 
     if (command === '__serve' || values.foreground) {
@@ -64,6 +63,14 @@ async function main(): Promise<void> {
 
     const url = await ensureBackend({ dataDir, port });
     console.log(`Blueprint ${version} is running at ${url}`);
+    return;
+  }
+
+  if (command === 'mcp') {
+    await runMcpAdapter({
+      dataDir: resolveDataDir(values['data-dir']),
+      port: parsePort(values.port),
+    });
     return;
   }
 
@@ -83,6 +90,15 @@ async function main(): Promise<void> {
 
   console.error(`Unknown command "${command}".\n\n${HELP}`);
   process.exitCode = 1;
+}
+
+function parsePort(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`--port must be an integer between 0 and 65535, got "${value}"`);
+  }
+  return port;
 }
 
 main().catch((error: unknown) => {
