@@ -23,7 +23,8 @@ This builds the backend and UI in a multi-stage image, starts the backend with
 
 Open <http://127.0.0.1:4321>. The container listens on `0.0.0.0` so Docker can forward the published
 port, but Compose publishes only to `127.0.0.1` on the host: the app is never reachable from your
-LAN. If port 4321 is taken, choose another host port:
+LAN. The CLI accepts `0.0.0.0` only as the container wildcard, warns when it binds that address, and
+rejects every other non-loopback host. If port 4321 is taken, choose another host port:
 
 ```sh
 BLUEPRINT_HOST_PORT=4322 docker compose up --build
@@ -68,7 +69,8 @@ node dist/cli.js serve --foreground --data-dir /data --host 0.0.0.0
 
 `--foreground` keeps the backend attached to the terminal and responds to SIGTERM. `--host 0.0.0.0`
 is needed only inside a container; without it the backend binds `127.0.0.1` and Docker could not
-forward the published port. Outside Docker, the default stays loopback-only.
+forward the published port. The CLI accepts that one wildcard value, warns when used, and rejects
+other non-loopback hosts. Outside Docker, the default stays loopback-only.
 
 The container runs the built UI and production dependencies; it does not use the Vite development
 server. The Docker volume is its own dataset and is not shared with the host's normal data directory.

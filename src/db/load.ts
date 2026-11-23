@@ -1,10 +1,11 @@
 import { createRequire } from 'node:module';
 import type BetterSqlite3 from 'better-sqlite3';
+import { SQLITE_LOAD_ERROR_NAME } from '../shared/error-names.js';
 
 export class SqliteLoadError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = 'SqliteLoadError';
+    this.name = SQLITE_LOAD_ERROR_NAME;
   }
 }
 

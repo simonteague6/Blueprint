@@ -1,6 +1,10 @@
-import { rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import {
+  runCli,
   startForeground,
   startServe,
   type ForegroundProcess,
@@ -39,13 +43,32 @@ describe('bind host', () => {
     await track(foreground);
 
     expect(await statusHost(foreground)).toBe('0.0.0.0');
+    expect(foreground.output()).toContain('intended for container use');
+    expect(foreground.output()).toMatch(/publish .*loopback/i);
     expect((await foreground.fetch('/')).status).toBe(200);
   });
 
-  it('forwards --host to the detached backend', async () => {
+  it('forwards --host to the detached backend and warns on stderr', async () => {
     const served = await startServe({ port: 0, host: '0.0.0.0' });
     await track(served);
 
     expect(await statusHost(served)).toBe('0.0.0.0');
+    expect(served.output()).toContain('intended for container use');
+  });
+
+  it('rejects a host that would expose the backend beyond loopback', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'blueprint-host-'));
+    try {
+      const result = await runCli(['serve', '--data-dir', dataDir, '--host', '192.168.1.10'], {
+        timeoutMs: 20_000,
+      });
+
+      expect(result.code, result.output).toBe(1);
+      expect(result.stderr).toMatch(/only accepts a loopback/i);
+      expect(result.stderr).toContain('0.0.0.0');
+      expect(existsSync(path.join(dataDir, 'backend.json'))).toBe(false);
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
   });
 });

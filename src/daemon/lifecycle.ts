@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { packageRoot } from '../paths.js';
+import type { BackendTarget } from '../shared/backend-target.js';
+import { sleep } from '../shared/sleep.js';
 import {
   backendLogPath,
   inspectOwnership,
@@ -11,8 +13,11 @@ import {
   readOwnership,
   removeOwnership,
   removeUnreadableOwnership,
+  statusMatchesOwner,
   urlForPort,
+  type OwnershipState,
 } from './ownership.js';
+import { isBlueprintProcess } from './process-identity.js';
 
 const cliEntry = path.join(packageRoot, 'dist', 'cli.js');
 const START_TIMEOUT_MS = 30_000;
@@ -21,20 +26,15 @@ const START_TIMEOUT_MS = 30_000;
  * Ensures one backend owns the data directory and returns its URL.
  * Starts a detached backend when none is healthy, otherwise reuses the running one.
  */
-export async function ensureBackend(options: {
-  dataDir: string;
-  port?: number;
-  host?: string;
-}): Promise<string> {
+export async function ensureBackend(options: BackendTarget): Promise<string> {
   const { dataDir, port, host } = options;
   mkdirSync(dataDir, { recursive: true });
 
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const state = await inspectOwnership(dataDir);
-    if (state.kind === 'running' && state.owner.port !== null) {
-      return urlForPort(state.owner.port);
-    }
+    const url = runningUrl(state);
+    if (url) return url;
     // None or stale: our child will take over the claim.
     if (state.kind === 'none' || state.kind === 'stale') break;
     // Another start is in flight; give it a chance to become ready.
@@ -43,9 +43,8 @@ export async function ensureBackend(options: {
 
   if (Date.now() >= deadline) {
     const state = await inspectOwnership(dataDir);
-    if (state.kind === 'running' && state.owner.port !== null) {
-      return urlForPort(state.owner.port);
-    }
+    const url = runningUrl(state);
+    if (url) return url;
     if (state.kind === 'starting') {
       throw new Error(
         `A Blueprint process (pid ${state.owner.pid}) already owns ${dataDir} but is not responding. ` +
@@ -95,16 +94,13 @@ async function spawnDetachedBackend(
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const state = await inspectOwnership(dataDir);
-    if (state.kind === 'running' && state.owner.port !== null) {
-      return urlForPort(state.owner.port);
-    }
+    const url = runningUrl(state);
+    if (url) return url;
     if (spawnError) throw new Error(`Could not start the Blueprint backend: ${spawnError.message}`);
     if (exitCode !== undefined) {
       // A concurrent start may have won ownership while our child exited.
-      const concurrent = await inspectOwnership(dataDir);
-      if (concurrent.kind === 'running' && concurrent.owner.port !== null) {
-        return urlForPort(concurrent.owner.port);
-      }
+      const url = runningUrl(await inspectOwnership(dataDir));
+      if (url) return url;
       throw new Error(
         `Blueprint backend exited during startup (code ${exitCode}).\n${logTail(logFile)}`,
       );
@@ -114,6 +110,13 @@ async function spawnDetachedBackend(
 
   stopFailedStart(child.pid);
   throw new Error(`Blueprint backend did not become ready.\n${logTail(logFile)}`);
+}
+
+/** The URL of a confirmed running owner, once its port is known. */
+function runningUrl(state: OwnershipState): string | undefined {
+  return state.kind === 'running' && state.owner.port !== null
+    ? urlForPort(state.owner.port)
+    : undefined;
 }
 
 function stopFailedStart(pid: number | undefined): void {
@@ -137,6 +140,8 @@ export interface StopResult {
   stale: boolean;
   pid?: number;
   url?: string;
+  /** A recorded PID that was left alone because it no longer looks like Blueprint. */
+  leftAlive?: number;
 }
 
 /** Explicitly stops the dataset's owner. Safe to call when nothing runs. */
@@ -151,12 +156,7 @@ export async function stopBackend(options: { dataDir: string }): Promise<StopRes
   }
 
   const status = owner.port === null ? null : await probeStatus(owner.port);
-  if (
-    status &&
-    (status.instance !== owner.instance ||
-      status.pid !== owner.pid ||
-      path.resolve(status.dataDir) !== path.resolve(dataDir))
-  ) {
+  if (status && !statusMatchesOwner(status, owner, dataDir)) {
     // The port answers as another backend; never kill the stranger named by a stale record.
     removeOwnership(dataDir, owner.instance);
     return { stopped: false, stale: true };
@@ -165,6 +165,13 @@ export async function stopBackend(options: { dataDir: string }): Promise<StopRes
   if (!isProcessAlive(owner.pid)) {
     removeOwnership(dataDir, owner.instance);
     return { stopped: false, stale: true };
+  }
+
+  if (!status && !(await isBlueprintProcess(owner.pid, dataDir))) {
+    // The record's PID may have been recycled; the URL is silent and the command line
+    // does not identify this backend, so leave the process alone.
+    removeOwnership(dataDir, owner.instance);
+    return { stopped: false, stale: true, leftAlive: owner.pid };
   }
 
   await terminate(owner.pid, owner.detached);
@@ -235,8 +242,4 @@ function logTail(logFile: string): string {
   } catch {
     return '(the backend wrote no log output)';
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

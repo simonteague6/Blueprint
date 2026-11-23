@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import os from 'node:os';
@@ -25,6 +26,18 @@ interface OwnershipRecord {
 
 function readOwnership(dataDir: string): OwnershipRecord {
   return JSON.parse(readFileSync(path.join(dataDir, 'backend.json'), 'utf8')) as OwnershipRecord;
+}
+
+function writeOwnership(dataDir: string, record: OwnershipRecord): void {
+  writeFileSync(path.join(dataDir, 'backend.json'), JSON.stringify(record) + '\n');
+}
+
+/** A port that was just free, so a health probe refuses immediately. */
+async function closedPort(): Promise<number> {
+  const squatter = await occupy(0);
+  const { port } = squatter;
+  await close(squatter.server);
+  return port;
 }
 
 function ownershipExists(dataDir: string): boolean {
@@ -237,6 +250,52 @@ describe('daemon lifecycle', () => {
     const stopped = await served.stop();
     expect(stopped.code).toBe(0);
     expect(stopped.output).toContain('not running');
+    expect(ownershipExists(served.dataDir)).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves an unrelated process alone when a stale record names its PID',
+    async () => {
+      const dataDir = await temporaryDataDir();
+      const stranger = spawn('sleep', ['60']);
+      const pid = stranger.pid!;
+      cleanups.push(async () => {
+        stranger.kill('SIGKILL');
+      });
+
+      writeOwnership(dataDir, {
+        instance: 'stale-instance',
+        pid,
+        port: await closedPort(),
+        startedAt: new Date().toISOString(),
+        version: '0.0.0',
+        dataDir,
+        detached: true,
+      });
+
+      const result = await runCli(['stop', '--data-dir', dataDir], { timeoutMs: 20_000 });
+
+      expect(result.code, result.output).toBe(0);
+      expect(result.output).toContain(`did not stop PID ${pid}`);
+      expect(result.output).toMatch(/no longer looks like Blueprint/i);
+      expect(isAlive(pid)).toBe(true);
+      expect(ownershipExists(dataDir)).toBe(false);
+    },
+  );
+
+  it('stops the recorded owner when its URL is silent but its command line still matches', async () => {
+    const served = await serve({ port: 0 });
+    const owner = readOwnership(served.dataDir);
+    writeOwnership(served.dataDir, { ...owner, port: await closedPort() });
+
+    const result = await served.stop();
+
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toContain(`Stopped Blueprint`);
+    await waitFor(
+      () => (!isAlive(owner.pid) ? true : undefined),
+      `Expected backend pid ${owner.pid} to exit`,
+    );
     expect(ownershipExists(served.dataDir)).toBe(false);
   });
 
