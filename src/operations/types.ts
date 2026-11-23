@@ -54,6 +54,27 @@ export interface GoalItem extends GoalFields {
   commitments: Array<{ id: string; title: string }>;
 }
 
+export interface PeriodFields {
+  name: string;
+  start_date: string;
+  end_date: string;
+  university: boolean;
+}
+
+export interface PeriodSummary extends PeriodFields {
+  id: string;
+}
+
+export interface PeriodCommitmentReference {
+  id: string;
+  title: string;
+  type: string;
+}
+
+export interface PeriodItem extends PeriodSummary {
+  commitments: PeriodCommitmentReference[];
+}
+
 export interface ResourceEvaluation {
   review_date: string;
   verdict: string;
@@ -92,6 +113,8 @@ export interface Operations {
   getCareerDirection(): ReadResult<CareerDirectionItem>;
   listGoals(request?: unknown): ListResult<GoalSummary>;
   getGoal(id: unknown): ReadResult<GoalItem>;
+  listPeriods(request?: unknown): ListResult<PeriodSummary>;
+  getPeriod(id: unknown): ReadResult<PeriodItem>;
   listResources(request?: unknown): ListResult<ResourceSummary>;
   getResource(id: unknown): ReadResult<ResourceItem>;
   applyChanges(request: unknown): ApplyChangesResult;
