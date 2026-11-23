@@ -5,6 +5,23 @@ import { z } from 'zod';
 import { appMeta, careerDirection } from '../db/schema.js';
 import { systemToday, type Today } from '../shared/today.js';
 import {
+  applyCreateCommitment,
+  applyDeleteCommitment,
+  applyUpdateCommitment,
+  checkCommitmentFreshness,
+  checkCommitmentRules,
+  commitmentCreateValues,
+  commitmentSnapshot,
+  getCommitment,
+  isCommitmentOp,
+  listCommitments,
+  nextCommitmentEffective,
+  parseCommitmentChange,
+  type CommitmentEffective,
+  type CommitmentSnapshot,
+  type ParsedCommitmentChange,
+} from './commitments.js';
+import {
   applyCreateGoal,
   applyDeleteGoal,
   applyUpdateGoal,
@@ -54,6 +71,8 @@ import {
   writeError,
   type ApplyChangesResult,
   type CareerDirectionItem,
+  type CommitmentItem,
+  type CommitmentSummary,
   type GoalItem,
   type GoalSummary,
   type ListResult,
@@ -82,6 +101,7 @@ const setCareerDirectionSchema = z
 type ParsedChange =
   | { op: 'set_career_direction'; text: string | null }
   | ParsedGoalChange
+  | ParsedCommitmentChange
   | ParsedPeriodChange
   | ParsedResourceChange;
 
@@ -131,6 +151,14 @@ export function createOperations(
 
     getGoal(id: unknown): ReadResult<GoalItem> {
       return getGoal(db, context, id);
+    },
+
+    listCommitments(request?: unknown): ListResult<CommitmentSummary> {
+      return listCommitments(db, context, request);
+    },
+
+    getCommitment(id: unknown): ReadResult<CommitmentItem> {
+      return getCommitment(db, context, id);
     },
 
     listPeriods(request?: unknown): ListResult<PeriodSummary> {
@@ -231,6 +259,7 @@ export function createOperations(
 
         const results = [];
         const bumpedGoals = new Set<number>();
+        const bumpedCommitments = new Set<number>();
         const bumpedPeriods = new Set<number>();
         const bumpedResources = new Set<number>();
         let careerBumped = false;
@@ -254,6 +283,12 @@ export function createOperations(
             case 'create_period':
               results.push(applyCreatePeriod(tx, change, index));
               break;
+            case 'create_commitment':
+              results.push(applyCreateCommitment(tx, change, index));
+              break;
+            case 'create_resource':
+              results.push(applyCreateResource(tx, change, index, today));
+              break;
             case 'update_goal': {
               const bump = !bumpedGoals.has(change.goalId);
               bumpedGoals.add(change.goalId);
@@ -261,10 +296,13 @@ export function createOperations(
               results.push({ change_index: index, id: change.id });
               break;
             }
-            case 'delete_goal':
-              applyDeleteGoal(tx, change);
+            case 'update_commitment': {
+              const bump = !bumpedCommitments.has(change.commitmentId);
+              bumpedCommitments.add(change.commitmentId);
+              applyUpdateCommitment(tx, change, bump);
               results.push({ change_index: index, id: change.id });
               break;
+            }
             case 'update_period': {
               const bump = !bumpedPeriods.has(change.periodId);
               bumpedPeriods.add(change.periodId);
@@ -272,13 +310,6 @@ export function createOperations(
               results.push({ change_index: index, id: change.id });
               break;
             }
-            case 'delete_period':
-              applyDeletePeriod(tx, change);
-              results.push({ change_index: index, id: change.id });
-              break;
-            case 'create_resource':
-              results.push(applyCreateResource(tx, change, index, today));
-              break;
             case 'update_resource': {
               const bump = !bumpedResources.has(change.resourceId);
               bumpedResources.add(change.resourceId);
@@ -286,6 +317,18 @@ export function createOperations(
               results.push({ change_index: index, id: change.id });
               break;
             }
+            case 'delete_goal':
+              applyDeleteGoal(tx, change);
+              results.push({ change_index: index, id: change.id });
+              break;
+            case 'delete_commitment':
+              applyDeleteCommitment(tx, change);
+              results.push({ change_index: index, id: change.id });
+              break;
+            case 'delete_period':
+              applyDeletePeriod(tx, change);
+              results.push({ change_index: index, id: change.id });
+              break;
             case 'delete_resource':
               applyDeleteResource(tx, change);
               results.push({ change_index: index, id: change.id });
@@ -320,6 +363,9 @@ function checkFreshness(
 
   const goalSnapshots = new Map<number, { revision: number } | null>();
   const deletedGoals = new Set<number>();
+  const commitmentSnapshots = new Map<number, CommitmentSnapshot | null>();
+  const effectiveCommitments = new Map<number, CommitmentEffective>();
+  const deletedCommitments = new Set<number>();
   const periodSnapshots = new Map<number, { revision: number } | null>();
   const deletedPeriods = new Set<number>();
   const resourceSnapshots = new Map<number, ResourceSnapshot | null>();
@@ -345,6 +391,15 @@ function checkFreshness(
       change.op === 'create_period' ||
       change.op === 'create_resource'
     ) {
+      continue;
+    }
+    if (change.op === 'create_commitment') {
+      const invalid = checkCommitmentRules(
+        commitmentCreateValues(change.data),
+        index,
+        'VALIDATION_ERROR',
+      );
+      if (invalid) return invalid;
       continue;
     }
 
@@ -384,6 +439,45 @@ function checkFreshness(
       );
       if (stalePeriod) return stalePeriod;
       if (change.op === 'delete_period') deletedPeriods.add(change.periodId);
+      continue;
+    }
+
+    if (change.op === 'update_commitment' || change.op === 'delete_commitment') {
+      if (deletedCommitments.has(change.commitmentId)) {
+        return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
+      }
+      let snapshot = commitmentSnapshots.get(change.commitmentId);
+      if (snapshot === undefined) {
+        snapshot = commitmentSnapshot(tx, change.commitmentId);
+        commitmentSnapshots.set(change.commitmentId, snapshot);
+      }
+      if (!snapshot) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
+
+      const stale = checkCommitmentFreshness(
+        coverage,
+        change.commitmentId,
+        snapshot.revision,
+        index,
+      );
+      if (stale) return stale;
+
+      if (change.op === 'delete_commitment') {
+        deletedCommitments.add(change.commitmentId);
+        continue;
+      }
+
+      const current = effectiveCommitments.get(change.commitmentId) ?? {
+        state: snapshot.state,
+        type: snapshot.type,
+        startedDate: snapshot.startedDate,
+        finishedDate: snapshot.finishedDate,
+        courseCode: snapshot.courseCode,
+        credits: snapshot.credits,
+      };
+      const next = nextCommitmentEffective(current, change.data);
+      const invalid = checkCommitmentRules(next, index, 'CONFLICT');
+      if (invalid) return invalid;
+      effectiveCommitments.set(change.commitmentId, next);
       continue;
     }
 
@@ -427,6 +521,7 @@ function parseChange(
       ? (change as Record<string, unknown>).op
       : undefined;
   if (isGoalOp(op)) return parseGoalChange(change, index);
+  if (isCommitmentOp(op)) return parseCommitmentChange(change, index);
   if (isPeriodOp(op)) return parsePeriodChange(change, index);
   if (isResourceOp(op)) return parseResourceChange(change, index);
   if (op !== 'set_career_direction') {
