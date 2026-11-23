@@ -6,6 +6,7 @@ import { backendLogPath } from './daemon/ownership.js';
 import { resolveDataDir } from './data-dir.js';
 import { runMcpAdapter } from './mcp/adapter.js';
 import { DEFAULT_PORT } from './server/config.js';
+import type { BackendTarget } from './shared/backend-target.js';
 import { version } from './version.js';
 
 const HELP = `Blueprint ${version}
@@ -56,28 +57,22 @@ async function main(): Promise<void> {
   }
 
   if (command === 'serve' || command === '__serve') {
-    const port = parsePort(values.port);
-    const host = parseHost(values.host);
-    const dataDir = resolveDataDir(values['data-dir']);
+    const target = backendTarget(values);
 
     if (command === '__serve' || values.foreground) {
       // Lazy so the stdio MCP adapter never loads the backend's SQLite stack.
       const { runServer } = await import('./server/run.js');
-      await runServer({ dataDir, port, host });
+      await runServer(target);
       return;
     }
 
-    const url = await ensureBackend({ dataDir, port, host });
+    const url = await ensureBackend(target);
     console.log(`Blueprint ${version} is running at ${url}`);
     return;
   }
 
   if (command === 'mcp') {
-    await runMcpAdapter({
-      dataDir: resolveDataDir(values['data-dir']),
-      port: parsePort(values.port),
-      host: parseHost(values.host),
-    });
+    await runMcpAdapter(backendTarget(values));
     return;
   }
 
@@ -101,6 +96,18 @@ async function main(): Promise<void> {
 
   console.error(`Unknown command "${command}".\n\n${HELP}`);
   process.exitCode = 1;
+}
+
+function backendTarget(values: {
+  'data-dir'?: string;
+  port?: string;
+  host?: string;
+}): BackendTarget {
+  return {
+    dataDir: resolveDataDir(values['data-dir']),
+    port: parsePort(values.port),
+    host: parseHost(values.host),
+  };
 }
 
 function parsePort(value: string | undefined): number | undefined {

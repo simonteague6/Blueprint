@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { ensureBackend } from '../daemon/lifecycle.js';
+import type { BackendTarget } from '../shared/backend-target.js';
 import { StatusSchema, type Status } from '../shared/status.js';
 import { version } from '../version.js';
 
@@ -19,13 +20,7 @@ If the backend is stopped, tell the learner to run \`blueprint serve\` instead o
 
 const STOPPED_MESSAGE = 'Blueprint has stopped; run `blueprint serve` to restart it.';
 
-export interface McpAdapterOptions {
-  dataDir: string;
-  /** Forwarded when this adapter has to start the backend. */
-  port?: number;
-  /** Forwarded when this adapter has to start the backend (containers bind 0.0.0.0). */
-  host?: string;
-}
+export type McpAdapterOptions = BackendTarget;
 
 /**
  * Serves Blueprint over MCP stdio, proxying to the shared backend on loopback.
@@ -36,11 +31,7 @@ export async function runMcpAdapter(options: McpAdapterOptions): Promise<void> {
   let startupFailure: string | undefined;
 
   try {
-    backendUrl = await ensureBackend({
-      dataDir: options.dataDir,
-      port: options.port,
-      host: options.host,
-    });
+    backendUrl = await ensureBackend(options);
     console.error(`Blueprint MCP adapter ${version}: using backend ${backendUrl}`);
   } catch (error) {
     startupFailure = `Blueprint could not start: ${messageOf(error)}`;

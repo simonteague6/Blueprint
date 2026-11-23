@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { packageRoot } from '../paths.js';
+import type { BackendTarget } from '../shared/backend-target.js';
 import { sleep } from '../shared/sleep.js';
 import {
   backendLogPath,
@@ -25,11 +26,7 @@ const START_TIMEOUT_MS = 30_000;
  * Ensures one backend owns the data directory and returns its URL.
  * Starts a detached backend when none is healthy, otherwise reuses the running one.
  */
-export async function ensureBackend(options: {
-  dataDir: string;
-  port?: number;
-  host?: string;
-}): Promise<string> {
+export async function ensureBackend(options: BackendTarget): Promise<string> {
   const { dataDir, port, host } = options;
   mkdirSync(dataDir, { recursive: true });
 

@@ -14,6 +14,7 @@ import {
   type Ownership,
 } from '../daemon/ownership.js';
 import { openDatabase } from '../db/database.js';
+import type { BackendTarget } from '../shared/backend-target.js';
 import { type Status } from '../shared/status.js';
 import { sleep } from '../shared/sleep.js';
 import { version } from '../version.js';
@@ -24,13 +25,7 @@ export { DEFAULT_PORT };
 export const DEFAULT_HOST = '127.0.0.1';
 const CLAIM_TIMEOUT_MS = 15_000;
 
-export interface RunServerOptions {
-  dataDir?: string;
-  /** Explicit port. When omitted, the default port falls back to a free one if taken. */
-  port?: number;
-  /** Interface to bind. Loopback only, except `0.0.0.0` for containers (enforced by the CLI). */
-  host?: string;
-}
+export type RunServerOptions = Partial<BackendTarget>;
 
 /**
  * Owns the dataset and serves the SPA and local API until the process is stopped.
