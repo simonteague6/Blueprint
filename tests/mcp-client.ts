@@ -34,14 +34,18 @@ export class McpClient {
   private readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   private exitResult?: { code: number | null; signal: NodeJS.Signals | null };
 
-  constructor(dataDir: string, args: string[] = []) {
+  constructor(dataDir: string, args: string[] = [], nodeArgs: string[] = []) {
     if (!existsSync(cliPath)) {
       throw new Error(`Missing ${cliPath}. Run "npm run build" before the process tests.`);
     }
     this.dataDir = dataDir;
-    this.child = spawn(process.execPath, [cliPath, 'mcp', '--data-dir', dataDir, ...args], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    this.child = spawn(
+      process.execPath,
+      [...nodeArgs, cliPath, 'mcp', '--data-dir', dataDir, ...args],
+      {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    );
 
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', (chunk: string) => this.onStdout(chunk));
@@ -163,6 +167,6 @@ export class McpClient {
   }
 }
 
-export function startMcp(dataDir: string, args: string[] = []): McpClient {
-  return new McpClient(dataDir, args);
+export function startMcp(dataDir: string, args: string[] = [], nodeArgs: string[] = []): McpClient {
+  return new McpClient(dataDir, args, nodeArgs);
 }

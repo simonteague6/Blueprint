@@ -14,6 +14,12 @@ const fakeBackendPath = path.join(
   'fake-backend.mjs',
 );
 
+const noDbImportsPath = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'fixtures',
+  'no-db-imports.mjs',
+);
+
 interface BackendRecord {
   instance: string;
   pid: number;
@@ -48,8 +54,8 @@ describe('blueprint mcp', () => {
     return dataDir;
   }
 
-  async function adapter(dataDir: string): Promise<McpClient> {
-    const client = startMcp(dataDir);
+  async function adapter(dataDir: string, nodeArgs: string[] = []): Promise<McpClient> {
+    const client = startMcp(dataDir, [], nodeArgs);
     cleanups.push(async () => {
       client.kill();
       await client.waitForExit(5_000).catch(() => undefined);
@@ -239,5 +245,16 @@ describe('blueprint mcp', () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('mcp');
     expect(result.stdout).toContain('stdio MCP adapter');
+  });
+
+  it('keeps the backend database stack out of the adapter process', async () => {
+    const dataDir = await temporaryDataDir();
+    const client = await adapter(dataDir, ['--import', noDbImportsPath]);
+
+    await client.initialize();
+    const call = await client.callTool('blueprint_status');
+    expect((call.result as { isError?: boolean }).isError).not.toBe(true);
+    expect(client.stderr).not.toContain('FORBIDDEN IMPORT');
+    expect(client.child.exitCode).toBeNull();
   });
 });
