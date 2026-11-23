@@ -71,6 +71,7 @@ export interface ServeProcess {
 export interface ServeOptions {
   dataDir?: string;
   port?: number;
+  host?: string;
 }
 
 /** Starts the real CLI against its own data dir and waits for the command to finish. */
@@ -78,6 +79,7 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeProce
   const dataDir = options.dataDir ?? (await mkdtemp(path.join(os.tmpdir(), 'blueprint-test-')));
   const args = ['serve', '--data-dir', dataDir];
   if (options.port !== undefined) args.push('--port', String(options.port));
+  if (options.host !== undefined) args.push('--host', options.host);
 
   const result = await runCli(args, { timeoutMs: 45_000 });
   const url = result.output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
@@ -113,6 +115,7 @@ export async function startForeground(options: ServeOptions = {}): Promise<Foreg
   const dataDir = options.dataDir ?? (await mkdtemp(path.join(os.tmpdir(), 'blueprint-test-')));
   const args = ['serve', '--foreground', '--data-dir', dataDir];
   if (options.port !== undefined) args.push('--port', String(options.port));
+  if (options.host !== undefined) args.push('--host', options.host);
   const child = spawn(process.execPath, [cliPath, ...args], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
