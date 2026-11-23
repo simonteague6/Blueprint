@@ -43,6 +43,11 @@ describe('install surface', () => {
     expect(fields.name).toBe('blueprint');
     expect(fields.description).toContain('Blueprint');
     expect(fields.description?.length).toBeGreaterThan(20);
+
+    // Thin router only: the generated CLI manual owns behavioural rules.
+    expect(skill).toContain('blueprint --skill');
+    expect(skill).toMatch(/take precedence/i);
+    expect(skill).not.toContain('blueprint_status');
   });
 
   it('keeps the smoke test on the automated handshake anchor', () => {
