@@ -33,11 +33,16 @@ describe('blueprint serve', () => {
 
     const statusResponse = await serve.fetch('/api/status');
     expect(statusResponse.status).toBe(200);
-    expect(await statusResponse.json()).toEqual({
+    const status = (await statusResponse.json()) as Record<string, unknown>;
+    expect(status).toMatchObject({
       version: packageVersion,
       dataDir: serve.dataDir,
       dbPath: serve.dbPath,
     });
+    expect(status.instance).toEqual(expect.any(String));
+    expect(status.pid).toBeGreaterThan(0);
+    expect(Date.parse(status.startedAt as string)).not.toBeNaN();
+    expect(Number(new URL(serve.url).port)).toBeGreaterThan(0);
 
     const pageResponse = await serve.fetch('/');
     expect(pageResponse.status).toBe(200);

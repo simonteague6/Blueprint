@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
+import { backendLogPath } from './daemon/ownership.js';
+import { resolveDataDir } from './data-dir.js';
 import { SqliteLoadError } from './db/load.js';
 import { DEFAULT_PORT, runServer } from './server/run.js';
 import { version } from './version.js';
@@ -9,14 +12,19 @@ const HELP = `Blueprint ${version}
 Usage: blueprint <command> [options]
 
 Commands:
-  serve                 Start Blueprint and print its URL
-  __serve               Run the backend in the foreground (internal)
+  serve                 Start Blueprint in the background and print its URL
+  stop                  Stop this data directory's backend
 
 Options:
   --data-dir <path>     Store the dataset in this directory instead of the OS default
-  --port <number>       Listen on this loopback port (default ${DEFAULT_PORT})
+  --port <number>       Loopback port (default ${DEFAULT_PORT}; explicit ports must be free)
+  --foreground          With serve, stay attached to the terminal (containers, debugging)
   -h, --help            Show this help
   -v, --version         Print the package version
+
+The backend detaches and keeps running until "blueprint stop".
+Logs: ${backendLogPath('<data-dir>')}
+Blueprint never registers itself to start at login.
 `;
 
 async function main(): Promise<void> {
@@ -25,6 +33,7 @@ async function main(): Promise<void> {
     options: {
       'data-dir': { type: 'string' },
       port: { type: 'string' },
+      foreground: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -46,7 +55,29 @@ async function main(): Promise<void> {
     if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) {
       throw new Error(`--port must be an integer between 0 and 65535, got "${values.port}"`);
     }
-    await runServer({ dataDir: values['data-dir'], port });
+    const dataDir = resolveDataDir(values['data-dir']);
+
+    if (command === '__serve' || values.foreground) {
+      await runServer({ dataDir, port });
+      return;
+    }
+
+    const url = await ensureBackend({ dataDir, port });
+    console.log(`Blueprint ${version} is running at ${url}`);
+    return;
+  }
+
+  if (command === 'stop') {
+    const dataDir = resolveDataDir(values['data-dir']);
+    const result = await stopBackend({ dataDir });
+    if (result.stopped) {
+      const where = result.url ? ` at ${result.url}` : '';
+      console.log(`Stopped Blueprint${where} (pid ${result.pid}).`);
+    } else if (result.stale) {
+      console.log(`Blueprint is not running for ${dataDir} (removed a stale backend record).`);
+    } else {
+      console.log(`Blueprint is not running for ${dataDir}.`);
+    }
     return;
   }
 
