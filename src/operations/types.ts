@@ -100,6 +100,7 @@ export interface CommitmentItem extends CommitmentFields {
   periods: Array<{ id: string; name: string }>;
   topics: Array<{ id: string; name: string }>;
   resources: Array<{ id: string; title: string | null; role: 'main' | 'supporting' }>;
+  notices: CommitmentNotice[];
 }
 
 export interface PeriodFields {
@@ -117,10 +118,26 @@ export interface PeriodCommitmentReference {
   id: string;
   title: string;
   type: string;
+  notice: NoticeType | null;
+  /** Present only on university-course references; null means unrecorded, not zero. */
+  credits?: number | null;
+}
+
+export type NoticeType = 'not_started' | 'ended_leftover';
+
+export interface UniversityTotals {
+  credits: number;
+  missing: number;
+}
+
+export interface CommitmentNotice {
+  type: NoticeType;
+  period: { id: string; name: string };
 }
 
 export interface PeriodItem extends PeriodSummary {
   commitments: PeriodCommitmentReference[];
+  university_totals?: UniversityTotals;
 }
 
 export type TopicProficiency = 'none' | 'beginner' | 'intermediate' | 'advanced' | 'expert';
@@ -179,6 +196,16 @@ export type ListResult<T> =
   | { items: T[]; read_token: string; next_cursor: string | null }
   | { error: OperationError };
 
+/** University period lists also carry one grand total over the whole filtered result set. */
+export type PeriodListResult =
+  | {
+      items: PeriodSummary[];
+      read_token: string;
+      next_cursor: string | null;
+      university_grand_total?: UniversityTotals;
+    }
+  | { error: OperationError };
+
 /** The shared seam every read and write path uses. Later tickets extend this object. */
 export interface Operations {
   getCareerDirection(): ReadResult<CareerDirectionItem>;
@@ -186,7 +213,7 @@ export interface Operations {
   getGoal(id: unknown): ReadResult<GoalItem>;
   listCommitments(request?: unknown): ListResult<CommitmentSummary>;
   getCommitment(id: unknown): ReadResult<CommitmentItem>;
-  listPeriods(request?: unknown): ListResult<PeriodSummary>;
+  listPeriods(request?: unknown): PeriodListResult;
   getPeriod(id: unknown): ReadResult<PeriodItem>;
   listTopics(request?: unknown): ListResult<TopicSummary>;
   getTopic(id: unknown): ReadResult<TopicItem>;

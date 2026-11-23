@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { Operations } from '../src/operations/types.js';
+import { fixedToday } from '../src/shared/today.js';
 import { openTestDataset, type TestDataset } from './harness.js';
 
 const minimal = { title: 'Finish the database course', type: 'course' };
@@ -27,7 +28,60 @@ function listCommitments(operations: Operations, request: Record<string, unknown
   return result;
 }
 
-const emptyReferences = { goals: [], periods: [], topics: [], resources: [] };
+const emptyReferences = { goals: [], periods: [], topics: [], resources: [], notices: [] };
+
+const samplePeriod = {
+  name: 'Winter 2026',
+  start_date: '2026-01-05',
+  end_date: '2026-04-10',
+};
+
+function createPeriod(operations: Operations, data: Record<string, unknown>) {
+  const result = operations.applyChanges({
+    read_tokens: [],
+    changes: [{ op: 'create_period', data }],
+  });
+  if (!result.applied) throw new Error(JSON.stringify(result.errors));
+  return result.results[0].id as string;
+}
+
+function createLinkedCommitment(
+  operations: Operations,
+  data: Record<string, unknown>,
+  periodIds: string[],
+) {
+  const tokens = periodIds.map((id) => {
+    const period = operations.getPeriod(id);
+    if ('error' in period) throw new Error(period.error.message);
+    return period.read_token;
+  });
+  const result = operations.applyChanges({
+    read_tokens: tokens,
+    changes: [{ op: 'create_commitment', data: { ...data, period_ids: periodIds } }],
+  });
+  if (!result.applied) throw new Error(JSON.stringify(result.errors));
+  return result.results[0].id as string;
+}
+
+function updateCommitmentAfterRead(
+  operations: Operations,
+  id: string,
+  data: Record<string, unknown>,
+) {
+  const read = readCommitment(operations, id);
+  const periodTokens = Array.isArray(data.period_ids)
+    ? data.period_ids.map((periodId) => {
+        const period = operations.getPeriod(periodId);
+        if ('error' in period) throw new Error(period.error.message);
+        return period.read_token;
+      })
+    : [];
+  const result = operations.applyChanges({
+    read_tokens: [read.read_token, ...periodTokens],
+    changes: [{ op: 'update_commitment', id, data }],
+  });
+  if (!result.applied) throw new Error(JSON.stringify(result.errors));
+}
 
 describe('commitments', () => {
   let dataset: TestDataset | undefined;
@@ -1152,5 +1206,111 @@ describe('commitments', () => {
       applied: true,
       results: [{ change_index: 0, id: 'commitment_2' }],
     });
+  });
+
+  it('gathers a commitment\u2019s notices with their period references in one read', () => {
+    dataset = openTestDataset({ today: fixedToday('2026-11-23') });
+    const operations = dataset.operations;
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Current',
+      start_date: '2026-11-01',
+      end_date: '2026-12-15',
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Ended',
+      start_date: '2026-09-01',
+      end_date: '2026-10-31',
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Future',
+      start_date: '2027-01-01',
+      end_date: '2027-02-01',
+    });
+
+    createLinkedCommitment(operations, minimal, ['period_1', 'period_2', 'period_3']);
+    createLinkedCommitment(operations, { ...minimal, title: 'Unplaced' }, []);
+
+    expect(readCommitment(operations, 'commitment_1').item.notices).toEqual([
+      { type: 'not_started', period: { id: 'period_1', name: 'Current' } },
+      { type: 'ended_leftover', period: { id: 'period_2', name: 'Ended' } },
+    ]);
+    expect(readCommitment(operations, 'commitment_2').item.notices).toEqual([]);
+  });
+
+  it('keeps an ended leftover through starting and clears only on completing, dropping, or moving', () => {
+    dataset = openTestDataset({ today: fixedToday('2026-11-23') });
+    const operations = dataset.operations;
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Ended',
+      start_date: '2026-09-01',
+      end_date: '2026-10-31',
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Current',
+      start_date: '2026-11-01',
+      end_date: '2026-12-15',
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Future',
+      start_date: '2027-01-01',
+      end_date: '2027-02-01',
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Older ended',
+      start_date: '2026-07-01',
+      end_date: '2026-08-31',
+    });
+
+    createLinkedCommitment(operations, minimal, ['period_1']);
+    const notices = () => readCommitment(operations, 'commitment_1').item.notices;
+
+    expect(notices()).toEqual([
+      { type: 'ended_leftover', period: { id: 'period_1', name: 'Ended' } },
+    ]);
+
+    for (const state of ['active', 'paused', 'planned']) {
+      updateCommitmentAfterRead(operations, 'commitment_1', { state });
+      expect(notices()).toEqual([
+        { type: 'ended_leftover', period: { id: 'period_1', name: 'Ended' } },
+      ]);
+    }
+
+    updateCommitmentAfterRead(operations, 'commitment_1', {
+      state: 'active',
+      period_ids: ['period_2'],
+    });
+    expect(notices()).toEqual([]);
+
+    updateCommitmentAfterRead(operations, 'commitment_1', { state: 'planned' });
+    expect(notices()).toEqual([
+      { type: 'not_started', period: { id: 'period_2', name: 'Current' } },
+    ]);
+
+    updateCommitmentAfterRead(operations, 'commitment_1', { period_ids: ['period_3'] });
+    expect(notices()).toEqual([]);
+
+    updateCommitmentAfterRead(operations, 'commitment_1', { period_ids: ['period_1'] });
+    updateCommitmentAfterRead(operations, 'commitment_1', {
+      state: 'completed',
+      finished_date: '2026-11-22',
+    });
+    expect(notices()).toEqual([]);
+
+    updateCommitmentAfterRead(operations, 'commitment_1', { period_ids: ['period_4'] });
+    expect(notices()).toEqual([]);
+
+    updateCommitmentAfterRead(operations, 'commitment_1', {
+      state: 'active',
+      finished_date: null,
+      period_ids: ['period_2'],
+    });
+    expect(notices()).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { commitmentPeriods, commitments, periods } from '../db/schema.js';
@@ -13,6 +13,7 @@ import {
 } from './ids.js';
 import { bumpCommitmentRevision, bumpPeriodRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
+import { noticeOf } from './notices.js';
 import {
   coveredRevisions,
   signReadToken,
@@ -22,11 +23,12 @@ import {
 import {
   writeError,
   type AppliedChange,
-  type ListResult,
+  type CommitmentState,
   type PeriodFields,
   type PeriodItem,
-  type PeriodSummary,
+  type PeriodListResult,
   type ReadResult,
+  type UniversityTotals,
   type WriteError,
 } from './types.js';
 
@@ -197,7 +199,7 @@ export function listPeriods(
   context: ReadTokenContext,
   request: unknown,
   today: Today,
-): ListResult<PeriodSummary> {
+): PeriodListResult {
   const parsed = listPeriodsRequest.safeParse(request === undefined ? {} : request);
   if (!parsed.success) {
     return {
@@ -244,7 +246,7 @@ export function listPeriods(
   });
   if ('error' in page) return page;
 
-  return {
+  const result = {
     items: page.items.map((row) => ({
       id: formatPeriodId(row.id),
       name: row.name,
@@ -262,25 +264,50 @@ export function listPeriods(
     ),
     next_cursor: page.next_cursor,
   };
+  if (university !== true) return result;
+
+  // The grand total is over the whole filtered result set, not one page: placements
+  // can overlap periods, so each course record counts once.
+  const matchedIds = matches.map((row) => row.id);
+  const courses =
+    matchedIds.length === 0
+      ? []
+      : db
+          .selectDistinct({ id: commitments.id, credits: commitments.credits })
+          .from(commitmentPeriods)
+          .innerJoin(commitments, eq(commitmentPeriods.commitmentId, commitments.id))
+          .where(
+            and(
+              inArray(commitmentPeriods.periodId, matchedIds),
+              eq(commitments.type, 'university_course'),
+              ne(commitments.state, 'dropped'),
+            ),
+          )
+          .all();
+  return { ...result, university_grand_total: totalsOf(courses) };
 }
 
-/** One period's own fields, its short linked references, and a token covering it. */
+/** One period's own fields, its linked references, derived notices and totals, and a token. */
 export function getPeriod(
   db: PeriodsDatabase,
   context: ReadTokenContext,
   id: unknown,
+  today: Today,
 ): ReadResult<PeriodItem> {
   const periodId = typeof id === 'string' ? parsePeriodId(id) : undefined;
   if (periodId === undefined) return periodNotFound();
 
   const row = db.select().from(periods).where(eq(periods.id, periodId)).get();
   if (!row) return periodNotFound();
+  const localToday = today();
 
   const linked = db
     .select({
       id: commitments.id,
       title: commitments.title,
       type: commitments.type,
+      state: commitments.state,
+      credits: commitments.credits,
       revision: commitments.revision,
     })
     .from(commitmentPeriods)
@@ -289,6 +316,7 @@ export function getPeriod(
     .orderBy(commitments.id)
     .all();
 
+  const period = { startDate: row.startDate, endDate: row.endDate };
   const item: PeriodItem = {
     id: formatPeriodId(row.id),
     name: row.name,
@@ -299,7 +327,19 @@ export function getPeriod(
       id: `commitment_${commitment.id}`,
       title: commitment.title,
       type: commitment.type,
+      notice: noticeOf(commitment.state as CommitmentState, period, localToday),
+      ...(commitment.type === 'university_course' ? { credits: commitment.credits } : {}),
     })),
+    ...(row.university === 1
+      ? {
+          university_totals: totalsOf(
+            linked.filter(
+              (commitment) =>
+                commitment.type === 'university_course' && commitment.state !== 'dropped',
+            ),
+          ),
+        }
+      : {}),
   };
   return {
     item,
@@ -312,6 +352,17 @@ export function getPeriod(
       })),
     ]),
   };
+}
+
+/** Completed counts in, dropped is already filtered out, and null credits are missing, not zero. */
+function totalsOf(courses: ReadonlyArray<{ credits: number | null }>): UniversityTotals {
+  let credits = 0;
+  let missing = 0;
+  for (const course of courses) {
+    if (course.credits === null) missing += 1;
+    else credits += course.credits;
+  }
+  return { credits, missing };
 }
 
 export function applyCreatePeriod(

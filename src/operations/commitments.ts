@@ -12,6 +12,7 @@ import {
   resources,
   topics,
 } from '../db/schema.js';
+import type { Today } from '../shared/today.js';
 import {
   idInputSchema,
   markRefCreated,
@@ -35,6 +36,7 @@ import {
   type BumpedRevisions,
 } from './revisions.js';
 import { paginate } from './cursor.js';
+import { noticeOf } from './notices.js';
 import {
   coveredRevisions,
   signReadToken,
@@ -559,17 +561,19 @@ export function listCommitments(
   };
 }
 
-/** One commitment's own fields, its short linked references, and a covering token. */
+/** One commitment's own fields, its short linked references, gathered notices, and a token. */
 export function getCommitment(
   db: CommitmentsDatabase,
   context: ReadTokenContext,
   id: unknown,
+  today: Today,
 ): ReadResult<CommitmentItem> {
   const commitmentId = typeof id === 'string' ? parseCommitmentId(id) : undefined;
   if (commitmentId === undefined) return commitmentNotFound();
 
   const row = db.select().from(commitments).where(eq(commitments.id, commitmentId)).get();
   if (!row) return commitmentNotFound();
+  const localToday = today();
 
   const linkedGoals = db
     .select({ id: goals.id, title: goals.title, revision: goals.revision })
@@ -579,7 +583,13 @@ export function getCommitment(
     .orderBy(goals.id)
     .all();
   const linkedPeriods = db
-    .select({ id: periods.id, name: periods.name, revision: periods.revision })
+    .select({
+      id: periods.id,
+      name: periods.name,
+      startDate: periods.startDate,
+      endDate: periods.endDate,
+      revision: periods.revision,
+    })
     .from(commitmentPeriods)
     .innerJoin(periods, eq(commitmentPeriods.periodId, periods.id))
     .where(eq(commitmentPeriods.commitmentId, commitmentId))
@@ -628,6 +638,16 @@ export function getCommitment(
       title: resource.title,
       role: resource.role as 'main' | 'supporting',
     })),
+    notices: linkedPeriods.flatMap((period) => {
+      const type = noticeOf(
+        row.state as CommitmentState,
+        { startDate: period.startDate, endDate: period.endDate },
+        localToday,
+      );
+      return type === null
+        ? []
+        : [{ type, period: { id: formatPeriodId(period.id), name: period.name } }];
+    }),
   };
   return {
     item,
