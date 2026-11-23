@@ -21,8 +21,12 @@ const START_TIMEOUT_MS = 30_000;
  * Ensures one backend owns the data directory and returns its URL.
  * Starts a detached backend when none is healthy, otherwise reuses the running one.
  */
-export async function ensureBackend(options: { dataDir: string; port?: number }): Promise<string> {
-  const { dataDir, port } = options;
+export async function ensureBackend(options: {
+  dataDir: string;
+  port?: number;
+  host?: string;
+}): Promise<string> {
+  const { dataDir, port, host } = options;
   mkdirSync(dataDir, { recursive: true });
 
   const deadline = Date.now() + 10_000;
@@ -50,15 +54,20 @@ export async function ensureBackend(options: { dataDir: string; port?: number })
     }
   }
 
-  return await spawnDetachedBackend(dataDir, port);
+  return await spawnDetachedBackend(dataDir, port, host);
 }
 
-async function spawnDetachedBackend(dataDir: string, port: number | undefined): Promise<string> {
+async function spawnDetachedBackend(
+  dataDir: string,
+  port: number | undefined,
+  host: string | undefined,
+): Promise<string> {
   const logFile = backendLogPath(dataDir);
   mkdirSync(path.dirname(logFile), { recursive: true });
 
   const args = [cliEntry, '__serve', '--data-dir', dataDir];
   if (port !== undefined) args.push('--port', String(port));
+  if (host !== undefined) args.push('--host', host);
 
   const log = openSync(logFile, 'a');
   let child;

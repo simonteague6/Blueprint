@@ -18,6 +18,7 @@ Commands:
 Options:
   --data-dir <path>     Store the dataset in this directory instead of the OS default
   --port <number>       Loopback port (default ${DEFAULT_PORT}; explicit ports must be free)
+  --host <address>      Interface to bind (default 127.0.0.1; 0.0.0.0 inside containers)
   --foreground          With serve, stay attached to the terminal (containers, debugging)
   -h, --help            Show this help
   -v, --version         Print the package version
@@ -33,6 +34,7 @@ async function main(): Promise<void> {
     options: {
       'data-dir': { type: 'string' },
       port: { type: 'string' },
+      host: { type: 'string' },
       foreground: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
@@ -55,14 +57,18 @@ async function main(): Promise<void> {
     if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) {
       throw new Error(`--port must be an integer between 0 and 65535, got "${values.port}"`);
     }
+    const host = values.host?.trim();
+    if (values.host !== undefined && !host) {
+      throw new Error('--host must name an interface to bind, for example 127.0.0.1');
+    }
     const dataDir = resolveDataDir(values['data-dir']);
 
     if (command === '__serve' || values.foreground) {
-      await runServer({ dataDir, port });
+      await runServer({ dataDir, port, host });
       return;
     }
 
-    const url = await ensureBackend({ dataDir, port });
+    const url = await ensureBackend({ dataDir, port, host });
     console.log(`Blueprint ${version} is running at ${url}`);
     return;
   }

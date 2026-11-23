@@ -19,12 +19,15 @@ import { version } from '../version.js';
 import { createApp } from './app.js';
 
 export const DEFAULT_PORT = 4321;
+export const DEFAULT_HOST = '127.0.0.1';
 const CLAIM_TIMEOUT_MS = 15_000;
 
 export interface RunServerOptions {
   dataDir?: string;
   /** Explicit port. When omitted, the default port falls back to a free one if taken. */
   port?: number;
+  /** Interface to bind. Containers need `0.0.0.0`; the default stays loopback-only. */
+  host?: string;
 }
 
 /**
@@ -37,6 +40,7 @@ export interface RunServerOptions {
 export async function runServer(options: RunServerOptions = {}): Promise<void> {
   const dataDir = resolveDataDir(options.dataDir);
   const dbPath = path.join(dataDir, 'blueprint.db');
+  const host = options.host ?? DEFAULT_HOST;
   mkdirSync(dataDir, { recursive: true });
 
   const ownership = await claimOwnership(dataDir);
@@ -49,6 +53,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
       version,
       dataDir,
       dbPath,
+      host,
       instance: ownership.instance,
       pid: process.pid,
       startedAt: ownership.startedAt,
@@ -56,7 +61,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     sqlite = openDatabase(dbPath);
     const app = createApp(status);
 
-    const listening = await listenWithFallback(app.fetch, options.port);
+    const listening = await listenWithFallback(app.fetch, options.port, host);
     server = listening.server;
     // A stopped backend must refuse new requests quickly instead of holding idle sockets.
     if ('keepAliveTimeout' in server) server.keepAliveTimeout = 1_000;
@@ -142,10 +147,11 @@ interface Listening {
 async function listenWithFallback(
   fetch: Parameters<typeof serve>[0]['fetch'],
   requestedPort: number | undefined,
+  host: string,
 ): Promise<Listening> {
   const port = requestedPort ?? DEFAULT_PORT;
   try {
-    return await listen(fetch, port);
+    return await listen(fetch, port, host);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code !== 'EADDRINUSE') throw error;
@@ -156,14 +162,18 @@ async function listenWithFallback(
     }
     // The default port may be taken by an unrelated process; any free port will do.
     console.error(`Default port ${DEFAULT_PORT} is in use; using a free port instead.`);
-    return await listen(fetch, 0);
+    return await listen(fetch, 0, host);
   }
 }
 
-function listen(fetch: Parameters<typeof serve>[0]['fetch'], port: number): Promise<Listening> {
+function listen(
+  fetch: Parameters<typeof serve>[0]['fetch'],
+  port: number,
+  hostname: string,
+): Promise<Listening> {
   return new Promise((resolve, reject) => {
     const onError = (error: Error) => reject(error);
-    const server = serve({ fetch, hostname: '127.0.0.1', port }, (address) => {
+    const server = serve({ fetch, hostname, port }, (address) => {
       server.off('error', onError);
       resolve({ server, address });
     });
