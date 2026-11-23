@@ -1,8 +1,24 @@
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite-plus';
 
+const { version } = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as { version: string };
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'blueprint-version-meta',
+      transformIndexHtml(html) {
+        return html.replace(
+          '<head>',
+          `<head>\n    <meta name="blueprint-version" content="${version}" />`,
+        );
+      },
+    },
+  ],
   server: {
     host: '127.0.0.1',
     port: 5173,
@@ -21,7 +37,7 @@ export default defineConfig({
     ignorePatterns: ['node_modules/**', 'dist/**', 'drizzle/**'],
   },
   fmt: {
-    ignorePatterns: ['node_modules/**', 'dist/**', 'drizzle/**', 'package-lock.json'],
+    ignorePatterns: ['node_modules/**', 'dist/**', 'drizzle/**', 'docs/**', 'package-lock.json'],
     singleQuote: true,
     semi: true,
   },

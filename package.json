@@ -2,7 +2,6 @@
   "name": "@simonteague6/blueprint",
   "version": "0.1.0",
   "description": "Blueprint preserves a learner's learning direction and self-reported knowledge.",
-  "type": "module",
   "bin": {
     "blueprint": "./dist/cli.js"
   },
@@ -10,9 +9,7 @@
     "dist",
     "drizzle"
   ],
-  "engines": {
-    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
-  },
+  "type": "module",
   "scripts": {
     "dev": "vp dev",
     "dev:server": "npm run build:server && node dist/cli.js serve",
@@ -45,5 +42,8 @@
     "react-dom": "19.3.1",
     "typescript": "7.0.2",
     "vite-plus": "1.7.0"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   }
 }

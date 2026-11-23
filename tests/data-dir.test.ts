@@ -26,9 +26,9 @@ describe('default data directory', () => {
   });
 
   it('treats an empty XDG_DATA_HOME as unset', () => {
-    expect(defaultDataDir({ platform: 'linux', home: '/home/ada', env: { XDG_DATA_HOME: '' } })).toBe(
-      '/home/ada/.local/share/blueprint',
-    );
+    expect(
+      defaultDataDir({ platform: 'linux', home: '/home/ada', env: { XDG_DATA_HOME: '' } }),
+    ).toBe('/home/ada/.local/share/blueprint');
   });
 
   it('uses APPDATA on Windows', () => {
