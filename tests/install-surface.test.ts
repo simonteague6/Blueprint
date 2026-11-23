@@ -1,0 +1,74 @@
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vite-plus/test';
+import { runCli } from './harness.js';
+import { startMcp, type McpClient } from './mcp-client.js';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readme = readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+const skillPath = path.join(repoRoot, '.agents', 'skills', 'blueprint', 'SKILL.md');
+const skill = readFileSync(skillPath, 'utf8');
+
+describe('install surface', () => {
+  it('documents the Node range and both package entry points', () => {
+    expect(readme).toContain('^22.18 || ^24.11 || >=26');
+    expect(readme).toContain('npx @simonteague6/blueprint serve');
+    expect(readme).toContain('npm i -g @simonteague6/blueprint');
+    expect(readme).toContain('blueprint mcp');
+  });
+
+  it('documents one registration path per client using the shared stdio entry point', () => {
+    expect(readme).toContain('opencode mcp add');
+    expect(readme).toContain('claude mcp add --scope user blueprint -- blueprint mcp');
+    expect(readme).toContain('claude_desktop_config.json');
+    expect(readme).toContain('codex mcp add blueprint -- blueprint mcp');
+  });
+
+  it('ships the companion skill at the path the README tells learners to copy', () => {
+    expect(readme).toContain('.agents/skills/blueprint/SKILL.md');
+    expect(readme).toContain('~/.claude/skills/blueprint/');
+
+    const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    expect(frontmatter, 'SKILL.md must open with YAML frontmatter').not.toBeNull();
+    const fields = Object.fromEntries(
+      frontmatter![1]!
+        .split(/\r?\n/)
+        .map((line) => line.match(/^(\w+):\s*(.+)$/))
+        .filter((match) => match !== null)
+        .map((match) => [match![1], match![2]!.trim()]),
+    );
+    expect(fields.name).toBe('blueprint');
+    expect(fields.description).toContain('Blueprint');
+    expect(fields.description?.length).toBeGreaterThan(20);
+  });
+
+  it('completes a real MCP handshake through the command clients register', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'blueprint-install-'));
+    let client: McpClient | undefined;
+    try {
+      client = startMcp(dataDir);
+      const init = await client.initialize();
+      expect(init.result).toMatchObject({ protocolVersion: '2025-11-25' });
+
+      const tools = await client.listTools();
+      expect(
+        (tools.result as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name),
+      ).toContain('blueprint_status');
+
+      const prompts = await client.listPrompts();
+      expect(
+        (prompts.result as { prompts: Array<{ name: string }> }).prompts.map(
+          (prompt) => prompt.name,
+        ),
+      ).toContain('start_session');
+    } finally {
+      client?.kill();
+      await client?.waitForExit(5_000).catch(() => undefined);
+      await runCli(['stop', '--data-dir', dataDir]).catch(() => undefined);
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+});
