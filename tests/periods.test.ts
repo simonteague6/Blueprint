@@ -10,6 +10,8 @@ const samplePeriod = {
   university: false,
 };
 
+const minimalCommitment = { title: 'Read the chapter', type: 'reading' };
+
 function createPeriod(
   operations: Operations,
   data: Record<string, unknown> = samplePeriod,
@@ -35,6 +37,18 @@ function listPeriods(operations: Operations, request: Record<string, unknown> = 
 
 function periodIds(items: Array<{ id: string }>) {
   return items.map((item) => item.id);
+}
+
+function createLinkedCommitment(
+  operations: Operations,
+  data: Record<string, unknown>,
+  periodIds: string[],
+) {
+  const readTokens = periodIds.map((id) => readPeriod(operations, id).read_token);
+  return operations.applyChanges({
+    read_tokens: readTokens,
+    changes: [{ op: 'create_commitment', data: { ...data, period_ids: periodIds } }],
+  });
 }
 
 describe('periods', () => {
@@ -147,6 +161,7 @@ describe('periods', () => {
       end_date: '2024-02-29',
       university: true,
       commitments: [],
+      university_totals: { credits: 0, missing: 0 },
     });
   });
 
@@ -169,6 +184,7 @@ describe('periods', () => {
       ...samplePeriod,
       university: true,
       commitments: [],
+      university_totals: { credits: 0, missing: 0 },
     });
 
     const fresh = readPeriod(dataset.operations, 'period_1');
@@ -191,6 +207,7 @@ describe('periods', () => {
       end_date: '2026-05-31',
       university: true,
       commitments: [],
+      university_totals: { credits: 0, missing: 0 },
     });
   });
 
@@ -889,5 +906,264 @@ describe('periods', () => {
     });
     expect(dataset.operations.listGoals()).toMatchObject({ items: [] });
     expect(listPeriods(dataset.operations).items).toEqual([]);
+  });
+
+  it('marks every commitment state against current, ended, and future periods', () => {
+    dataset = openTestDataset({ today: fixedToday('2026-11-23') });
+    const operations = dataset.operations;
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Current',
+      start_date: '2026-11-01',
+      end_date: '2026-12-15',
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Ended',
+      start_date: '2026-09-01',
+      end_date: '2026-10-31',
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Future',
+      start_date: '2027-01-01',
+      end_date: '2027-02-01',
+    });
+
+    for (const state of ['planned', 'active', 'paused', 'completed', 'dropped']) {
+      for (const periodId of ['period_1', 'period_2', 'period_3']) {
+        expect(
+          createLinkedCommitment(
+            operations,
+            {
+              title: `${state} in ${periodId}`,
+              type: 'course',
+              state,
+              ...(state === 'completed' || state === 'dropped'
+                ? { finished_date: '2026-11-20' }
+                : {}),
+            },
+            [periodId],
+          ),
+        ).toMatchObject({ applied: true });
+      }
+    }
+
+    const noticesIn = (periodId: string) =>
+      Object.fromEntries(
+        readPeriod(operations, periodId).item.commitments.map((commitment) => [
+          commitment.title,
+          commitment.notice,
+        ]),
+      );
+
+    expect(noticesIn('period_1')).toEqual({
+      'planned in period_1': 'not_started',
+      'active in period_1': null,
+      'paused in period_1': null,
+      'completed in period_1': null,
+      'dropped in period_1': null,
+    });
+    expect(noticesIn('period_2')).toEqual({
+      'planned in period_2': 'ended_leftover',
+      'active in period_2': 'ended_leftover',
+      'paused in period_2': 'ended_leftover',
+      'completed in period_2': null,
+      'dropped in period_2': null,
+    });
+    expect(noticesIn('period_3')).toEqual({
+      'planned in period_3': null,
+      'active in period_3': null,
+      'paused in period_3': null,
+      'completed in period_3': null,
+      'dropped in period_3': null,
+    });
+  });
+
+  it('recomputes notices from the clock without changing state or placement', () => {
+    dataset = openTestDataset({ today: fixedToday('2026-11-23') });
+    const dir = dataset.dir;
+    createPeriod(dataset.operations, {
+      ...samplePeriod,
+      name: 'Autumn',
+      start_date: '2026-09-01',
+      end_date: '2026-12-15',
+    });
+    createLinkedCommitment(dataset.operations, minimalCommitment, ['period_1']);
+
+    expect(readPeriod(dataset.operations, 'period_1').item.commitments[0].notice).toBe(
+      'not_started',
+    );
+    dataset.close();
+
+    dataset = openTestDataset({ dir, today: fixedToday('2026-12-20') });
+    expect(readPeriod(dataset.operations, 'period_1').item.commitments[0].notice).toBe(
+      'ended_leftover',
+    );
+    const commitment = dataset.operations.getCommitment('commitment_1');
+    if ('error' in commitment) throw new Error(commitment.error.message);
+    expect(commitment.item).toMatchObject({
+      state: 'planned',
+      periods: [{ id: 'period_1', name: 'Autumn' }],
+    });
+  });
+
+  it('carries credits on university-course references and totals each placement', () => {
+    dataset = openTestDataset({ today: fixedToday('2026-11-23') });
+    const operations = dataset.operations;
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Semester',
+      start_date: '2026-09-01',
+      end_date: '2026-12-20',
+      university: true,
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Overlapping month',
+      start_date: '2026-10-01',
+      end_date: '2026-11-30',
+      university: true,
+    });
+    createPeriod(operations, {
+      ...samplePeriod,
+      name: 'Personal plan',
+      start_date: '2026-09-15',
+      end_date: '2026-12-01',
+    });
+
+    const courses: Array<[Record<string, unknown>, string[]]> = [
+      [
+        {
+          title: 'Completed course',
+          type: 'university_course',
+          state: 'completed',
+          finished_date: '2026-11-20',
+          credits: 350,
+        },
+        ['period_1', 'period_2', 'period_3'],
+      ],
+      [
+        {
+          title: 'Dropped course',
+          type: 'university_course',
+          state: 'dropped',
+          finished_date: '2026-11-20',
+          credits: 500,
+        },
+        ['period_1'],
+      ],
+      [
+        { title: 'Zero-credit course', type: 'university_course', credits: 0 },
+        ['period_1', 'period_2'],
+      ],
+      [
+        { title: 'Unknown credits', type: 'university_course', state: 'active' },
+        ['period_1', 'period_2'],
+      ],
+      [{ title: 'Not a university course', type: 'course' }, ['period_1', 'period_3']],
+    ];
+    for (const [data, placements] of courses) {
+      expect(createLinkedCommitment(operations, data, placements)).toMatchObject({
+        applied: true,
+      });
+    }
+
+    const semester = readPeriod(operations, 'period_1');
+    expect(semester.item.commitments).toEqual([
+      {
+        id: 'commitment_1',
+        title: 'Completed course',
+        type: 'university_course',
+        notice: null,
+        credits: 350,
+      },
+      {
+        id: 'commitment_2',
+        title: 'Dropped course',
+        type: 'university_course',
+        notice: null,
+        credits: 500,
+      },
+      {
+        id: 'commitment_3',
+        title: 'Zero-credit course',
+        type: 'university_course',
+        notice: 'not_started',
+        credits: 0,
+      },
+      {
+        id: 'commitment_4',
+        title: 'Unknown credits',
+        type: 'university_course',
+        notice: null,
+        credits: null,
+      },
+      {
+        id: 'commitment_5',
+        title: 'Not a university course',
+        type: 'course',
+        notice: 'not_started',
+      },
+    ]);
+    expect('credits' in semester.item.commitments[4]).toBe(false);
+    expect(semester.item.university_totals).toEqual({ credits: 350, missing: 1 });
+
+    expect(readPeriod(operations, 'period_2').item.university_totals).toEqual({
+      credits: 350,
+      missing: 1,
+    });
+    expect(readPeriod(operations, 'period_3').item).not.toHaveProperty('university_totals');
+
+    const university = listPeriods(operations, { university: true });
+    expect(periodIds(university.items)).toEqual(['period_1', 'period_2']);
+    expect(university.university_grand_total).toEqual({ credits: 350, missing: 1 });
+
+    expect(listPeriods(operations, { university: true, limit: 1 }).university_grand_total).toEqual({
+      credits: 350,
+      missing: 1,
+    });
+    expect(listPeriods(operations, {})).not.toHaveProperty('university_grand_total');
+    expect(listPeriods(operations, { university: false })).not.toHaveProperty(
+      'university_grand_total',
+    );
+
+    const course = operations.getCommitment('commitment_3');
+    if ('error' in course) throw new Error(course.error.message);
+    expect(
+      operations.applyChanges({
+        read_tokens: [course.read_token],
+        changes: [
+          {
+            op: 'update_commitment',
+            id: 'commitment_3',
+            data: { state: 'completed', finished_date: '2026-11-21', credits: 150 },
+          },
+        ],
+      }),
+    ).toMatchObject({ applied: true });
+
+    expect(readPeriod(operations, 'period_1').item.university_totals).toEqual({
+      credits: 500,
+      missing: 1,
+    });
+    expect(listPeriods(operations, { university: true }).university_grand_total).toEqual({
+      credits: 500,
+      missing: 1,
+    });
+  });
+
+  it('reports empty university totals for a university period with no courses', () => {
+    dataset = openTestDataset({ today: fixedToday('2026-11-23') });
+    createPeriod(dataset.operations, { ...samplePeriod, university: true });
+
+    expect(readPeriod(dataset.operations, 'period_1').item.university_totals).toEqual({
+      credits: 0,
+      missing: 0,
+    });
+    expect(listPeriods(dataset.operations, { university: true }).university_grand_total).toEqual({
+      credits: 0,
+      missing: 0,
+    });
   });
 });

@@ -187,7 +187,12 @@ describe('commitment links', () => {
       { id: 'commitment_1', title: 'Study databases' },
     ]);
     expect(readPeriod(operations, periodId).item.commitments).toEqual([
-      { id: 'commitment_1', title: 'Study databases', type: 'course' },
+      {
+        id: 'commitment_1',
+        title: 'Study databases',
+        type: 'course',
+        notice: 'not_started',
+      },
     ]);
     expect(readTopic(operations, topicId).item.commitments).toEqual([
       { id: 'commitment_1', title: 'Study databases' },
@@ -558,7 +563,7 @@ describe('commitment links', () => {
   });
 
   it('bumps the period and the commitment when a placement changes', () => {
-    dataset = openTestDataset();
+    dataset = openTestDataset({ today: fixedToday('2026-02-10') });
     const operations = dataset.operations;
 
     const periodId = createPeriod(operations);
@@ -574,7 +579,12 @@ describe('commitment links', () => {
     );
 
     expect(readPeriod(operations, periodId).item.commitments).toEqual([
-      { id: commitmentId, title: 'Study databases', type: 'course' },
+      {
+        id: commitmentId,
+        title: 'Study databases',
+        type: 'course',
+        notice: 'not_started',
+      },
     ]);
     expect(
       apply(

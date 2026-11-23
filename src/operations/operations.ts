@@ -121,7 +121,7 @@ import {
   type ListResult,
   type Operations,
   type PeriodItem,
-  type PeriodSummary,
+  type PeriodListResult,
   type ReadResult,
   type ResourceItem,
   type ResourceSummary,
@@ -212,15 +212,15 @@ export function createOperations(
     },
 
     getCommitment(id: unknown): ReadResult<CommitmentItem> {
-      return getCommitment(db, context, id);
+      return getCommitment(db, context, id, today);
     },
 
-    listPeriods(request?: unknown): ListResult<PeriodSummary> {
+    listPeriods(request?: unknown): PeriodListResult {
       return listPeriods(db, context, request, today);
     },
 
     getPeriod(id: unknown): ReadResult<PeriodItem> {
-      return getPeriod(db, context, id);
+      return getPeriod(db, context, id, today);
     },
 
     listTopics(request?: unknown): ListResult<TopicSummary> {
