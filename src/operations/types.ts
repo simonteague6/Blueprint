@@ -41,10 +41,6 @@ export interface Operations {
   applyChanges(request: unknown): ApplyChangesResult;
 }
 
-export function validationError(message: string): OperationError {
-  return { code: 'VALIDATION_ERROR', message };
-}
-
 export function writeError(
   changeIndex: number | null,
   code: ErrorCode,
