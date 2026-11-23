@@ -15,6 +15,8 @@ export interface McpAdapterOptions {
   dataDir: string;
   /** Forwarded when this adapter has to start the backend. */
   port?: number;
+  /** Forwarded when this adapter has to start the backend (containers bind 0.0.0.0). */
+  host?: string;
 }
 
 /**
@@ -26,7 +28,11 @@ export async function runMcpAdapter(options: McpAdapterOptions): Promise<void> {
   let startupFailure: string | undefined;
 
   try {
-    backendUrl = await ensureBackend({ dataDir: options.dataDir, port: options.port });
+    backendUrl = await ensureBackend({
+      dataDir: options.dataDir,
+      port: options.port,
+      host: options.host,
+    });
     console.error(`Blueprint MCP adapter ${version}: using backend ${backendUrl}`);
   } catch (error) {
     startupFailure = `Blueprint could not start: ${messageOf(error)}`;

@@ -26,6 +26,7 @@ const server = createServer((request, response) => {
         version,
         dataDir: resolved,
         dbPath: path.join(resolved, 'blueprint.db'),
+        host: '127.0.0.1',
         instance,
         pid: process.pid,
         startedAt,
