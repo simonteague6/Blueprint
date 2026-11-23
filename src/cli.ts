@@ -3,9 +3,8 @@ import { parseArgs } from 'node:util';
 import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
 import { backendLogPath } from './daemon/ownership.js';
 import { resolveDataDir } from './data-dir.js';
-import { SqliteLoadError } from './db/load.js';
 import { runMcpAdapter } from './mcp/adapter.js';
-import { DEFAULT_PORT, runServer } from './server/run.js';
+import { DEFAULT_PORT } from './server/config.js';
 import { version } from './version.js';
 
 const HELP = `Blueprint ${version}
@@ -57,6 +56,8 @@ async function main(): Promise<void> {
     const dataDir = resolveDataDir(values['data-dir']);
 
     if (command === '__serve' || values.foreground) {
+      // Lazy so the stdio MCP adapter never loads the backend's SQLite stack.
+      const { runServer } = await import('./server/run.js');
       await runServer({ dataDir, port });
       return;
     }
@@ -102,7 +103,8 @@ function parsePort(value: string | undefined): number | undefined {
 }
 
 main().catch((error: unknown) => {
-  if (error instanceof SqliteLoadError) {
+  // Matched by name so the SQLite-owned module stays out of the MCP adapter's import graph.
+  if (error instanceof Error && error.name === 'SqliteLoadError') {
     console.error(error.message);
   } else {
     console.error(`Blueprint failed: ${error instanceof Error ? error.message : String(error)}`);
