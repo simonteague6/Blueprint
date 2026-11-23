@@ -1,0 +1,26 @@
+# Optional development environment. See docs/docker.md.
+#   docker compose up --build
+services:
+  blueprint:
+    build: .
+    init: true
+    ports:
+      # Loopback only: the app must never be reachable from the LAN.
+      - '127.0.0.1:${BLUEPRINT_HOST_PORT:-4321}:4321'
+    volumes:
+      - blueprint-data:/data
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4321/api/status').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  blueprint-data:
