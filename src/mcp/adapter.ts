@@ -7,7 +7,15 @@ import { version } from '../version.js';
 
 const HTTP_TIMEOUT_MS = 2_000;
 
-const INSTRUCTIONS = `Blueprint is a local learning tracker that preserves a learner's direction, commitments, and self-reported knowledge. This MCP server is a thin local adapter over the one backend that owns the dataset; nothing leaves this machine. Tool contracts and full agent guidance are still being specified.`;
+const INSTRUCTIONS = `Blueprint is a local learning tracker that preserves a learner's career direction, goals, commitments, resources, and self-reported knowledge. Everything stays on the learner's machine. Work from what the learner tells you: read before suggesting changes, propose edits in plain language, and wait for their agreement before writing. Never infer proficiency from an unrelated mention. This note is the fallback for clients without the companion skill; tool descriptions carry the rest.`;
+
+const START_SESSION_PROMPT = `Start a Blueprint session.
+
+1. Call blueprint_status to confirm the local backend is running and to see which dataset it uses.
+2. Ask the learner what they want to work on, and read only what that request needs.
+3. Propose changes in plain language and wait for the learner's agreement before writing. Blueprint does not enforce consent on the server yet, so this is agent behavior, not a hard constraint.
+
+If the backend is stopped, tell the learner to run \`blueprint serve\` instead of retrying.`;
 
 const STOPPED_MESSAGE = 'Blueprint has stopped; run `blueprint serve` to restart it.';
 
@@ -51,7 +59,7 @@ export async function runMcpAdapter(options: McpAdapterOptions): Promise<void> {
 
   const server = new McpServer(
     { name: 'blueprint', version },
-    { instructions: INSTRUCTIONS, capabilities: { tools: {} } },
+    { instructions: INSTRUCTIONS, capabilities: { tools: {}, prompts: {} } },
   );
 
   server.registerTool(
@@ -76,6 +84,23 @@ export async function runMcpAdapter(options: McpAdapterOptions): Promise<void> {
         return toolError(STOPPED_MESSAGE);
       }
     },
+  );
+
+  server.registerPrompt(
+    'start_session',
+    {
+      title: 'Start a Blueprint session',
+      description:
+        'Start a Blueprint session: orient the agent, check the local backend, and agree on the first step with the learner.',
+    },
+    () => ({
+      messages: [
+        {
+          role: 'user',
+          content: { type: 'text' as const, text: START_SESSION_PROMPT },
+        },
+      ],
+    }),
   );
 
   await server.connect(new StdioServerTransport());

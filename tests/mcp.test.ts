@@ -145,6 +145,46 @@ describe('blueprint mcp', () => {
     expect(client.stderr).toContain('Blueprint MCP adapter');
   });
 
+  it('ships an instructions opening that stands alone in a short client window', async () => {
+    const dataDir = await temporaryDataDir();
+    const client = await adapter(dataDir);
+
+    const init = await client.initialize();
+    const { instructions } = init.result as { instructions: string };
+
+    // Codex keeps roughly the first 512 characters, so the opening must orient on its own.
+    expect(instructions.length).toBeLessThanOrEqual(512);
+    expect(instructions.trim()).toBe(instructions);
+    expect(instructions).toContain('Blueprint');
+    expect(instructions).toContain('local');
+    expect(instructions).toMatch(/propose|agree|consent/i);
+    expect(instructions).not.toMatch(/still being specified|TODO|placeholder/i);
+  });
+
+  it('registers an explicit-start prompt the learner can invoke', async () => {
+    const dataDir = await temporaryDataDir();
+    const client = await adapter(dataDir);
+    await client.initialize();
+
+    const listed = await client.listPrompts();
+    const prompts = (listed.result as { prompts: Array<{ name: string; description: string }> })
+      .prompts;
+    const start = prompts.find((prompt) => prompt.name === 'start_session');
+    expect(start).toBeDefined();
+    expect(start?.description).toMatch(/session|start/i);
+
+    const fetched = await client.getPrompt('start_session');
+    expect(fetched.error).toBeUndefined();
+    const messages = (
+      fetched.result as { messages: Array<{ role: string; content: { text: string } }> }
+    ).messages;
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages[0]?.role).toBe('user');
+    expect(messages[0]?.content.text).toContain('Blueprint');
+    expect(messages[0]?.content.text).toContain('blueprint_status');
+    expect(messages[0]?.content.text).toMatch(/ask|agree/i);
+  });
+
   it('shares one backend between two adapters running at once', async () => {
     const dataDir = await temporaryDataDir();
     const first = await adapter(dataDir);
