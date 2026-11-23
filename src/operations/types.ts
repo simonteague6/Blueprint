@@ -192,6 +192,44 @@ export interface ResourceItem {
   commitments: Array<{ id: string; title: string; role: 'main' | 'supporting' }>;
 }
 
+export interface CommitmentCounts {
+  planned: number;
+  active: number;
+  paused: number;
+  completed: number;
+  dropped: number;
+}
+
+export interface OverviewItem {
+  career_direction: string | null;
+  goals: {
+    total: number;
+    items: Array<{ id: string; title: string }>;
+  };
+  active_commitments: {
+    total: number;
+    items: CommitmentSummary[];
+  };
+  commitment_counts: CommitmentCounts;
+  periods: {
+    total: number;
+    current: {
+      total: number;
+      items: Array<{ id: string; name: string }>;
+    };
+    notice_count: number;
+  };
+  knowledge: {
+    total_topics: number;
+    total_roots: number;
+    roots: Array<{ id: string; name: string; proficiency: TopicProficiency | null }>;
+  };
+  resources: {
+    total: number;
+    evaluated: number;
+  };
+}
+
 export type ListResult<T> =
   | { items: T[]; read_token: string; next_cursor: string | null }
   | { error: OperationError };
@@ -208,6 +246,7 @@ export type PeriodListResult =
 
 /** The shared seam every read and write path uses. Later tickets extend this object. */
 export interface Operations {
+  getOverview(request?: unknown): ReadResult<OverviewItem>;
   getCareerDirection(): ReadResult<CareerDirectionItem>;
   listGoals(request?: unknown): ListResult<GoalSummary>;
   getGoal(id: unknown): ReadResult<GoalItem>;

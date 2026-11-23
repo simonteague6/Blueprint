@@ -83,6 +83,7 @@ import {
   type Coverage,
   type ReadTokenContext,
 } from './read-token.js';
+import { getOverview } from './overview.js';
 import {
   applyCreateTopic,
   applyDeleteTopic,
@@ -120,6 +121,7 @@ import {
   type GoalSummary,
   type ListResult,
   type Operations,
+  type OverviewItem,
   type PeriodItem,
   type PeriodListResult,
   type ReadResult,
@@ -179,6 +181,10 @@ export function createOperations(
   const context: ReadTokenContext = { datasetId: meta.datasetId, key };
 
   return {
+    getOverview(request?: unknown): ReadResult<OverviewItem> {
+      return getOverview(db, context, request, today);
+    },
+
     getCareerDirection(): ReadResult<CareerDirectionItem> {
       const row = db
         .select({
