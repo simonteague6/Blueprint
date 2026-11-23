@@ -54,6 +54,29 @@ export interface GoalItem extends GoalFields {
   commitments: Array<{ id: string; title: string }>;
 }
 
+export type TopicProficiency = 'none' | 'beginner' | 'intermediate' | 'advanced' | 'expert';
+
+export interface TopicSummary {
+  id: string;
+  name: string;
+  path: string;
+  proficiency: TopicProficiency | null;
+}
+
+export interface TopicReference {
+  id: string;
+  name: string;
+}
+
+export interface TopicItem {
+  id: string;
+  name: string;
+  proficiency: TopicProficiency | null;
+  parent: TopicReference | null;
+  children: TopicReference[];
+  commitments: Array<{ id: string; title: string }>;
+}
+
 export type ListResult<T> =
   | { items: T[]; read_token: string; next_cursor: string | null }
   | { error: OperationError };
@@ -63,6 +86,8 @@ export interface Operations {
   getCareerDirection(): ReadResult<CareerDirectionItem>;
   listGoals(request?: unknown): ListResult<GoalSummary>;
   getGoal(id: unknown): ReadResult<GoalItem>;
+  listTopics(request?: unknown): ListResult<TopicSummary>;
+  getTopic(id: unknown): ReadResult<TopicItem>;
   applyChanges(request: unknown): ApplyChangesResult;
 }
 
