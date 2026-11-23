@@ -1,0 +1,1006 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "b79e2f0f-9d79-4001-8cde-ad565a2145f2",
+  "prevId": "8680dc9a-6cd8-4703-9cd7-5f14d5c08f61",
+  "tables": {
+    "app_meta": {
+      "name": "app_meta",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "dataset_id": {
+          "name": "dataset_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "token_key": {
+          "name": "token_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "app_meta_singleton": {
+          "name": "app_meta_singleton",
+          "value": "\"app_meta\".\"id\" = 1"
+        }
+      }
+    },
+    "career_direction": {
+      "name": "career_direction",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "career_direction_singleton": {
+          "name": "career_direction_singleton",
+          "value": "\"career_direction\".\"id\" = 'career_direction'"
+        },
+        "career_direction_text_length": {
+          "name": "career_direction_text_length",
+          "value": "\"career_direction\".\"text\" is null or length(\"career_direction\".\"text\") <= 1000"
+        }
+      }
+    },
+    "commitment_goals": {
+      "name": "commitment_goals",
+      "columns": {
+        "commitment_id": {
+          "name": "commitment_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "goal_id": {
+          "name": "goal_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "commitment_goals_commitment_id_commitments_id_fk": {
+          "name": "commitment_goals_commitment_id_commitments_id_fk",
+          "tableFrom": "commitment_goals",
+          "tableTo": "commitments",
+          "columnsFrom": [
+            "commitment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "commitment_goals_goal_id_goals_id_fk": {
+          "name": "commitment_goals_goal_id_goals_id_fk",
+          "tableFrom": "commitment_goals",
+          "tableTo": "goals",
+          "columnsFrom": [
+            "goal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "commitment_goals_commitment_id_goal_id_pk": {
+          "columns": [
+            "commitment_id",
+            "goal_id"
+          ],
+          "name": "commitment_goals_commitment_id_goal_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "commitment_periods": {
+      "name": "commitment_periods",
+      "columns": {
+        "commitment_id": {
+          "name": "commitment_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "period_id": {
+          "name": "period_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "commitment_periods_commitment_id_commitments_id_fk": {
+          "name": "commitment_periods_commitment_id_commitments_id_fk",
+          "tableFrom": "commitment_periods",
+          "tableTo": "commitments",
+          "columnsFrom": [
+            "commitment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "commitment_periods_period_id_periods_id_fk": {
+          "name": "commitment_periods_period_id_periods_id_fk",
+          "tableFrom": "commitment_periods",
+          "tableTo": "periods",
+          "columnsFrom": [
+            "period_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "commitment_periods_commitment_id_period_id_pk": {
+          "columns": [
+            "commitment_id",
+            "period_id"
+          ],
+          "name": "commitment_periods_commitment_id_period_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "commitment_resources": {
+      "name": "commitment_resources",
+      "columns": {
+        "commitment_id": {
+          "name": "commitment_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "resource_id": {
+          "name": "resource_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "commitment_resources_one_main": {
+          "name": "commitment_resources_one_main",
+          "columns": [
+            "commitment_id"
+          ],
+          "isUnique": true,
+          "where": "\"commitment_resources\".\"role\" = 'main'"
+        }
+      },
+      "foreignKeys": {
+        "commitment_resources_commitment_id_commitments_id_fk": {
+          "name": "commitment_resources_commitment_id_commitments_id_fk",
+          "tableFrom": "commitment_resources",
+          "tableTo": "commitments",
+          "columnsFrom": [
+            "commitment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "commitment_resources_resource_id_resources_id_fk": {
+          "name": "commitment_resources_resource_id_resources_id_fk",
+          "tableFrom": "commitment_resources",
+          "tableTo": "resources",
+          "columnsFrom": [
+            "resource_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "commitment_resources_commitment_id_resource_id_pk": {
+          "columns": [
+            "commitment_id",
+            "resource_id"
+          ],
+          "name": "commitment_resources_commitment_id_resource_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "commitment_resources_role": {
+          "name": "commitment_resources_role",
+          "value": "\"commitment_resources\".\"role\" in ('main', 'supporting')"
+        }
+      }
+    },
+    "commitment_topics": {
+      "name": "commitment_topics",
+      "columns": {
+        "commitment_id": {
+          "name": "commitment_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "commitment_topics_commitment_id_commitments_id_fk": {
+          "name": "commitment_topics_commitment_id_commitments_id_fk",
+          "tableFrom": "commitment_topics",
+          "tableTo": "commitments",
+          "columnsFrom": [
+            "commitment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "commitment_topics_topic_id_topics_id_fk": {
+          "name": "commitment_topics_topic_id_topics_id_fk",
+          "tableFrom": "commitment_topics",
+          "tableTo": "topics",
+          "columnsFrom": [
+            "topic_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "commitment_topics_commitment_id_topic_id_pk": {
+          "columns": [
+            "commitment_id",
+            "topic_id"
+          ],
+          "name": "commitment_topics_commitment_id_topic_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "commitments": {
+      "name": "commitments",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'planned'"
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "resume_note": {
+          "name": "resume_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "workload": {
+          "name": "workload",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "started_date": {
+          "name": "started_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "finished_date": {
+          "name": "finished_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "course_code": {
+          "name": "course_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "credits": {
+          "name": "credits",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "commitments_type": {
+          "name": "commitments_type",
+          "value": "\"commitments\".\"type\" in ('university_course', 'course', 'certification', 'reading', 'video', 'practice', 'project')"
+        },
+        "commitments_state": {
+          "name": "commitments_state",
+          "value": "\"commitments\".\"state\" in ('planned', 'active', 'paused', 'completed', 'dropped')"
+        },
+        "commitments_workload": {
+          "name": "commitments_workload",
+          "value": "\"commitments\".\"workload\" is null or \"commitments\".\"workload\" in ('light', 'medium', 'heavy')"
+        },
+        "commitments_title_length": {
+          "name": "commitments_title_length",
+          "value": "length(\"commitments\".\"title\") between 1 and 140"
+        },
+        "commitments_title_single_line": {
+          "name": "commitments_title_single_line",
+          "value": "instr(title, char(10)) = 0 and instr(title, char(13)) = 0"
+        },
+        "commitments_scope_length": {
+          "name": "commitments_scope_length",
+          "value": "\"commitments\".\"scope\" is null or length(\"commitments\".\"scope\") <= 280"
+        },
+        "commitments_scope_single_line": {
+          "name": "commitments_scope_single_line",
+          "value": "\"commitments\".\"scope\" is null or (instr(scope, char(10)) = 0 and instr(scope, char(13)) = 0)"
+        },
+        "commitments_resume_note_length": {
+          "name": "commitments_resume_note_length",
+          "value": "\"commitments\".\"resume_note\" is null or length(\"commitments\".\"resume_note\") <= 280"
+        },
+        "commitments_resume_note_single_line": {
+          "name": "commitments_resume_note_single_line",
+          "value": "\"commitments\".\"resume_note\" is null or (instr(resume_note, char(10)) = 0 and instr(resume_note, char(13)) = 0)"
+        },
+        "commitments_course_code_length": {
+          "name": "commitments_course_code_length",
+          "value": "\"commitments\".\"course_code\" is null or length(\"commitments\".\"course_code\") <= 16"
+        },
+        "commitments_course_code_single_line": {
+          "name": "commitments_course_code_single_line",
+          "value": "\"commitments\".\"course_code\" is null or (instr(course_code, char(10)) = 0 and instr(course_code, char(13)) = 0)"
+        },
+        "commitments_credits_range": {
+          "name": "commitments_credits_range",
+          "value": "\"commitments\".\"credits\" is null or (typeof(\"commitments\".\"credits\") = 'integer' and \"commitments\".\"credits\" between 0 and 9900)"
+        },
+        "commitments_finished_date_state": {
+          "name": "commitments_finished_date_state",
+          "value": "\"commitments\".\"finished_date\" is null or \"commitments\".\"state\" in ('completed', 'dropped')"
+        },
+        "commitments_course_details_university_only": {
+          "name": "commitments_course_details_university_only",
+          "value": "\"commitments\".\"type\" = 'university_course' or (\"commitments\".\"course_code\" is null and \"commitments\".\"credits\" is null)"
+        },
+        "commitments_date_order": {
+          "name": "commitments_date_order",
+          "value": "\"commitments\".\"started_date\" is null or \"commitments\".\"finished_date\" is null or \"commitments\".\"started_date\" <= \"commitments\".\"finished_date\""
+        }
+      }
+    },
+    "evaluations": {
+      "name": "evaluations",
+      "columns": {
+        "resource_id": {
+          "name": "resource_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "review_date": {
+          "name": "review_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "verdict": {
+          "name": "verdict",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "prerequisites": {
+          "name": "prerequisites",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "overlap": {
+          "name": "overlap",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cost_time": {
+          "name": "cost_time",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "inspected": {
+          "name": "inspected",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "not_inspected": {
+          "name": "not_inspected",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revisit": {
+          "name": "revisit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evaluations_resource_id_resources_id_fk": {
+          "name": "evaluations_resource_id_resources_id_fk",
+          "tableFrom": "evaluations",
+          "tableTo": "resources",
+          "columnsFrom": [
+            "resource_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "evaluations_verdict_length": {
+          "name": "evaluations_verdict_length",
+          "value": "length(\"evaluations\".\"verdict\") <= 280"
+        },
+        "evaluations_prerequisites_length": {
+          "name": "evaluations_prerequisites_length",
+          "value": "length(\"evaluations\".\"prerequisites\") <= 280"
+        },
+        "evaluations_overlap_length": {
+          "name": "evaluations_overlap_length",
+          "value": "length(\"evaluations\".\"overlap\") <= 280"
+        },
+        "evaluations_cost_time_length": {
+          "name": "evaluations_cost_time_length",
+          "value": "length(\"evaluations\".\"cost_time\") <= 280"
+        },
+        "evaluations_not_inspected_length": {
+          "name": "evaluations_not_inspected_length",
+          "value": "length(\"evaluations\".\"not_inspected\") <= 280"
+        },
+        "evaluations_revisit_length": {
+          "name": "evaluations_revisit_length",
+          "value": "\"evaluations\".\"revisit\" is null or length(\"evaluations\".\"revisit\") <= 280"
+        },
+        "evaluations_inspected_shape": {
+          "name": "evaluations_inspected_shape",
+          "value": "json_valid(\"evaluations\".\"inspected\") and json_type(\"evaluations\".\"inspected\") = 'array' and json_array_length(\"evaluations\".\"inspected\") <= 5"
+        }
+      }
+    },
+    "goals": {
+      "name": "goals",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "specific": {
+          "name": "specific",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "measurable": {
+          "name": "measurable",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "achievable": {
+          "name": "achievable",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "relevant": {
+          "name": "relevant",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "target_timeframe": {
+          "name": "target_timeframe",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "goals_title_length": {
+          "name": "goals_title_length",
+          "value": "length(\"goals\".\"title\") between 1 and 140"
+        },
+        "goals_title_single_line": {
+          "name": "goals_title_single_line",
+          "value": "instr(title, char(10)) = 0 and instr(title, char(13)) = 0"
+        },
+        "goals_specific_length": {
+          "name": "goals_specific_length",
+          "value": "length(\"goals\".\"specific\") <= 280"
+        },
+        "goals_specific_single_line": {
+          "name": "goals_specific_single_line",
+          "value": "instr(specific, char(10)) = 0 and instr(specific, char(13)) = 0"
+        },
+        "goals_measurable_length": {
+          "name": "goals_measurable_length",
+          "value": "length(\"goals\".\"measurable\") <= 280"
+        },
+        "goals_measurable_single_line": {
+          "name": "goals_measurable_single_line",
+          "value": "instr(measurable, char(10)) = 0 and instr(measurable, char(13)) = 0"
+        },
+        "goals_achievable_length": {
+          "name": "goals_achievable_length",
+          "value": "length(\"goals\".\"achievable\") <= 280"
+        },
+        "goals_achievable_single_line": {
+          "name": "goals_achievable_single_line",
+          "value": "instr(achievable, char(10)) = 0 and instr(achievable, char(13)) = 0"
+        },
+        "goals_relevant_length": {
+          "name": "goals_relevant_length",
+          "value": "length(\"goals\".\"relevant\") <= 280"
+        },
+        "goals_relevant_single_line": {
+          "name": "goals_relevant_single_line",
+          "value": "instr(relevant, char(10)) = 0 and instr(relevant, char(13)) = 0"
+        },
+        "goals_target_timeframe_length": {
+          "name": "goals_target_timeframe_length",
+          "value": "length(\"goals\".\"target_timeframe\") <= 280"
+        },
+        "goals_target_timeframe_single_line": {
+          "name": "goals_target_timeframe_single_line",
+          "value": "instr(target_timeframe, char(10)) = 0 and instr(target_timeframe, char(13)) = 0"
+        }
+      }
+    },
+    "periods": {
+      "name": "periods",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "start_date": {
+          "name": "start_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "end_date": {
+          "name": "end_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "university": {
+          "name": "university",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "periods_name_unique": {
+          "name": "periods_name_unique",
+          "columns": [
+            "\"name\" COLLATE NOCASE"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "periods_name_length": {
+          "name": "periods_name_length",
+          "value": "length(trim(\"periods\".\"name\")) between 1 and 100"
+        },
+        "periods_name_single_line": {
+          "name": "periods_name_single_line",
+          "value": "instr(name, char(10)) = 0 and instr(name, char(13)) = 0"
+        },
+        "periods_date_order": {
+          "name": "periods_date_order",
+          "value": "\"periods\".\"end_date\" >= \"periods\".\"start_date\""
+        },
+        "periods_university_flag": {
+          "name": "periods_university_flag",
+          "value": "\"periods\".\"university\" in (0, 1)"
+        }
+      }
+    },
+    "resources": {
+      "name": "resources",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "saved_date": {
+          "name": "saved_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "resources_url_index": {
+          "name": "resources_url_index",
+          "columns": [
+            "url"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "resources_title_or_url": {
+          "name": "resources_title_or_url",
+          "value": "\"resources\".\"title\" is not null or \"resources\".\"url\" is not null"
+        },
+        "resources_title_length": {
+          "name": "resources_title_length",
+          "value": "\"resources\".\"title\" is null or length(\"resources\".\"title\") between 1 and 200"
+        },
+        "resources_title_single_line": {
+          "name": "resources_title_single_line",
+          "value": "\"resources\".\"title\" is null or (instr(title, char(10)) = 0 and instr(title, char(13)) = 0)"
+        },
+        "resources_url_length": {
+          "name": "resources_url_length",
+          "value": "\"resources\".\"url\" is null or length(\"resources\".\"url\") between 1 and 2048"
+        },
+        "resources_note_length": {
+          "name": "resources_note_length",
+          "value": "\"resources\".\"note\" is null or length(\"resources\".\"note\") <= 280"
+        },
+        "resources_note_single_line": {
+          "name": "resources_note_single_line",
+          "value": "\"resources\".\"note\" is null or (instr(note, char(10)) = 0 and instr(note, char(13)) = 0)"
+        }
+      }
+    },
+    "topics": {
+      "name": "topics",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "proficiency": {
+          "name": "proficiency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "topics_parent_name_unique": {
+          "name": "topics_parent_name_unique",
+          "columns": [
+            "coalesce(\"parent_id\", 0)",
+            "\"name\" COLLATE NOCASE"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "topics_parent_id_topics_id_fk": {
+          "name": "topics_parent_id_topics_id_fk",
+          "tableFrom": "topics",
+          "tableTo": "topics",
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "topics_name_length": {
+          "name": "topics_name_length",
+          "value": "length(trim(\"topics\".\"name\")) between 1 and 100"
+        },
+        "topics_name_single_line": {
+          "name": "topics_name_single_line",
+          "value": "instr(name, char(10)) = 0 and instr(name, char(13)) = 0"
+        },
+        "topics_proficiency": {
+          "name": "topics_proficiency",
+          "value": "\"topics\".\"proficiency\" is null or \"topics\".\"proficiency\" in ('none', 'beginner', 'intermediate', 'advanced', 'expert')"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {
+      "periods_name_unique": {
+        "columns": {
+          "\"name\" COLLATE NOCASE": {
+            "isExpression": true
+          }
+        }
+      },
+      "topics_parent_name_unique": {
+        "columns": {
+          "coalesce(\"parent_id\", 0)": {
+            "isExpression": true
+          },
+          "\"name\" COLLATE NOCASE": {
+            "isExpression": true
+          }
+        }
+      }
+    }
+  }
+}

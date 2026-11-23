@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openDataset, type Dataset } from '../src/db/database.js';
+import type { Operations } from '../src/operations/types.js';
 
 export const cliPath = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -54,6 +56,45 @@ export async function runCli(args: string[], options: CliOptions = {}): Promise<
       resolve({ code, stdout, stderr, output: stdout + stderr });
     });
   });
+}
+
+export interface TestDataset {
+  readonly dir: string;
+  readonly dbPath: string;
+  readonly operations: Operations;
+  /** Closes the dataset so a test can reopen the same file. */
+  close(): void;
+  /** Closes the dataset and deletes its temp directory. */
+  remove(): void;
+}
+
+/** Opens the real dataset lifecycle against a fresh file in a temp directory. */
+export function openTestDataset(
+  options: { dir?: string; migrationsFolder?: string } = {},
+): TestDataset {
+  const dir = options.dir ?? mkdtempSync(path.join(os.tmpdir(), 'blueprint-dataset-'));
+  const dbPath = path.join(dir, 'blueprint.db');
+  let dataset: Dataset | undefined = openDataset(dbPath, {
+    migrationsFolder: options.migrationsFolder,
+  });
+
+  return {
+    dir,
+    dbPath,
+    get operations() {
+      if (!dataset) throw new Error('The dataset is closed.');
+      return dataset.operations;
+    },
+    close: () => {
+      dataset?.close();
+      dataset = undefined;
+    },
+    remove: () => {
+      dataset?.close();
+      dataset = undefined;
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }
 
 export interface ServeProcess {
