@@ -24,7 +24,7 @@ describe('blueprint serve', () => {
     expect(serve.dbPath.startsWith(serve.dataDir + path.sep)).toBe(true);
     expect(existsSync(serve.dbPath)).toBe(true);
 
-    const sqlite = new Database(serve.dbPath, { readonly: true });
+    const sqlite = new Database(serve.dbPath);
     const tables = sqlite
       .prepare("select name from sqlite_master where type = 'table'")
       .all() as Array<{ name: string }>;

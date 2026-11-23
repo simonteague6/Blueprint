@@ -24,7 +24,7 @@ describe('loading the SQLite driver', () => {
     expect(caught).toBeInstanceOf(SqliteLoadError);
     const message = (caught as Error).message;
     expect(message).toContain('Blueprint could not load its SQLite driver');
-    expect(message).toContain('linux-x64');
+    expect(message).toContain(`${process.platform}-${process.arch}`);
     expect(message).toContain('npm rebuild better-sqlite3');
     expect(message).toContain('Cannot find module');
     expect((caught as Error).cause).toBe(cause);

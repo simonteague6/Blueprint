@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +25,9 @@ export interface ServeOptions {
 
 /** Starts the real CLI as a child process and waits for its printed URL. */
 export async function startServe(options: ServeOptions = {}): Promise<ServeProcess> {
+  if (!existsSync(cliPath)) {
+    throw new Error(`Missing ${cliPath}. Run "npm run build" before the process tests.`);
+  }
   const dataDir = options.dataDir ?? (await mkdtemp(path.join(os.tmpdir(), 'blueprint-test-')));
   const port = options.port ?? 0;
   const child = spawn(
