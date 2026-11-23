@@ -45,6 +45,12 @@ describe('blueprint serve', () => {
     expect(page).toContain('Blueprint');
     expect(page).toContain(packageVersion);
 
+    const assetPath = page.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+    expect(assetPath).toBeDefined();
+    const assetResponse = await serve.fetch(assetPath!);
+    expect(assetResponse.status).toBe(200);
+    expect(assetResponse.headers.get('content-type')).toContain('javascript');
+
     const clientRoute = await serve.fetch('/some/client/route');
     expect(clientRoute.status).toBe(200);
     expect(await clientRoute.text()).toContain('Blueprint');
