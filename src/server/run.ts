@@ -15,6 +15,7 @@ import {
 } from '../daemon/ownership.js';
 import { openDatabase } from '../db/database.js';
 import { type Status } from '../shared/status.js';
+import { sleep } from '../shared/sleep.js';
 import { version } from '../version.js';
 import { createApp } from './app.js';
 import { DEFAULT_PORT } from './config.js';
@@ -181,8 +182,4 @@ function listen(
     });
     server.once('error', onError);
   });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

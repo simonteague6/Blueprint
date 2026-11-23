@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { packageRoot } from '../paths.js';
+import { sleep } from '../shared/sleep.js';
 import {
   backendLogPath,
   inspectOwnership,
@@ -245,8 +246,4 @@ function logTail(logFile: string): string {
   } catch {
     return '(the backend wrote no log output)';
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
