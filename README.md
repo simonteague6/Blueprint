@@ -75,9 +75,8 @@ the current project's `opencode.json`. To edit configuration by hand, add this t
 ```
 
 Check it with `opencode mcp list`, or open OpenCode and inspect `/mcps`. The connection can take a
-moment after the background service starts; if the first list says no servers, run it again. The tool
-appears as `blueprint_blueprint_status` (or through Code Mode), and the prompt appears as
-`/blueprint:start_session`.
+moment after the background service starts; if the first list says no servers, run it again. Once
+connected, the `start_session` prompt appears as `/blueprint:start_session`.
 
 ### Claude Code
 
@@ -191,14 +190,21 @@ After registering, run this once to prove the connection is real:
 
 2. Restart the client, or start a new session.
 
-3. Ask the agent: **"Call the `blueprint_status` tool and tell me the version and data directory it
-   reports."** The call must succeed and report this package's version plus your data directory
-   (the platform default below, or the `--data-dir` you chose). If the backend was stopped, the
-   agent gets a clear "Blueprint has stopped" message instead of a hang.
+3. List MCP servers with the client you registered:
 
-4. If your client lists MCP prompts, invoke `start_session` (Claude Code:
-   `/mcp__blueprint__start_session`, OpenCode: `/blueprint:start_session`) and confirm the agent asks
-   what you want to work on.
+   ```sh
+   opencode mcp list    # OpenCode
+   claude mcp list      # Claude Code
+   codex mcp list       # Codex CLI
+   ```
+
+   Blueprint must appear connected. This is the same initialize and tools-list check the automated
+   test runs; if the first attempt says no servers, run it again after the background service
+   connects.
+
+4. Invoke the `start_session` prompt and confirm the agent asks what you want to work on (Claude
+   Code: `/mcp__blueprint__start_session`, OpenCode: `/blueprint:start_session`; Codex prompt
+   invocation is unverified).
 
 5. Stop the backend when finished:
 
@@ -209,7 +215,8 @@ After registering, run this once to prove the connection is real:
 The repository automates the same anchor: `npm test` includes `tests/install-surface.test.ts`, which
 asserts that `.agents/skills/blueprint/SKILL.md` exists with valid `name`/`description` frontmatter
 and that the documented `blueprint mcp` entry point completes a real MCP initialize, tools-list, and
-prompts-list handshake. The README and that test use the same paths and command.
+prompts-list handshake with `start_session` listed. The README and that test use the same paths and
+command.
 
 ## Consent, behavior, and enforcement
 
@@ -219,8 +226,8 @@ constraint: nothing in the current server can prove that you approved a particul
 itself has no standard "a human approved this exact write" primitive. A client's tool-permission
 prompt is policy from that client, not approval recorded by Blueprint.
 
-Server-side enforcement is a separate layer. The current MCP surface is read-only
-(`blueprint_status` only); write tools and their hard constraints, such as refusing stale writes and
+Server-side enforcement is a separate layer. The current MCP surface has no write tools (only a
+temporary status probe); write tools and their hard constraints, such as refusing stale writes and
 committing a batch atomically, arrive with the MCP surface. Even then, the server can enforce data
 integrity but cannot prove consent. Treat the propose-and-agree rule as something a well-behaved
 agent follows, not a guarantee.
@@ -300,8 +307,8 @@ temporary prefix and isolated client configuration:
 
 - `npm pack`, a temporary-prefix global install, and `blueprint --version` (a real `blueprint` bin
   symlink was created).
-- The MCP handshake through `blueprint mcp`: initialize, tools-list containing `blueprint_status`,
-  prompts-list containing `start_session`, and the companion skill file/frontmatter anchor.
+- The MCP handshake through `blueprint mcp`: initialize, tools-list, prompts-list containing
+  `start_session`, and the companion skill file/frontmatter anchor.
 - OpenCode 2.3.2: `opencode mcp add blueprint -- <bin> mcp` wrote the expected `opencode.json`
   (`mcp.servers.blueprint`, `type: "local"`), both project-scope and with `--global`, and
   `opencode mcp list` reported `✓ blueprint connected` once the background service finished

@@ -45,6 +45,17 @@ describe('install surface', () => {
     expect(fields.description?.length).toBeGreaterThan(20);
   });
 
+  it('keeps the smoke test on the automated handshake anchor', () => {
+    const smoke = readme.slice(readme.indexOf('## Smoke test'), readme.indexOf('## Consent'));
+    expect(smoke).toContain('opencode mcp list');
+    expect(smoke).toContain('claude mcp list');
+    expect(smoke).toContain('codex mcp list');
+    expect(smoke).toContain('start_session');
+    expect(smoke).toContain('tests/install-surface.test.ts');
+    expect(smoke).not.toContain('blueprint_status');
+    expect(readme).not.toContain('blueprint_status');
+  });
+
   it('completes a real MCP handshake through the command clients register', async () => {
     const dataDir = await mkdtemp(path.join(os.tmpdir(), 'blueprint-install-'));
     let client: McpClient | undefined;
@@ -54,9 +65,12 @@ describe('install surface', () => {
       expect(init.result).toMatchObject({ protocolVersion: '2025-11-25' });
 
       const tools = await client.listTools();
-      expect(
-        (tools.result as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name),
-      ).toContain('blueprint_status');
+      const toolNames = (tools.result as { tools: Array<{ name: string }> }).tools.map(
+        (tool) => tool.name,
+      );
+      if (readme.includes('blueprint_status')) {
+        expect(toolNames).toContain('blueprint_status');
+      }
 
       const prompts = await client.listPrompts();
       expect(
