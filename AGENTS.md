@@ -1,3 +1,7 @@
+## Development
+
+Run checks through the package scripts or `npx vp` so they use the repo's pinned Vite+ (`npm run check`, `npm test`, `npm run build`). A globally installed `vp` may be a different version.
+
 ## Agent skills
 
 ### Issue tracker
