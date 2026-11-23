@@ -12,14 +12,7 @@ import {
 } from '../db/schema.js';
 import { formatRecordId, type IdKind } from './ids.js';
 import { coveredRevisions, type Coverage } from './read-token.js';
-import {
-  bumpGoalRevision,
-  bumpPeriodRevision,
-  bumpResourceRevision,
-  bumpTopicRevision,
-  type BumpedRevisions,
-  type RevisionDatabase,
-} from './revisions.js';
+import { bumpRevision, type BumpedRevisions, type RevisionDatabase } from './revisions.js';
 import { writeError, type WriteError } from './types.js';
 
 export type LinkRole = 'main' | 'supporting';
@@ -225,16 +218,16 @@ export function writeCommitmentLinks(
   }
 
   for (const id of next.changed.goals) {
-    if (id > 0) bumpGoalRevision(db, resolve(id), bumped);
+    if (id > 0) bumpRevision(db, 'goal', resolve(id), bumped);
   }
   for (const id of next.changed.periods) {
-    if (id > 0) bumpPeriodRevision(db, resolve(id), bumped);
+    if (id > 0) bumpRevision(db, 'period', resolve(id), bumped);
   }
   for (const id of next.changed.topics) {
-    if (id > 0) bumpTopicRevision(db, resolve(id), bumped);
+    if (id > 0) bumpRevision(db, 'topic', resolve(id), bumped);
   }
   for (const id of next.changed.resources) {
-    if (id > 0) bumpResourceRevision(db, resolve(id), bumped);
+    if (id > 0) bumpRevision(db, 'resource', resolve(id), bumped);
   }
   const changed = Object.values(next.changed).some((ids) => ids.length > 0);
   return { changed };

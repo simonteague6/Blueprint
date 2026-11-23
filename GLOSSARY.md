@@ -40,6 +40,10 @@ _Avoid_: Other
 **Credits**:
 An optional university-course credit count. Unrecorded credits are unknown, not zero; a recorded zero is an explicit value.
 
+**University credits total**:
+The sum of recorded credits for the university courses in a university period, with a separate count of courses whose credits are unknown. Dropped courses count out, overlapping placements count each course once, and an unknown count is never treated as zero.
+_Avoid_: Credit estimate
+
 **Commitment scope**:
 The part of a course or other resource the learner intends to complete, such as selected chapters or modules. A commitment is completed when its scope is finished, not necessarily the whole resource.
 
@@ -54,6 +58,10 @@ _Avoid_: Capacity, difficulty, hours per week
 **Period**:
 A named stretch of time the learner defines, with a start and end date, such as a semester, a break, a quarter, or a month. Periods hold commitments, not goals. Periods may overlap, so a month can sit alongside the semester that contains it. There is only one kind of period: a semester is simply a period the learner named that way and placed university courses in. Blueprint imposes no calendar; a learner may define no periods at all.
 _Avoid_: Semester or term as the general word, time block
+
+**University period**:
+A period the learner marks as part of their university plan. The mark changes only what its read derives: the credit total for the university courses placed in it and the count of those whose credits are unrecorded. Its dates, name, and placements work like any other period.
+_Avoid_: Semester
 
 **Placement**:
 The learner's choice of when to work on a commitment, expressed by putting it in one or more periods. Placement is optional: a commitment with no period has no decided timing, and there is no catch-all "later" period.

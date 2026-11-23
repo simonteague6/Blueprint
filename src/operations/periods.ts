@@ -4,14 +4,17 @@ import { z } from 'zod';
 import { commitmentPeriods, commitments, periods } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
 import {
+  formatRecordId,
   idInputSchema,
   markRefCreated,
+  parseRecordId,
   requestIdOf,
   resolveIdInput,
   type IdInput,
   type RefTable,
 } from './ids.js';
-import { bumpCommitmentRevision, bumpPeriodRevision, type BumpedRevisions } from './revisions.js';
+import { bumpRevision, type BumpedRevisions } from './revisions.js';
+import { calendarDate } from './dates.js';
 import { paginate } from './cursor.js';
 import { noticeOf } from './notices.js';
 import {
@@ -24,6 +27,7 @@ import {
   writeError,
   type AppliedChange,
   type CommitmentState,
+  type CommitmentType,
   type PeriodFields,
   type PeriodItem,
   type PeriodListResult,
@@ -34,25 +38,7 @@ import {
 
 export type PeriodsDatabase = BetterSQLite3Database;
 
-const PERIOD_ID = /^period_([1-9]\d*)$/;
-const DATE_SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
-
-const daysInMonth = (year: number, month: number) => {
-  if (month === 2) return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
-  return [4, 6, 9, 11].includes(month) ? 30 : 31;
-};
-
-/** A real local calendar day, not just the YYYY-MM-DD shape. */
-function isCalendarDate(value: string): boolean {
-  const match = DATE_SHAPE.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  return year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
-}
 
 const name = z
   .string()
@@ -60,12 +46,6 @@ const name = z
   .transform((value) => value.trim())
   .refine((value) => value.length >= 1, 'name is required')
   .refine((value) => value.length <= 100, 'name must be at most 100 characters');
-
-const calendarDate = (field: string) =>
-  z
-    .string()
-    .regex(DATE_SHAPE, `${field} must be a calendar date in YYYY-MM-DD form`)
-    .refine(isCalendarDate, `${field} must be a real calendar date`);
 
 const periodDateOrder = {
   message: 'end_date must not be before start_date',
@@ -248,7 +228,7 @@ export function listPeriods(
 
   const result = {
     items: page.items.map((row) => ({
-      id: formatPeriodId(row.id),
+      id: formatRecordId('period', row.id),
       name: row.name,
       start_date: row.startDate,
       end_date: row.endDate,
@@ -258,7 +238,7 @@ export function listPeriods(
       context,
       page.items.map((row) => ({
         kind: 'period',
-        id: formatPeriodId(row.id),
+        id: formatRecordId('period', row.id),
         revision: row.revision,
       })),
     ),
@@ -294,7 +274,7 @@ export function getPeriod(
   id: unknown,
   today: Today,
 ): ReadResult<PeriodItem> {
-  const periodId = typeof id === 'string' ? parsePeriodId(id) : undefined;
+  const periodId = typeof id === 'string' ? parseRecordId('period', id) : undefined;
   if (periodId === undefined) return periodNotFound();
 
   const row = db.select().from(periods).where(eq(periods.id, periodId)).get();
@@ -318,15 +298,15 @@ export function getPeriod(
 
   const period = { startDate: row.startDate, endDate: row.endDate };
   const item: PeriodItem = {
-    id: formatPeriodId(row.id),
+    id: formatRecordId('period', row.id),
     name: row.name,
     start_date: row.startDate,
     end_date: row.endDate,
     university: row.university === 1,
     commitments: linked.map((commitment) => ({
-      id: `commitment_${commitment.id}`,
+      id: formatRecordId('commitment', commitment.id),
       title: commitment.title,
-      type: commitment.type,
+      type: commitment.type as CommitmentType,
       notice: noticeOf(commitment.state as CommitmentState, period, localToday),
       ...(commitment.type === 'university_course' ? { credits: commitment.credits } : {}),
     })),
@@ -347,7 +327,7 @@ export function getPeriod(
       { kind: 'period', id: item.id, revision: row.revision },
       ...linked.map((commitment) => ({
         kind: 'commitment',
-        id: `commitment_${commitment.id}`,
+        id: formatRecordId('commitment', commitment.id),
         revision: commitment.revision,
       })),
     ]),
@@ -383,7 +363,7 @@ export function applyCreatePeriod(
   return {
     change_index: index,
     ...(change.ref === undefined ? {} : { ref: change.ref }),
-    id: formatPeriodId(row.id),
+    id: formatRecordId('period', row.id),
   };
 }
 
@@ -400,7 +380,7 @@ export function checkPeriodFreshness(
   revision: number,
   index: number,
 ): WriteError | undefined {
-  const covered = coveredRevisions(coverage, 'period', formatPeriodId(periodId));
+  const covered = coveredRevisions(coverage, 'period', formatRecordId('period', periodId));
   if (!covered) return writeError(index, 'READ_REQUIRED', 'Read the period before changing it.');
   if (!covered.has(revision)) {
     return writeError(
@@ -510,7 +490,7 @@ export function applyUpdatePeriod(
   if (Object.keys(values).length === 0) return;
 
   db.update(periods).set(values).where(eq(periods.id, change.periodId)).run();
-  bumpPeriodRevision(db, change.periodId, bumped);
+  bumpRevision(db, 'period', change.periodId, bumped);
 }
 
 export function applyDeletePeriod(
@@ -524,7 +504,7 @@ export function applyDeletePeriod(
     .where(eq(commitmentPeriods.periodId, change.periodId))
     .all();
   db.delete(periods).where(eq(periods.id, change.periodId)).run();
-  for (const commitment of linked) bumpCommitmentRevision(db, commitment.id, bumped);
+  for (const commitment of linked) bumpRevision(db, 'commitment', commitment.id, bumped);
 }
 
 export function periodNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
@@ -533,15 +513,6 @@ export function periodNotFound(): { error: { code: 'NOT_FOUND'; message: string 
 
 function duplicateName(index: number, name: string): WriteError {
   return writeError(index, 'CONFLICT', `A period named "${name}" already exists.`);
-}
-
-function formatPeriodId(id: number): string {
-  return `period_${id}`;
-}
-
-function parsePeriodId(id: string): number | undefined {
-  const match = PERIOD_ID.exec(id);
-  return match ? Number(match[1]) : undefined;
 }
 
 function invalid(message: string | undefined, index: number) {

@@ -117,7 +117,7 @@ export interface PeriodSummary extends PeriodFields {
 export interface PeriodCommitmentReference {
   id: string;
   title: string;
-  type: string;
+  type: CommitmentType;
   notice: NoticeType | null;
   /** Present only on university-course references; null means unrecorded, not zero. */
   credits?: number | null;

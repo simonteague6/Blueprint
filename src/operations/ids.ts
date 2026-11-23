@@ -5,6 +5,9 @@ export const ID_KINDS = ['goal', 'commitment', 'period', 'resource', 'topic'] as
 
 export type IdKind = (typeof ID_KINDS)[number];
 
+/** The dataset's fixed singleton career-direction record. */
+export const CAREER_DIRECTION_ID = 'career_direction';
+
 const ID_PATTERNS: Record<IdKind, RegExp> = {
   goal: /^goal_([1-9]\d*)$/,
   commitment: /^commitment_([1-9]\d*)$/,
@@ -46,9 +49,20 @@ export function idInputSchema(kind: IdKind, message?: string) {
   ]);
 }
 
+export function recordIdPattern(kind: IdKind): RegExp {
+  return ID_PATTERNS[kind];
+}
+
 export function parseRecordId(kind: IdKind, text: string): number | undefined {
   const match = ID_PATTERNS[kind].exec(text);
   return match ? Number(match[1]) : undefined;
+}
+
+/** Parses an ID its caller already validated; a mismatch is a programming error. */
+export function requiredRecordId(kind: IdKind, text: string): number {
+  const id = parseRecordId(kind, text);
+  if (id === undefined) throw new Error(`Invalid ${kind} ID: ${text}`);
+  return id;
 }
 
 export function formatRecordId(kind: IdKind, id: number): string {
