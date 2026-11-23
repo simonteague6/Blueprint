@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
-import { defineConfig } from 'vite-plus';
+import { defineConfig, type PluginOption } from 'vite-plus';
 
 const { version } = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
@@ -8,7 +8,7 @@ const { version } = JSON.parse(
 
 export default defineConfig({
   plugins: [
-    react(),
+    react() as PluginOption,
     {
       name: 'blueprint-version-meta',
       transformIndexHtml(html) {

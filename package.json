@@ -21,7 +21,8 @@
     "test:docker": "node tests/docker-smoke.mjs",
     "lint": "vp lint",
     "fmt": "vp fmt",
-    "check": "vp check",
+    "typecheck": "tsc --noEmit",
+    "check": "vp check && npm run typecheck",
     "start": "node dist/cli.js serve"
   },
   "dependencies": {
