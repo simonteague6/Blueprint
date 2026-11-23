@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDataset, type Dataset } from '../src/db/database.js';
 import type { Operations } from '../src/operations/types.js';
+import type { Today } from '../src/shared/today.js';
 
 export const cliPath = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -70,12 +71,13 @@ export interface TestDataset {
 
 /** Opens the real dataset lifecycle against a fresh file in a temp directory. */
 export function openTestDataset(
-  options: { dir?: string; migrationsFolder?: string } = {},
+  options: { dir?: string; migrationsFolder?: string; today?: Today } = {},
 ): TestDataset {
   const dir = options.dir ?? mkdtempSync(path.join(os.tmpdir(), 'blueprint-dataset-'));
   const dbPath = path.join(dir, 'blueprint.db');
   let dataset: Dataset | undefined = openDataset(dbPath, {
     migrationsFolder: options.migrationsFolder,
+    today: options.today,
   });
 
   return {

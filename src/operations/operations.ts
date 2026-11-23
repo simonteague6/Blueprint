@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { appMeta, careerDirection } from '../db/schema.js';
+import type { Today } from '../shared/today.js';
 import {
   applyCreateGoal,
   applyDeleteGoal,
@@ -50,8 +51,16 @@ const setCareerDirectionSchema = z
 
 type ParsedChange = { op: 'set_career_direction'; text: string | null } | ParsedGoalChange;
 
+export interface OperationsOptions {
+  /** The learner's local calendar day. Tests pin it; serving uses the system clock. */
+  today?: Today;
+}
+
 /** Builds the operations object over an already migrated and bootstrapped dataset. */
-export function createOperations(sqlite: BetterSqlite3.Database): Operations {
+export function createOperations(
+  sqlite: BetterSqlite3.Database,
+  _options: OperationsOptions = {},
+): Operations {
   const db = drizzle(sqlite);
   const meta = db.select().from(appMeta).where(eq(appMeta.id, 1)).get();
   if (!meta) throw new Error('The dataset has no identity row.');

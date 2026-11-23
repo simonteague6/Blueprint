@@ -3,6 +3,7 @@ import type BetterSqlite3 from 'better-sqlite3';
 import { migrationsDir } from '../paths.js';
 import { createOperations } from '../operations/operations.js';
 import type { Operations } from '../operations/types.js';
+import type { Today } from '../shared/today.js';
 import { loadBetterSqlite3 } from './load.js';
 import { runMigrations } from './migrate.js';
 
@@ -15,6 +16,8 @@ export interface Dataset {
 
 export interface OpenDatasetOptions {
   migrationsFolder?: string;
+  /** The learner's local calendar day. Tests pin it; serving uses the system clock. */
+  today?: Today;
 }
 
 /** Opens, migrates, and bootstraps the dataset before any read or write is served. */
@@ -28,7 +31,7 @@ export function openDataset(dbPath: string, options: OpenDatasetOptions = {}): D
   try {
     runMigrations(sqlite, options.migrationsFolder ?? migrationsDir);
     bootstrap(sqlite);
-    const operations = createOperations(sqlite);
+    const operations = createOperations(sqlite, { today: options.today });
     let closed = false;
     return {
       path: dbPath,
