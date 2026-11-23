@@ -123,6 +123,29 @@ export interface PeriodItem extends PeriodSummary {
   commitments: PeriodCommitmentReference[];
 }
 
+export type TopicProficiency = 'none' | 'beginner' | 'intermediate' | 'advanced' | 'expert';
+
+export interface TopicSummary {
+  id: string;
+  name: string;
+  path: string;
+  proficiency: TopicProficiency | null;
+}
+
+export interface TopicReference {
+  id: string;
+  name: string;
+}
+
+export interface TopicItem {
+  id: string;
+  name: string;
+  proficiency: TopicProficiency | null;
+  parent: TopicReference | null;
+  children: TopicReference[];
+  commitments: Array<{ id: string; title: string }>;
+}
+
 export interface ResourceEvaluation {
   review_date: string;
   verdict: string;
@@ -165,6 +188,8 @@ export interface Operations {
   getCommitment(id: unknown): ReadResult<CommitmentItem>;
   listPeriods(request?: unknown): ListResult<PeriodSummary>;
   getPeriod(id: unknown): ReadResult<PeriodItem>;
+  listTopics(request?: unknown): ListResult<TopicSummary>;
+  getTopic(id: unknown): ReadResult<TopicItem>;
   listResources(request?: unknown): ListResult<ResourceSummary>;
   getResource(id: unknown): ReadResult<ResourceItem>;
   applyChanges(request: unknown): ApplyChangesResult;

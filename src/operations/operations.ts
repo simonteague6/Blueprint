@@ -68,6 +68,20 @@ import {
   type ReadTokenContext,
 } from './read-token.js';
 import {
+  applyCreateTopic,
+  applyDeleteTopic,
+  applyUpdateTopic,
+  checkTopicFreshness,
+  getTopic,
+  isTopicChange,
+  isTopicOp,
+  listTopics,
+  loadTopicRows,
+  parseTopicChange,
+  type ParsedTopicChange,
+  type TopicRow,
+} from './topics.js';
+import {
   writeError,
   type ApplyChangesResult,
   type CareerDirectionItem,
@@ -82,6 +96,8 @@ import {
   type ReadResult,
   type ResourceItem,
   type ResourceSummary,
+  type TopicItem,
+  type TopicSummary,
   type WriteError,
 } from './types.js';
 
@@ -102,6 +118,7 @@ type ParsedChange =
   | { op: 'set_career_direction'; text: string | null }
   | ParsedGoalChange
   | ParsedCommitmentChange
+  | ParsedTopicChange
   | ParsedPeriodChange
   | ParsedResourceChange;
 
@@ -167,6 +184,14 @@ export function createOperations(
 
     getPeriod(id: unknown): ReadResult<PeriodItem> {
       return getPeriod(db, context, id);
+    },
+
+    listTopics(request?: unknown): ListResult<TopicSummary> {
+      return listTopics(db, context, request);
+    },
+
+    getTopic(id: unknown): ReadResult<TopicItem> {
+      return getTopic(db, context, id);
     },
 
     listResources(request?: unknown): ListResult<ResourceSummary> {
@@ -247,98 +272,146 @@ export function createOperations(
         );
       }
 
-      return db.transaction((tx) => {
-        const freshness = checkFreshness(tx, parsed, coverage);
-        if (freshness) return failure(freshness);
+      try {
+        return db.transaction((tx) => {
+          const topicRows = parsed.some(isTopicChange) ? loadTopicRows(tx) : [];
+          const freshness = checkFreshness(tx, parsed, coverage, topicRows);
+          if (freshness) return failure(freshness);
 
-        const periodError = checkPeriodRules(
-          tx,
-          parsed.filter((change): change is ParsedPeriodChange => isPeriodOp(change.op)),
-        );
-        if (periodError) return failure(periodError);
+          const periodError = checkPeriodRules(
+            tx,
+            parsed.filter((change): change is ParsedPeriodChange => isPeriodOp(change.op)),
+          );
+          if (periodError) return failure(periodError);
 
-        const results = [];
-        const bumpedGoals = new Set<number>();
-        const bumpedCommitments = new Set<number>();
-        const bumpedPeriods = new Set<number>();
-        const bumpedResources = new Set<number>();
-        let careerBumped = false;
-        for (let index = 0; index < parsed.length; index += 1) {
-          const change = parsed[index];
-          switch (change.op) {
-            case 'set_career_direction':
-              tx.update(careerDirection)
-                .set({
-                  text: change.text,
-                  ...(careerBumped ? {} : { revision: sql`${careerDirection.revision} + 1` }),
-                })
-                .where(eq(careerDirection.id, CAREER_DIRECTION_ID))
-                .run();
-              careerBumped = true;
-              results.push({ change_index: index, id: CAREER_DIRECTION_ID });
-              break;
-            case 'create_goal':
-              results.push(applyCreateGoal(tx, change, index));
-              break;
-            case 'create_period':
-              results.push(applyCreatePeriod(tx, change, index));
-              break;
-            case 'create_commitment':
-              results.push(applyCreateCommitment(tx, change, index));
-              break;
-            case 'create_resource':
-              results.push(applyCreateResource(tx, change, index, today));
-              break;
-            case 'update_goal': {
-              const bump = !bumpedGoals.has(change.goalId);
-              bumpedGoals.add(change.goalId);
-              applyUpdateGoal(tx, change, bump);
-              results.push({ change_index: index, id: change.id });
-              break;
+          const results = [];
+          const bumpedGoals = new Set<number>();
+          const bumpedPeriods = new Set<number>();
+          const bumpedResources = new Set<number>();
+          const bumpedTopics = new Set<number>();
+          const bumpedCommitments = new Set<number>();
+          const preWriteTopics = new Map(topicRows.map((row) => [row.id, row]));
+          let careerBumped = false;
+          for (let index = 0; index < parsed.length; index += 1) {
+            const change = parsed[index];
+            switch (change.op) {
+              case 'set_career_direction':
+                tx.update(careerDirection)
+                  .set({
+                    text: change.text,
+                    ...(careerBumped ? {} : { revision: sql`${careerDirection.revision} + 1` }),
+                  })
+                  .where(eq(careerDirection.id, CAREER_DIRECTION_ID))
+                  .run();
+                careerBumped = true;
+                results.push({ change_index: index, id: CAREER_DIRECTION_ID });
+                break;
+              case 'create_goal':
+                results.push(applyCreateGoal(tx, change, index));
+                break;
+              case 'create_period':
+                results.push(applyCreatePeriod(tx, change, index));
+                break;
+              case 'create_commitment':
+                results.push(applyCreateCommitment(tx, change, index));
+                break;
+              case 'update_goal': {
+                const bump = !bumpedGoals.has(change.goalId);
+                bumpedGoals.add(change.goalId);
+                applyUpdateGoal(tx, change, bump);
+                results.push({ change_index: index, id: change.id });
+                break;
+              }
+              case 'delete_goal':
+                applyDeleteGoal(tx, change);
+                results.push({ change_index: index, id: change.id });
+                break;
+              case 'update_period': {
+                const bump = !bumpedPeriods.has(change.periodId);
+                bumpedPeriods.add(change.periodId);
+                applyUpdatePeriod(tx, change, bump);
+                results.push({ change_index: index, id: change.id });
+                break;
+              }
+              case 'update_commitment': {
+                const bump = !bumpedCommitments.has(change.commitmentId);
+                bumpedCommitments.add(change.commitmentId);
+                applyUpdateCommitment(tx, change, bump);
+                results.push({ change_index: index, id: change.id });
+                break;
+              }
+              case 'delete_period':
+                applyDeletePeriod(tx, change);
+                results.push({ change_index: index, id: change.id });
+                break;
+              case 'delete_commitment':
+                applyDeleteCommitment(tx, change);
+                results.push({ change_index: index, id: change.id });
+                break;
+              case 'create_resource':
+                results.push(applyCreateResource(tx, change, index, today));
+                break;
+              case 'update_resource': {
+                const bump = !bumpedResources.has(change.resourceId);
+                bumpedResources.add(change.resourceId);
+                applyUpdateResource(tx, change, bump);
+                results.push({ change_index: index, id: change.id });
+                break;
+              }
+              case 'delete_resource':
+                applyDeleteResource(tx, change);
+                results.push({ change_index: index, id: change.id });
+                break;
+              case 'create_topic': {
+                const outcome = applyCreateTopic(tx, change, index, bumpedTopics);
+                if ('error' in outcome) abort(outcome.error);
+                results.push(outcome.result);
+                break;
+              }
+              case 'update_topic': {
+                const outcome = applyUpdateTopic(tx, change, index, bumpedTopics);
+                if ('error' in outcome) abort(outcome.error);
+                results.push(outcome.result);
+                break;
+              }
+              case 'delete_topic': {
+                const outcome = applyDeleteTopic(
+                  tx,
+                  change,
+                  index,
+                  preWriteTopics,
+                  coverage,
+                  bumpedTopics,
+                  bumpedCommitments,
+                );
+                if ('error' in outcome) abort(outcome.error);
+                results.push(outcome.result);
+                break;
+              }
             }
-            case 'update_commitment': {
-              const bump = !bumpedCommitments.has(change.commitmentId);
-              bumpedCommitments.add(change.commitmentId);
-              applyUpdateCommitment(tx, change, bump);
-              results.push({ change_index: index, id: change.id });
-              break;
-            }
-            case 'update_period': {
-              const bump = !bumpedPeriods.has(change.periodId);
-              bumpedPeriods.add(change.periodId);
-              applyUpdatePeriod(tx, change, bump);
-              results.push({ change_index: index, id: change.id });
-              break;
-            }
-            case 'update_resource': {
-              const bump = !bumpedResources.has(change.resourceId);
-              bumpedResources.add(change.resourceId);
-              applyUpdateResource(tx, change, bump);
-              results.push({ change_index: index, id: change.id });
-              break;
-            }
-            case 'delete_goal':
-              applyDeleteGoal(tx, change);
-              results.push({ change_index: index, id: change.id });
-              break;
-            case 'delete_commitment':
-              applyDeleteCommitment(tx, change);
-              results.push({ change_index: index, id: change.id });
-              break;
-            case 'delete_period':
-              applyDeletePeriod(tx, change);
-              results.push({ change_index: index, id: change.id });
-              break;
-            case 'delete_resource':
-              applyDeleteResource(tx, change);
-              results.push({ change_index: index, id: change.id });
-              break;
           }
-        }
-        return { applied: true, results };
-      });
+          return { applied: true, results };
+        });
+      } catch (error) {
+        if (error instanceof WriteFailure) return failure(error.writeFailure);
+        throw error;
+      }
     },
   };
+}
+
+/**
+ * A failed change found after an earlier one wrote must roll the transaction back,
+ * so it travels as a thrown error that applyChanges turns back into its envelope.
+ */
+class WriteFailure extends Error {
+  constructor(readonly writeFailure: WriteError) {
+    super(writeFailure.message);
+  }
+}
+
+function abort(error: WriteError): never {
+  throw new WriteFailure(error);
 }
 
 /**
@@ -349,6 +422,7 @@ function checkFreshness(
   tx: GoalsDatabase,
   parsed: ParsedChange[],
   coverage: Coverage,
+  topicRows: readonly TopicRow[],
 ): WriteError | undefined {
   let careerRevision: number | undefined;
   if (parsed.some((change) => change.op === 'set_career_direction')) {
@@ -384,6 +458,11 @@ function checkFreshness(
           'The career direction changed since it was read. Read it again before retrying.',
         );
       }
+      continue;
+    }
+    if (isTopicChange(change)) {
+      const stale = checkTopicFreshness(topicRows, coverage, change, index);
+      if (stale) return stale;
       continue;
     }
     if (
@@ -522,6 +601,7 @@ function parseChange(
       : undefined;
   if (isGoalOp(op)) return parseGoalChange(change, index);
   if (isCommitmentOp(op)) return parseCommitmentChange(change, index);
+  if (isTopicOp(op)) return parseTopicChange(change, index);
   if (isPeriodOp(op)) return parsePeriodChange(change, index);
   if (isResourceOp(op)) return parseResourceChange(change, index);
   if (op !== 'set_career_direction') {
