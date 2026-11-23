@@ -1,0 +1,233 @@
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { packageRoot } from '../paths.js';
+import {
+  backendLogPath,
+  inspectOwnership,
+  isProcessAlive,
+  ownershipPath,
+  probeStatus,
+  readOwnership,
+  removeOwnership,
+  removeUnreadableOwnership,
+  urlForPort,
+} from './ownership.js';
+
+const cliEntry = path.join(packageRoot, 'dist', 'cli.js');
+const START_TIMEOUT_MS = 30_000;
+
+/**
+ * Ensures one backend owns the data directory and returns its URL.
+ * Starts a detached backend when none is healthy, otherwise reuses the running one.
+ */
+export async function ensureBackend(options: { dataDir: string; port?: number }): Promise<string> {
+  const { dataDir, port } = options;
+  mkdirSync(dataDir, { recursive: true });
+
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const state = await inspectOwnership(dataDir);
+    if (state.kind === 'running' && state.owner.port !== null) {
+      return urlForPort(state.owner.port);
+    }
+    // None or stale: our child will take over the claim.
+    if (state.kind === 'none' || state.kind === 'stale') break;
+    // Another start is in flight; give it a chance to become ready.
+    await sleep(100);
+  }
+
+  if (Date.now() >= deadline) {
+    const state = await inspectOwnership(dataDir);
+    if (state.kind === 'running' && state.owner.port !== null) {
+      return urlForPort(state.owner.port);
+    }
+    if (state.kind === 'starting') {
+      throw new Error(
+        `A Blueprint process (pid ${state.owner.pid}) already owns ${dataDir} but is not responding. ` +
+          `Run "blueprint stop" or see ${backendLogPath(dataDir)}.`,
+      );
+    }
+  }
+
+  return await spawnDetachedBackend(dataDir, port);
+}
+
+async function spawnDetachedBackend(dataDir: string, port: number | undefined): Promise<string> {
+  const logFile = backendLogPath(dataDir);
+  mkdirSync(path.dirname(logFile), { recursive: true });
+
+  const args = [cliEntry, '__serve', '--data-dir', dataDir];
+  if (port !== undefined) args.push('--port', String(port));
+
+  const log = openSync(logFile, 'a');
+  let child;
+  try {
+    child = spawn(process.execPath, args, {
+      detached: true,
+      stdio: ['ignore', log, log],
+      windowsHide: true,
+      env: { ...process.env, BLUEPRINT_DETACHED: '1' },
+    });
+  } finally {
+    closeSync(log);
+  }
+
+  let spawnError: Error | undefined;
+  let exitCode: number | null | undefined;
+  child.once('error', (error) => {
+    spawnError = error;
+  });
+  child.once('exit', (code) => {
+    exitCode = code;
+  });
+  child.unref();
+
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const state = await inspectOwnership(dataDir);
+    if (state.kind === 'running' && state.owner.port !== null) {
+      return urlForPort(state.owner.port);
+    }
+    if (spawnError) throw new Error(`Could not start the Blueprint backend: ${spawnError.message}`);
+    if (exitCode !== undefined) {
+      // A concurrent start may have won ownership while our child exited.
+      const concurrent = await inspectOwnership(dataDir);
+      if (concurrent.kind === 'running' && concurrent.owner.port !== null) {
+        return urlForPort(concurrent.owner.port);
+      }
+      throw new Error(
+        `Blueprint backend exited during startup (code ${exitCode}).\n${logTail(logFile)}`,
+      );
+    }
+    await sleep(100);
+  }
+
+  stopFailedStart(child.pid);
+  throw new Error(`Blueprint backend did not become ready.\n${logTail(logFile)}`);
+}
+
+function stopFailedStart(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    if (process.platform === 'win32') {
+      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+    } else {
+      process.kill(-pid, 'SIGKILL');
+    }
+  } catch {
+    // The process is already gone.
+  }
+}
+
+export interface StopResult {
+  stopped: boolean;
+  stale: boolean;
+  pid?: number;
+  url?: string;
+}
+
+/** Explicitly stops the dataset's owner. Safe to call when nothing runs. */
+export async function stopBackend(options: { dataDir: string }): Promise<StopResult> {
+  const { dataDir } = options;
+  if (!existsSync(ownershipPath(dataDir))) return { stopped: false, stale: false };
+
+  const owner = readOwnership(dataDir);
+  if (!owner) {
+    removeUnreadableOwnership(dataDir);
+    return { stopped: false, stale: true };
+  }
+
+  const status = owner.port === null ? null : await probeStatus(owner.port);
+  if (
+    status &&
+    (status.instance !== owner.instance ||
+      status.pid !== owner.pid ||
+      path.resolve(status.dataDir) !== path.resolve(dataDir))
+  ) {
+    // The port answers as another backend; never kill the stranger named by a stale record.
+    removeOwnership(dataDir, owner.instance);
+    return { stopped: false, stale: true };
+  }
+
+  if (!isProcessAlive(owner.pid)) {
+    removeOwnership(dataDir, owner.instance);
+    return { stopped: false, stale: true };
+  }
+
+  await terminate(owner.pid, owner.detached);
+  removeOwnership(dataDir, owner.instance);
+  return {
+    stopped: true,
+    stale: false,
+    pid: owner.pid,
+    ...(owner.port === null ? {} : { url: urlForPort(owner.port) }),
+  };
+}
+
+async function terminate(pid: number, detached: boolean): Promise<void> {
+  if (process.platform === 'win32') {
+    await taskkill(pid);
+  } else {
+    signal(pid, detached, 'SIGTERM');
+  }
+
+  if (await waitForExit(pid, 5_000)) return;
+
+  if (process.platform === 'win32') {
+    await taskkill(pid);
+  } else {
+    signal(pid, detached, 'SIGKILL');
+  }
+  await waitForExit(pid, 2_000);
+}
+
+function signal(pid: number, group: boolean, name: NodeJS.Signals): void {
+  try {
+    process.kill(group ? -pid : pid, name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    // Not a group leader (or already gone); try the process itself.
+    try {
+      process.kill(pid, name);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+function taskkill(pid: number): Promise<void> {
+  return new Promise((resolve) => {
+    const child = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.once('error', () => resolve());
+    child.once('exit', () => resolve());
+  });
+}
+
+async function waitForExit(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isProcessAlive(pid)) return true;
+    await sleep(50);
+  }
+  return !isProcessAlive(pid);
+}
+
+function logTail(logFile: string): string {
+  try {
+    const text = readFileSync(logFile, 'utf8').trim();
+    return text.slice(-4_000) || '(the backend wrote no log output)';
+  } catch {
+    return '(the backend wrote no log output)';
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

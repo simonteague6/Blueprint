@@ -1,6 +1,11 @@
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+/** Resolves a `--data-dir` override, or the OS default when none is given. */
+export function resolveDataDir(override?: string): string {
+  return override ? path.resolve(override) : defaultDataDir();
+}
+
 export interface DataDirOptions {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;

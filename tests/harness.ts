@@ -5,17 +5,67 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const cliPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'cli.js');
+export const cliPath = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'dist',
+  'cli.js',
+);
+
+export interface CliResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  output: string;
+}
+
+export interface CliOptions {
+  timeoutMs?: number;
+}
+
+/** Runs the installed CLI to completion and captures everything it printed. */
+export async function runCli(args: string[], options: CliOptions = {}): Promise<CliResult> {
+  if (!existsSync(cliPath)) {
+    throw new Error(`Missing ${cliPath}. Run "npm run build" before the process tests.`);
+  }
+  const child = spawn(process.execPath, [cliPath, ...args], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout?.on('data', (chunk) => {
+    stdout += String(chunk);
+  });
+  child.stderr?.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
+
+  return await new Promise<CliResult>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(
+        new Error(`blueprint ${args.join(' ')} did not exit in time. Output:\n${stdout}${stderr}`),
+      );
+    }, options.timeoutMs ?? 30_000);
+    timeout.unref();
+    child.once('error', reject);
+    child.once('exit', (code) => {
+      clearTimeout(timeout);
+      resolve({ code, stdout, stderr, output: stdout + stderr });
+    });
+  });
+}
 
 export interface ServeProcess {
   /** Loopback URL printed by the CLI. */
   readonly url: string;
   readonly dataDir: string;
   readonly dbPath: string;
-  /** Everything the process wrote to stdout or stderr so far. */
+  /** Everything the CLI wrote to stdout or stderr. */
   output(): string;
   fetch(pathname: string, init?: RequestInit): Promise<Response>;
-  stop(): Promise<void>;
+  /** Runs `blueprint stop` for this dataset. Idempotent. */
+  stop(): Promise<CliResult>;
 }
 
 export interface ServeOptions {
@@ -23,27 +73,50 @@ export interface ServeOptions {
   port?: number;
 }
 
-/** Starts the real CLI as a child process and waits for its printed URL. */
+/** Starts the real CLI against its own data dir and waits for the command to finish. */
 export async function startServe(options: ServeOptions = {}): Promise<ServeProcess> {
-  if (!existsSync(cliPath)) {
-    throw new Error(`Missing ${cliPath}. Run "npm run build" before the process tests.`);
-  }
   const dataDir = options.dataDir ?? (await mkdtemp(path.join(os.tmpdir(), 'blueprint-test-')));
-  const port = options.port ?? 0;
-  const child = spawn(
-    process.execPath,
-    [cliPath, 'serve', '--data-dir', dataDir, '--port', String(port)],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
-  );
+  const args = ['serve', '--data-dir', dataDir];
+  if (options.port !== undefined) args.push('--port', String(options.port));
 
-  let output = '';
-  let exited = false;
-  const exitPromise = new Promise<number | null>((resolve) => {
-    child.once('exit', (code) => {
-      exited = true;
-      resolve(code);
-    });
+  const result = await runCli(args, { timeoutMs: 45_000 });
+  const url = result.output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+  if (result.code !== 0 || !url) {
+    await runCli(['stop', '--data-dir', dataDir], { timeoutMs: 15_000 }).catch(() => undefined);
+    throw new Error(
+      `blueprint serve failed (exit ${result.code}) for ${dataDir}:\n${result.output}`,
+    );
+  }
+
+  return {
+    url,
+    dataDir,
+    dbPath: path.join(dataDir, 'blueprint.db'),
+    output: () => result.output,
+    fetch: (pathname, init) =>
+      fetch(new URL(pathname, url), { signal: AbortSignal.timeout(5_000), ...init }),
+    stop: () => runCli(['stop', '--data-dir', dataDir], { timeoutMs: 20_000 }),
+  };
+}
+
+export interface ForegroundProcess {
+  readonly url: string;
+  readonly dataDir: string;
+  readonly child: ChildProcess;
+  output(): string;
+  fetch(pathname: string, init?: RequestInit): Promise<Response>;
+  stop(): Promise<number | null>;
+}
+
+/** Runs `blueprint serve --foreground` attached, as a container or a terminal would. */
+export async function startForeground(options: ServeOptions = {}): Promise<ForegroundProcess> {
+  const dataDir = options.dataDir ?? (await mkdtemp(path.join(os.tmpdir(), 'blueprint-test-')));
+  const args = ['serve', '--foreground', '--data-dir', dataDir];
+  if (options.port !== undefined) args.push('--port', String(options.port));
+  const child = spawn(process.execPath, [cliPath, ...args], {
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let output = '';
   child.stdout?.on('data', (chunk) => {
     output += String(chunk);
   });
@@ -51,44 +124,62 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeProce
     output += String(chunk);
   });
 
-  const url = await waitForUrl(
-    () => output,
-    () => exited,
-    exitPromise,
-    child,
-  );
+  const url = await new Promise<string>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`blueprint serve --foreground did not print a URL:\n${output}`));
+    }, 20_000);
+    timeout.unref();
+    const poll = setInterval(() => {
+      const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+      if (match) {
+        clearInterval(poll);
+        clearTimeout(timeout);
+        resolve(match[0]);
+      }
+    }, 50);
+    child.once('exit', (code) => {
+      clearInterval(poll);
+      clearTimeout(timeout);
+      reject(new Error(`foreground backend exited early (${code}):\n${output}`));
+    });
+  });
 
   return {
     url,
     dataDir,
-    dbPath: path.join(dataDir, 'blueprint.db'),
+    child,
     output: () => output,
-    fetch: (pathname, init) => fetch(new URL(pathname, url), init),
-    stop: async () => {
-      if (!exited) {
-        child.kill('SIGTERM');
-        const timeout = setTimeout(() => child.kill('SIGKILL'), 5_000);
-        await exitPromise;
-        clearTimeout(timeout);
-      }
-    },
+    fetch: (pathname, init) =>
+      fetch(new URL(pathname, url), { signal: AbortSignal.timeout(5_000), ...init }),
+    stop: () =>
+      new Promise<number | null>((resolve) => {
+        if (child.exitCode !== null || child.signalCode !== null) return resolve(child.exitCode);
+        child.once('exit', (code) => resolve(code));
+        child.kill('SIGINT');
+      }),
   };
 }
 
-async function waitForUrl(
-  output: () => string,
-  exited: () => boolean,
-  exitPromise: Promise<number | null>,
-  child: ChildProcess,
-): Promise<string> {
-  const deadline = Date.now() + 20_000;
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+export async function waitFor<T>(
+  probe: () => T | undefined,
+  message: string,
+  timeoutMs = 10_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const match = output().match(/http:\/\/127\.0\.0\.1:\d+/);
-    if (match) return match[0];
-    if (exited()) break;
+    const value = probe();
+    if (value !== undefined) return value;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  child.kill('SIGKILL');
-  await exitPromise;
-  throw new Error(`blueprint serve did not print a URL. Output:\n${output()}`);
+  throw new Error(message);
 }
