@@ -315,5 +315,6 @@ describe('knowledge graph', () => {
     expect(graph.querySelectorAll('select')).toHaveLength(0);
     expect(graph.querySelectorAll('input')[0]?.getAttribute('type')).toBe('checkbox');
     expect(screen.getByLabelText('Hide unreported')).toBeTruthy();
+    expect(screen.queryByLabelText('New topic')).toBeNull();
   });
 });

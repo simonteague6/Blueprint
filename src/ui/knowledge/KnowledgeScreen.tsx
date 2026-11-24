@@ -146,52 +146,54 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
         </button>
       </div>
 
-      <form className="field-row" onSubmit={submit}>
-        <label htmlFor="new-topic">New topic</label>
-        <input
-          id="new-topic"
-          value={newName}
-          onChange={(event) => setNewName(event.target.value)}
-        />
-        <button type="submit">Add topic</button>
-      </form>
-
-      {addError ? (
-        <p className="knowledge-error" role="alert">
-          {addError}
-        </p>
-      ) : null}
-      {loadError && view === 'outline' ? (
-        <p className="knowledge-error" role="alert">
-          Could not load topics: {loadError}
-        </p>
-      ) : null}
-      {moveError ? (
-        <p className="knowledge-error" role="alert">
-          Could not move the topic: {moveError}
-        </p>
-      ) : null}
-
       {view === 'outline' ? (
-        roots === undefined ? null : roots.length === 0 ? (
-          <p className="knowledge-empty">No topics yet.</p>
-        ) : (
-          <ul className="outline">
-            {roots.map((topic) => (
-              <TopicLine
-                key={topic.id}
-                topic={topic}
-                expanded={expanded}
-                onToggle={toggle}
-                onSelect={setSelected}
-                onDragStart={(id) => {
-                  dragSource.current = id;
-                }}
-                onDrop={(targetId) => void moveTo(targetId)}
-              />
-            ))}
-          </ul>
-        )
+        <>
+          <form className="field-row" onSubmit={submit}>
+            <label htmlFor="new-topic">New topic</label>
+            <input
+              id="new-topic"
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+            />
+            <button type="submit">Add topic</button>
+          </form>
+
+          {addError ? (
+            <p className="knowledge-error" role="alert">
+              {addError}
+            </p>
+          ) : null}
+          {loadError ? (
+            <p className="knowledge-error" role="alert">
+              Could not load topics: {loadError}
+            </p>
+          ) : null}
+          {moveError ? (
+            <p className="knowledge-error" role="alert">
+              Could not move the topic: {moveError}
+            </p>
+          ) : null}
+
+          {roots === undefined ? null : roots.length === 0 ? (
+            <p className="knowledge-empty">No topics yet.</p>
+          ) : (
+            <ul className="outline">
+              {roots.map((topic) => (
+                <TopicLine
+                  key={topic.id}
+                  topic={topic}
+                  expanded={expanded}
+                  onToggle={toggle}
+                  onSelect={setSelected}
+                  onDragStart={(id) => {
+                    dragSource.current = id;
+                  }}
+                  onDrop={(targetId) => void moveTo(targetId)}
+                />
+              ))}
+            </ul>
+          )}
+        </>
       ) : (
         <KnowledgeGraph client={client} onChanged={refreshOutline} />
       )}
