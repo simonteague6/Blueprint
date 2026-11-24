@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { formatRecordId, type IdKind } from './ids.js';
 
 const FORMAT_VERSION = 1;
 const MAX_TOKEN_LENGTH = 64 * 1024;
@@ -33,6 +34,18 @@ export function signReadToken(context: ReadTokenContext, covers: CoveredRecord[]
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${encoded}.${signature(context, encoded)}`;
+}
+
+/** Signs the records one list page showed; every list shares this one cover block. */
+export function coverPage(
+  context: ReadTokenContext,
+  kind: IdKind,
+  page: ReadonlyArray<{ id: number; revision: number }>,
+): string {
+  return signReadToken(
+    context,
+    page.map((row) => ({ kind, id: formatRecordId(kind, row.id), revision: row.revision })),
+  );
 }
 
 /** Unions the coverage of every token, or rejects the set when any token is not genuine. */

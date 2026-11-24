@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import type { ListCommitmentsRequest } from '../src/operations/commitments.js';
 import type { Operations } from '../src/operations/types.js';
 import { fixedToday } from '../src/shared/today.js';
 import { openTestDataset, type TestDataset } from './harness.js';
+import { listCommitments, readCommitment } from './helpers.js';
 
 const minimal = { title: 'Finish the database course', type: 'course' };
 
@@ -14,18 +16,6 @@ function createCommitment(
     read_tokens: [],
     changes: [{ op: 'create_commitment', data, ...extra }],
   });
-}
-
-function readCommitment(operations: Operations, id: string) {
-  const result = operations.getCommitment(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function listCommitments(operations: Operations, request: Record<string, unknown> = {}) {
-  const result = operations.listCommitments(request);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
 }
 
 const emptyReferences = { goals: [], periods: [], topics: [], resources: [], notices: [] };
@@ -368,7 +358,7 @@ describe('commitments', () => {
       state: 'planned',
     });
 
-    const ids = (request: Record<string, unknown>) =>
+    const ids = (request: ListCommitmentsRequest) =>
       listCommitments(dataset!.operations, request).items.map((item) => item.id);
 
     expect(ids({})).toEqual([
@@ -405,10 +395,10 @@ describe('commitments', () => {
 
     createCommitment(dataset.operations);
 
-    const second = listCommitments(dataset.operations, { limit: 2, cursor: first.next_cursor });
+    const second = listCommitments(dataset.operations, { limit: 2, cursor: first.next_cursor! });
     expect(second.items.map((item) => item.id)).toEqual(['commitment_3', 'commitment_4']);
 
-    const third = listCommitments(dataset.operations, { limit: 2, cursor: second.next_cursor });
+    const third = listCommitments(dataset.operations, { limit: 2, cursor: second.next_cursor! });
     expect(third.items.map((item) => item.id)).toEqual(['commitment_5', 'commitment_6']);
     expect(third.next_cursor).toBeNull();
   });
@@ -455,13 +445,13 @@ describe('commitments', () => {
     expect(backend.next_cursor).toEqual(expect.any(String));
 
     for (const request of [
-      { query: 'frontend', cursor: backend.next_cursor },
-      { cursor: backend.next_cursor },
-      { type: 'course', cursor: backend.next_cursor },
-      { query: 'backend', state: 'active', cursor: backend.next_cursor },
+      { query: 'frontend', cursor: backend.next_cursor! },
+      { cursor: backend.next_cursor! },
+      { type: 'course', cursor: backend.next_cursor! },
+      { query: 'backend', state: 'active', cursor: backend.next_cursor! },
       { cursor: 'junk' },
     ]) {
-      expect(dataset.operations.listCommitments(request)).toMatchObject({
+      expect(dataset.operations.listCommitments(request as ListCommitmentsRequest)).toMatchObject({
         error: { code: 'INVALID_CURSOR' },
       });
     }
@@ -481,7 +471,7 @@ describe('commitments', () => {
       { resource_id: 4 },
       { topic_id: 'topic_01' },
     ]) {
-      expect(dataset.operations.listCommitments(request)).toMatchObject({
+      expect(dataset.operations.listCommitments(request as ListCommitmentsRequest)).toMatchObject({
         error: { code: 'VALIDATION_ERROR' },
       });
     }
@@ -909,6 +899,7 @@ describe('commitments', () => {
     expect(dataset.operations.getCommitment('goal_1')).toEqual({
       error: { code: 'NOT_FOUND', message: 'This commitment no longer exists.' },
     });
+    // @ts-expect-error a number is not a commitment ID
     expect(dataset.operations.getCommitment(5)).toEqual({
       error: { code: 'NOT_FOUND', message: 'This commitment no longer exists.' },
     });

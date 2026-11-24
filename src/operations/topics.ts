@@ -8,7 +8,7 @@ import {
   idInputSchema,
   markRefCreated,
   parseRecordId,
-  recordIdPattern,
+  recordIdSchema,
   requestIdOf,
   requiredRecordId,
   resolveIdInput,
@@ -16,8 +16,8 @@ import {
   type RefTable,
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
-import { paginate } from './cursor.js';
-import { signReadToken, type Coverage, type ReadTokenContext } from './read-token.js';
+import { paginateRequest } from './cursor.js';
+import { coverPage, signReadToken, type Coverage, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
@@ -57,9 +57,7 @@ const name = z
 const proficiency = z.enum(['none', 'beginner', 'intermediate', 'advanced', 'expert']).nullable();
 
 const writeParentId = idInputSchema('topic', 'parent_id must be a topic ID such as topic_1');
-const readParentId = z
-  .string()
-  .regex(recordIdPattern('topic'), 'parent_id must be a topic ID such as topic_1');
+const readParentId = recordIdSchema('topic', 'parent_id must be a topic ID such as topic_1');
 
 const createTopicChange = z
   .object({
@@ -96,7 +94,10 @@ const deleteTopicChange = z
   })
   .strict();
 
-const listTopicsRequest = z
+export const topicIdSchema = recordIdSchema('topic', TOPIC_ID_MESSAGE);
+export type TopicId = z.infer<typeof topicIdSchema>;
+
+export const listTopicsRequest = z
   .object({
     parent_id: readParentId.optional(),
     subtree_id: readParentId.optional(),
@@ -108,6 +109,8 @@ const listTopicsRequest = z
   .refine((value) => !(value.parent_id !== undefined && value.subtree_id !== undefined), {
     message: 'parent_id and subtree_id cannot be used together',
   });
+
+export type ListTopicsRequest = z.infer<typeof listTopicsRequest>;
 
 export type RawTopicChange =
   | {
@@ -250,7 +253,7 @@ export function resolveTopicChange(
 export function listTopics(
   db: TopicsDatabase,
   context: ReadTokenContext,
-  request: unknown,
+  request?: ListTopicsRequest,
 ): ListResult<TopicSummary> {
   const parsed = listTopicsRequest.safeParse(request === undefined ? {} : request);
   if (!parsed.success) {
@@ -283,17 +286,7 @@ export function listTopics(
     scoped = scoped.filter((row) => row.name.toLowerCase().includes(search));
   }
 
-  const filters: Record<string, string> = {};
-  if (parsed.data.parent_id !== undefined) filters.parent_id = parsed.data.parent_id;
-  if (parsed.data.subtree_id !== undefined) filters.subtree_id = parsed.data.subtree_id;
-  if (parsed.data.query !== undefined) filters.query = parsed.data.query;
-
-  const page = paginate(scoped, {
-    collection: 'topic',
-    query: filters,
-    limit: parsed.data.limit,
-    cursor: parsed.data.cursor,
-  });
+  const page = paginateRequest(scoped, 'topic', parsed.data);
   if ('error' in page) return page;
 
   return {
@@ -303,14 +296,7 @@ export function listTopics(
       path: pathOf(byId, row.id),
       proficiency: row.proficiency as TopicProficiency | null,
     })),
-    read_token: signReadToken(
-      context,
-      page.items.map((row) => ({
-        kind: 'topic',
-        id: formatRecordId('topic', row.id),
-        revision: row.revision,
-      })),
-    ),
+    read_token: coverPage(context, 'topic', page.items),
     next_cursor: page.next_cursor,
   };
 }
@@ -319,7 +305,7 @@ export function listTopics(
 export function getTopic(
   db: TopicsDatabase,
   context: ReadTokenContext,
-  id: unknown,
+  id: TopicId,
 ): ReadResult<TopicItem> {
   if (typeof id !== 'string') return topicNotFound();
   const topicId = parseRecordId('topic', id);

@@ -18,7 +18,9 @@ import {
   parseCommitmentChange,
   resolveCommitmentChange,
   type CommitmentEffective,
+  type CommitmentId,
   type CommitmentSnapshot,
+  type ListCommitmentsRequest,
   type ParsedCommitmentChange,
   type RawCommitmentChange,
 } from './commitments.js';
@@ -41,6 +43,8 @@ import {
   parseGoalChange,
   resolveGoalChange,
   type GoalsDatabase,
+  type GoalId,
+  type ListGoalsRequest,
   type ParsedGoalChange,
   type RawGoalChange,
 } from './goals.js';
@@ -55,7 +59,9 @@ import {
   parsePeriodChange,
   periodSnapshot,
   resolvePeriodChange,
+  type ListPeriodsRequest,
   type ParsedPeriodChange,
+  type PeriodId,
   type RawPeriodChange,
 } from './periods.js';
 import {
@@ -68,12 +74,14 @@ import {
   parseResourceChange,
   resolveResourceChange,
   resourceSnapshot,
+  type ListResourcesRequest,
   type ParsedResourceChange,
   type RawResourceChange,
+  type ResourceId,
   type ResourceSnapshot,
 } from './resources.js';
 import { readCoverage, signReadToken, type Coverage, type ReadTokenContext } from './read-token.js';
-import { getOverview } from './overview.js';
+import { getOverview, type OverviewRequest } from './overview.js';
 import {
   applyCreateTopic,
   applyDeleteTopic,
@@ -87,8 +95,10 @@ import {
   loadTopicRows,
   parseTopicChange,
   resolveTopicChange,
+  type ListTopicsRequest,
   type ParsedTopicChange,
   type RawTopicChange,
+  type TopicId,
   type TopicRow,
 } from './topics.js';
 import {
@@ -135,6 +145,20 @@ const setCareerDirectionSchema = z
   })
   .strict();
 
+/**
+ * Declares the writer envelope for every surface. The checks below stay hand-written
+ * because their order and messages are part of the contract; the schema names the
+ * shape without replacing the runtime validator.
+ */
+export const applyChangesRequest = z
+  .object({
+    read_tokens: z.array(z.string()),
+    changes: z.array(z.unknown()).min(1),
+  })
+  .strict();
+
+export type ApplyChangesRequest = z.infer<typeof applyChangesRequest>;
+
 type RawChange =
   | { op: 'set_career_direction'; text: string | null }
   | RawGoalChange
@@ -171,7 +195,7 @@ export function createOperations(
   const context: ReadTokenContext = { datasetId: meta.datasetId, key };
 
   return {
-    getOverview(request?: unknown): ReadResult<OverviewItem> {
+    getOverview(request?: OverviewRequest): ReadResult<OverviewItem> {
       return getOverview(db, context, request, today);
     },
 
@@ -195,47 +219,47 @@ export function createOperations(
       };
     },
 
-    listGoals(request?: unknown): ListResult<GoalSummary> {
+    listGoals(request?: ListGoalsRequest): ListResult<GoalSummary> {
       return listGoals(db, context, request);
     },
 
-    getGoal(id: unknown): ReadResult<GoalItem> {
+    getGoal(id: GoalId): ReadResult<GoalItem> {
       return getGoal(db, context, id);
     },
 
-    listCommitments(request?: unknown): ListResult<CommitmentSummary> {
+    listCommitments(request?: ListCommitmentsRequest): ListResult<CommitmentSummary> {
       return listCommitments(db, context, request);
     },
 
-    getCommitment(id: unknown): ReadResult<CommitmentItem> {
+    getCommitment(id: CommitmentId): ReadResult<CommitmentItem> {
       return getCommitment(db, context, id, today);
     },
 
-    listPeriods(request?: unknown): PeriodListResult {
+    listPeriods(request?: ListPeriodsRequest): PeriodListResult {
       return listPeriods(db, context, request, today);
     },
 
-    getPeriod(id: unknown): ReadResult<PeriodItem> {
+    getPeriod(id: PeriodId): ReadResult<PeriodItem> {
       return getPeriod(db, context, id, today);
     },
 
-    listTopics(request?: unknown): ListResult<TopicSummary> {
+    listTopics(request?: ListTopicsRequest): ListResult<TopicSummary> {
       return listTopics(db, context, request);
     },
 
-    getTopic(id: unknown): ReadResult<TopicItem> {
+    getTopic(id: TopicId): ReadResult<TopicItem> {
       return getTopic(db, context, id);
     },
 
-    listResources(request?: unknown): ListResult<ResourceSummary> {
+    listResources(request?: ListResourcesRequest): ListResult<ResourceSummary> {
       return listResources(db, context, request);
     },
 
-    getResource(id: unknown): ReadResult<ResourceItem> {
+    getResource(id: ResourceId): ReadResult<ResourceItem> {
       return getResource(db, context, id);
     },
 
-    applyChanges(request: unknown): ApplyChangesResult {
+    applyChanges(request: ApplyChangesRequest): ApplyChangesResult {
       if (typeof request !== 'object' || request === null || Array.isArray(request)) {
         return failure(writeError(null, 'VALIDATION_ERROR', 'The request must be an object.'));
       }

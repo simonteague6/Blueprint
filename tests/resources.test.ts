@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { fixedToday } from '../src/shared/today.js';
+import type { ListResourcesRequest } from '../src/operations/resources.js';
 import type { Operations } from '../src/operations/types.js';
 import { openTestDataset, type TestDataset } from './harness.js';
+import { ids, listResources, readResource } from './helpers.js';
 
 const today = fixedToday('2026-03-04');
 
@@ -14,22 +16,6 @@ function createResource(
     read_tokens: [],
     changes: [{ op: 'create_resource', data, ...extra }],
   });
-}
-
-function readResource(operations: Operations, id: string) {
-  const result = operations.getResource(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function listResources(operations: Operations, request: Record<string, unknown> = {}) {
-  const result = operations.listResources(request);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function resourceIds(items: Array<{ id: string }>) {
-  return items.map((item) => item.id);
 }
 
 const sampleEvaluation = {
@@ -144,9 +130,7 @@ describe('resource capture', () => {
     expect(createResource(dataset.operations)).toMatchObject({ applied: true });
     expect(createResource(dataset.operations)).toMatchObject({ applied: true });
     expect(
-      resourceIds(
-        listResources(dataset.operations, { url: 'https://example.com/databases' }).items,
-      ),
+      ids(listResources(dataset.operations, { url: 'https://example.com/databases' }).items),
     ).toEqual(['resource_1', 'resource_2']);
 
     const read = readResource(dataset.operations, 'resource_1');
@@ -247,13 +231,9 @@ describe('resource reads', () => {
     createResource(dataset.operations, { title: 'Backendless reading' });
     createResource(dataset.operations, { url: 'https://example.com/databases' });
 
-    expect(resourceIds(listResources(dataset.operations, { query: 'data' }).items)).toEqual([
-      'resource_1',
-    ]);
-    expect(resourceIds(listResources(dataset.operations, { query: 'DATA' }).items)).toEqual([
-      'resource_1',
-    ]);
-    expect(resourceIds(listResources(dataset.operations, { query: 'endles' }).items)).toEqual([
+    expect(ids(listResources(dataset.operations, { query: 'data' }).items)).toEqual(['resource_1']);
+    expect(ids(listResources(dataset.operations, { query: 'DATA' }).items)).toEqual(['resource_1']);
+    expect(ids(listResources(dataset.operations, { query: 'endles' }).items)).toEqual([
       'resource_2',
     ]);
     expect(listResources(dataset.operations, { query: 'missing' }).items).toEqual([]);
@@ -267,9 +247,7 @@ describe('resource reads', () => {
     createResource(dataset.operations, { url: 'HTTP://EXAMPLE.COM/DATABASES' });
 
     expect(
-      resourceIds(
-        listResources(dataset.operations, { url: 'https://example.com/databases' }).items,
-      ),
+      ids(listResources(dataset.operations, { url: 'https://example.com/databases' }).items),
     ).toEqual(['resource_1', 'resource_2']);
     expect(listResources(dataset.operations, { url: 'example.com/databases' }).items).toEqual([]);
   });
@@ -293,16 +271,13 @@ describe('resource reads', () => {
       }),
     ).toMatchObject({ applied: true });
 
-    expect(resourceIds(listResources(dataset.operations, { evaluated: true }).items)).toEqual([
+    expect(ids(listResources(dataset.operations, { evaluated: true }).items)).toEqual([
       'resource_1',
     ]);
-    expect(resourceIds(listResources(dataset.operations, { evaluated: false }).items)).toEqual([
+    expect(ids(listResources(dataset.operations, { evaluated: false }).items)).toEqual([
       'resource_2',
     ]);
-    expect(resourceIds(listResources(dataset.operations).items)).toEqual([
-      'resource_1',
-      'resource_2',
-    ]);
+    expect(ids(listResources(dataset.operations).items)).toEqual(['resource_1', 'resource_2']);
   });
 
   it('pages resources in ID order with the shared keyset cursor', () => {
@@ -310,15 +285,15 @@ describe('resource reads', () => {
     for (let index = 1; index <= 5; index += 1) createResource(dataset.operations);
 
     const first = listResources(dataset.operations, { limit: 2 });
-    expect(resourceIds(first.items)).toEqual(['resource_1', 'resource_2']);
+    expect(ids(first.items)).toEqual(['resource_1', 'resource_2']);
     expect(first.next_cursor).toEqual(expect.any(String));
     expect(first.read_token).toEqual(expect.any(String));
 
-    const second = listResources(dataset.operations, { limit: 2, cursor: first.next_cursor });
-    expect(resourceIds(second.items)).toEqual(['resource_3', 'resource_4']);
+    const second = listResources(dataset.operations, { limit: 2, cursor: first.next_cursor! });
+    expect(ids(second.items)).toEqual(['resource_3', 'resource_4']);
 
-    const third = listResources(dataset.operations, { limit: 2, cursor: second.next_cursor });
-    expect(resourceIds(third.items)).toEqual(['resource_5']);
+    const third = listResources(dataset.operations, { limit: 2, cursor: second.next_cursor! });
+    expect(ids(third.items)).toEqual(['resource_5']);
     expect(third.next_cursor).toBeNull();
   });
 
@@ -327,15 +302,15 @@ describe('resource reads', () => {
     for (let index = 1; index <= 4; index += 1) createResource(dataset.operations);
 
     const first = listResources(dataset.operations, { limit: 2 });
-    expect(resourceIds(first.items)).toEqual(['resource_1', 'resource_2']);
+    expect(ids(first.items)).toEqual(['resource_1', 'resource_2']);
 
     createResource(dataset.operations);
 
-    const second = listResources(dataset.operations, { limit: 2, cursor: first.next_cursor });
-    expect(resourceIds(second.items)).toEqual(['resource_3', 'resource_4']);
+    const second = listResources(dataset.operations, { limit: 2, cursor: first.next_cursor! });
+    expect(ids(second.items)).toEqual(['resource_3', 'resource_4']);
 
-    const third = listResources(dataset.operations, { limit: 2, cursor: second.next_cursor });
-    expect(resourceIds(third.items)).toEqual(['resource_5']);
+    const third = listResources(dataset.operations, { limit: 2, cursor: second.next_cursor! });
+    expect(ids(third.items)).toEqual(['resource_5']);
     expect(third.next_cursor).toBeNull();
   });
 
@@ -349,10 +324,10 @@ describe('resource reads', () => {
     expect(database.next_cursor).toEqual(expect.any(String));
 
     expect(
-      dataset.operations.listResources({ query: 'frontend', cursor: database.next_cursor }),
+      dataset.operations.listResources({ query: 'frontend', cursor: database.next_cursor! }),
     ).toMatchObject({ error: { code: 'INVALID_CURSOR' } });
     expect(
-      dataset.operations.listResources({ evaluated: false, cursor: database.next_cursor }),
+      dataset.operations.listResources({ evaluated: false, cursor: database.next_cursor! }),
     ).toMatchObject({ error: { code: 'INVALID_CURSOR' } });
     expect(dataset.operations.listResources({ cursor: 'junk' })).toMatchObject({
       error: { code: 'INVALID_CURSOR' },
@@ -364,7 +339,7 @@ describe('resource reads', () => {
     for (let index = 1; index <= 4; index += 1) createResource(dataset.operations);
 
     const page = listResources(dataset.operations, { limit: 2 });
-    expect(resourceIds(page.items)).toEqual(['resource_1', 'resource_2']);
+    expect(ids(page.items)).toEqual(['resource_1', 'resource_2']);
 
     expect(
       dataset.operations.applyChanges({
@@ -401,10 +376,14 @@ describe('resource reads', () => {
     expect(dataset.operations.listResources({ limit: 0 })).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
-    expect(dataset.operations.listResources({ evaluated: 'yes' })).toMatchObject({
+    expect(
+      dataset.operations.listResources({ evaluated: 'yes' } as unknown as ListResourcesRequest),
+    ).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
-    expect(dataset.operations.listResources({ state: 'active' })).toMatchObject({
+    expect(
+      dataset.operations.listResources({ state: 'active' } as unknown as ListResourcesRequest),
+    ).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
   });
@@ -555,7 +534,7 @@ describe('resource updates and evaluations', () => {
     expect(readResource(dataset.operations, 'resource_1').item.latest_evaluation).toEqual(
       sampleEvaluation,
     );
-    expect(resourceIds(listResources(dataset.operations, { evaluated: true }).items)).toEqual([
+    expect(ids(listResources(dataset.operations, { evaluated: true }).items)).toEqual([
       'resource_1',
     ]);
   });
@@ -775,7 +754,7 @@ describe('resource updates and evaluations', () => {
       title: 'Database course',
       latest_evaluation: sampleEvaluation,
     });
-    expect(resourceIds(listResources(dataset.operations, { evaluated: true }).items)).toEqual([
+    expect(ids(listResources(dataset.operations, { evaluated: true }).items)).toEqual([
       'resource_1',
     ]);
     const read = readResource(dataset.operations, 'resource_1');

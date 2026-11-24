@@ -28,13 +28,15 @@ export type OverviewDatabase = BetterSQLite3Database;
 
 const SUMMARY_CAP = 10;
 
-const overviewRequest = z.object({}).strict();
+export const overviewRequest = z.object({}).strict();
+
+export type OverviewRequest = z.infer<typeof overviewRequest>;
 
 /** Bounded orientation across the whole dataset; one token covers every record it shows. */
 export function getOverview(
   db: OverviewDatabase,
   context: ReadTokenContext,
-  request: unknown,
+  request: OverviewRequest | undefined,
   today: Today,
 ): ReadResult<OverviewItem> {
   const parsed = overviewRequest.safeParse(request === undefined ? {} : request);

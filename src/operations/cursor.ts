@@ -24,6 +24,23 @@ export interface PageRequest {
 }
 
 /**
+ * Pages rows for a parsed list request. Every field except the paging controls is
+ * the question the cursor fingerprints, so no list repeats its filter list.
+ */
+export function paginateRequest<
+  T extends { id: number },
+  R extends { limit?: unknown; cursor?: unknown },
+>(rows: readonly T[], collection: string, request: R): CursorPage<T> | { error: OperationError } {
+  const { limit, cursor, ...filters } = request;
+  return paginate(rows, {
+    collection,
+    query: filters as Record<string, QueryValue>,
+    limit,
+    cursor,
+  });
+}
+
+/**
  * Pages ID-ordered rows with opaque keyset cursors. The cursor fingerprints the
  * normalized list question plus the last shown ID, so another question's cursor
  * is refused and inserts mid-scroll can neither duplicate nor drop records.

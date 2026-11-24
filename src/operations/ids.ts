@@ -40,17 +40,14 @@ export const refInputSchema = z
   })
   .strict();
 
-export function idInputSchema(kind: IdKind, message?: string) {
-  return z.union([
-    z
-      .string()
-      .regex(ID_PATTERNS[kind], message ?? `id must be a ${kind} ID such as ${ID_EXAMPLES[kind]}`),
-    refInputSchema,
-  ]);
+export function recordIdSchema(kind: IdKind, message?: string) {
+  return z
+    .string()
+    .regex(ID_PATTERNS[kind], message ?? `id must be a ${kind} ID such as ${ID_EXAMPLES[kind]}`);
 }
 
-export function recordIdPattern(kind: IdKind): RegExp {
-  return ID_PATTERNS[kind];
+export function idInputSchema(kind: IdKind, message?: string) {
+  return z.union([recordIdSchema(kind, message), refInputSchema]);
 }
 
 export function parseRecordId(kind: IdKind, text: string): number | undefined {

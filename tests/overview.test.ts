@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import type { OverviewRequest } from '../src/operations/overview.js';
 import type { Operations } from '../src/operations/types.js';
 import { fixedToday } from '../src/shared/today.js';
 import { openTestDataset, type TestDataset } from './harness.js';
-
-function readOverview(operations: Operations) {
-  const result = operations.getOverview({});
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
+import { readOverview } from './helpers.js';
 
 const goalData = (title: string) => ({
   title,
@@ -67,7 +63,9 @@ describe('overview', () => {
   it('rejects fields outside the empty request', () => {
     dataset = openTestDataset();
 
-    expect(dataset.operations.getOverview({ limit: 10 })).toMatchObject({
+    expect(
+      dataset.operations.getOverview({ limit: 10 } as unknown as OverviewRequest),
+    ).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
   });

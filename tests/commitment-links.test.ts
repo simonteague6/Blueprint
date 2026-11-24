@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import type { ListCommitmentsRequest } from '../src/operations/commitments.js';
 import type { Operations } from '../src/operations/types.js';
 import { fixedToday } from '../src/shared/today.js';
 import { openTestDataset, type TestDataset } from './harness.js';
+import {
+  applyChanges,
+  readCommitment,
+  readGoal,
+  readPeriod,
+  readResource,
+  readTopic,
+  succeed as succeedRequest,
+  tokens,
+} from './helpers.js';
 
 const goalData = {
   title: 'Ship the backend',
@@ -21,13 +32,11 @@ const periodData = {
 const commitmentData = { title: 'Study databases', type: 'course' };
 
 function apply(operations: Operations, changes: unknown[], readTokens: string[] = []) {
-  return operations.applyChanges({ read_tokens: readTokens, changes });
+  return applyChanges(operations, { read_tokens: readTokens, changes });
 }
 
 function succeed(operations: Operations, changes: unknown[], readTokens: string[] = []) {
-  const result = apply(operations, changes, readTokens);
-  if (!result.applied) throw new Error(JSON.stringify(result.errors));
-  return result;
+  return succeedRequest(operations, { read_tokens: readTokens, changes });
 }
 
 function createGoal(operations: Operations, extra: Record<string, unknown> = {}) {
@@ -69,40 +78,6 @@ function updateCommitment(
   readTokens: string[] = [],
 ) {
   return succeed(operations, [{ op: 'update_commitment', id, data }], readTokens);
-}
-
-function readGoal(operations: Operations, id: string) {
-  const result = operations.getGoal(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function readPeriod(operations: Operations, id: string) {
-  const result = operations.getPeriod(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function readTopic(operations: Operations, id: string) {
-  const result = operations.getTopic(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function readResource(operations: Operations, id: string) {
-  const result = operations.getResource(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function readCommitment(operations: Operations, id: string) {
-  const result = operations.getCommitment(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function tokens(...reads: Array<{ read_token: string }>) {
-  return reads.map((read) => read.read_token);
 }
 
 function ids(
@@ -637,7 +612,7 @@ describe('commitment links', () => {
       ),
     );
 
-    const expectIds = (request: unknown, expected: string[]) => {
+    const expectIds = (request: ListCommitmentsRequest, expected: string[]) => {
       const result = operations.listCommitments(request);
       if ('error' in result) throw new Error(result.error.message);
       expect(result.items.map((item) => item.id)).toEqual(expected);
@@ -659,7 +634,7 @@ describe('commitment links', () => {
     if ('error' in two) throw new Error(two.error.message);
     expect(two.next_cursor).toEqual(expect.any(String));
     expect(
-      operations.listCommitments({ goal_id: firstGoal, cursor: two.next_cursor }),
+      operations.listCommitments({ goal_id: firstGoal, cursor: two.next_cursor! }),
     ).toMatchObject({ error: { code: 'INVALID_CURSOR' } });
   });
 
