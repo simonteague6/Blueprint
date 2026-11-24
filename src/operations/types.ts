@@ -1,3 +1,11 @@
+import type { CommitmentId, ListCommitmentsRequest } from './commitments.js';
+import type { GoalId, ListGoalsRequest } from './goals.js';
+import type { ApplyChangesRequest } from './operations.js';
+import type { OverviewRequest } from './overview.js';
+import type { ListPeriodsRequest, PeriodId } from './periods.js';
+import type { ListResourcesRequest, ResourceId } from './resources.js';
+import type { ListTopicsRequest, TopicId } from './topics.js';
+
 export const ERROR_CODES = [
   'VALIDATION_ERROR',
   'NOT_FOUND',
@@ -246,19 +254,19 @@ export type PeriodListResult =
 
 /** The shared seam every read and write path uses. Later tickets extend this object. */
 export interface Operations {
-  getOverview(request?: unknown): ReadResult<OverviewItem>;
+  getOverview(request?: OverviewRequest): ReadResult<OverviewItem>;
   getCareerDirection(): ReadResult<CareerDirectionItem>;
-  listGoals(request?: unknown): ListResult<GoalSummary>;
-  getGoal(id: unknown): ReadResult<GoalItem>;
-  listCommitments(request?: unknown): ListResult<CommitmentSummary>;
-  getCommitment(id: unknown): ReadResult<CommitmentItem>;
-  listPeriods(request?: unknown): PeriodListResult;
-  getPeriod(id: unknown): ReadResult<PeriodItem>;
-  listTopics(request?: unknown): ListResult<TopicSummary>;
-  getTopic(id: unknown): ReadResult<TopicItem>;
-  listResources(request?: unknown): ListResult<ResourceSummary>;
-  getResource(id: unknown): ReadResult<ResourceItem>;
-  applyChanges(request: unknown): ApplyChangesResult;
+  listGoals(request?: ListGoalsRequest): ListResult<GoalSummary>;
+  getGoal(id: GoalId): ReadResult<GoalItem>;
+  listCommitments(request?: ListCommitmentsRequest): ListResult<CommitmentSummary>;
+  getCommitment(id: CommitmentId): ReadResult<CommitmentItem>;
+  listPeriods(request?: ListPeriodsRequest): PeriodListResult;
+  getPeriod(id: PeriodId): ReadResult<PeriodItem>;
+  listTopics(request?: ListTopicsRequest): ListResult<TopicSummary>;
+  getTopic(id: TopicId): ReadResult<TopicItem>;
+  listResources(request?: ListResourcesRequest): ListResult<ResourceSummary>;
+  getResource(id: ResourceId): ReadResult<ResourceItem>;
+  applyChanges(request: ApplyChangesRequest): ApplyChangesResult;
 }
 
 export function writeError(

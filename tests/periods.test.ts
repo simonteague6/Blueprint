@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import type { ListPeriodsRequest } from '../src/operations/periods.js';
 import type { Operations } from '../src/operations/types.js';
 import { fixedToday } from '../src/shared/today.js';
 import { openTestDataset, type TestDataset } from './harness.js';
+import { ids, listPeriods, readPeriod } from './helpers.js';
 
 const samplePeriod = {
   name: 'Winter 2026',
@@ -21,22 +23,6 @@ function createPeriod(
     read_tokens: [],
     changes: [{ op: 'create_period', data, ...extra }],
   });
-}
-
-function readPeriod(operations: Operations, id: string) {
-  const result = operations.getPeriod(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function listPeriods(operations: Operations, request: Record<string, unknown> = {}) {
-  const result = operations.listPeriods(request);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function periodIds(items: Array<{ id: string }>) {
-  return items.map((item) => item.id);
 }
 
 function createLinkedCommitment(
@@ -608,21 +594,21 @@ describe('periods', () => {
     }
 
     const first = listPeriods(dataset.operations, { limit: 2 });
-    expect(periodIds(first.items)).toEqual(['period_1', 'period_2']);
+    expect(ids(first.items)).toEqual(['period_1', 'period_2']);
     expect(first.next_cursor).toEqual(expect.any(String));
     expect(first.read_token).toEqual(expect.any(String));
 
     const second = listPeriods(dataset.operations, {
       limit: 2,
-      cursor: first.next_cursor,
+      cursor: first.next_cursor!,
     });
-    expect(periodIds(second.items)).toEqual(['period_3', 'period_4']);
+    expect(ids(second.items)).toEqual(['period_3', 'period_4']);
 
     const third = listPeriods(dataset.operations, {
       limit: 2,
-      cursor: second.next_cursor,
+      cursor: second.next_cursor!,
     });
-    expect(periodIds(third.items)).toEqual(['period_5']);
+    expect(ids(third.items)).toEqual(['period_5']);
     expect(third.next_cursor).toBeNull();
   });
 
@@ -633,21 +619,21 @@ describe('periods', () => {
     }
 
     const first = listPeriods(dataset.operations, { limit: 2 });
-    expect(periodIds(first.items)).toEqual(['period_1', 'period_2']);
+    expect(ids(first.items)).toEqual(['period_1', 'period_2']);
 
     createPeriod(dataset.operations, { ...samplePeriod, name: 'Inserted' });
 
     const second = listPeriods(dataset.operations, {
       limit: 2,
-      cursor: first.next_cursor,
+      cursor: first.next_cursor!,
     });
-    expect(periodIds(second.items)).toEqual(['period_3', 'period_4']);
+    expect(ids(second.items)).toEqual(['period_3', 'period_4']);
 
     const third = listPeriods(dataset.operations, {
       limit: 2,
-      cursor: second.next_cursor,
+      cursor: second.next_cursor!,
     });
-    expect(periodIds(third.items)).toEqual(['period_5']);
+    expect(ids(third.items)).toEqual(['period_5']);
     expect(third.next_cursor).toBeNull();
   });
 
@@ -669,12 +655,12 @@ describe('periods', () => {
     period('Starts tomorrow', '2026-11-24', '2026-12-20');
     period('Future', '2027-01-01', '2027-02-01');
 
-    expect(periodIds(listPeriods(dataset.operations, { current: true }).items)).toEqual([
+    expect(ids(listPeriods(dataset.operations, { current: true }).items)).toEqual([
       'period_2',
       'period_3',
       'period_4',
     ]);
-    expect(periodIds(listPeriods(dataset.operations, { current: false }).items)).toEqual([
+    expect(ids(listPeriods(dataset.operations, { current: false }).items)).toEqual([
       'period_1',
       'period_5',
       'period_6',
@@ -705,18 +691,16 @@ describe('periods', () => {
       end_date: '2026-12-01',
     });
 
-    expect(periodIds(listPeriods(dataset.operations, { university: true }).items)).toEqual([
+    expect(ids(listPeriods(dataset.operations, { university: true }).items)).toEqual([
       'period_1',
       'period_2',
     ]);
-    expect(periodIds(listPeriods(dataset.operations, { university: false }).items)).toEqual([
-      'period_3',
-    ]);
+    expect(ids(listPeriods(dataset.operations, { university: false }).items)).toEqual(['period_3']);
     expect(
-      periodIds(listPeriods(dataset.operations, { query: 'autumn', university: true }).items),
+      ids(listPeriods(dataset.operations, { query: 'autumn', university: true }).items),
     ).toEqual(['period_1', 'period_2']);
     expect(
-      periodIds(
+      ids(
         listPeriods(dataset.operations, {
           query: 'autumn',
           university: true,
@@ -724,9 +708,9 @@ describe('periods', () => {
         }).items,
       ),
     ).toEqual(['period_1']);
-    expect(
-      periodIds(listPeriods(dataset.operations, { query: 'break', current: true }).items),
-    ).toEqual([]);
+    expect(ids(listPeriods(dataset.operations, { query: 'break', current: true }).items)).toEqual(
+      [],
+    );
   });
 
   it('matches period names case-insensitively by substring', () => {
@@ -735,17 +719,15 @@ describe('periods', () => {
     createPeriod(dataset.operations, { ...samplePeriod, name: 'Winter break' });
     createPeriod(dataset.operations, { ...samplePeriod, name: 'Summer 2026' });
 
-    expect(periodIds(listPeriods(dataset.operations, { query: 'winter' }).items)).toEqual([
+    expect(ids(listPeriods(dataset.operations, { query: 'winter' }).items)).toEqual([
       'period_1',
       'period_2',
     ]);
-    expect(periodIds(listPeriods(dataset.operations, { query: 'WINTER' }).items)).toEqual([
+    expect(ids(listPeriods(dataset.operations, { query: 'WINTER' }).items)).toEqual([
       'period_1',
       'period_2',
     ]);
-    expect(periodIds(listPeriods(dataset.operations, { query: 'break' }).items)).toEqual([
-      'period_2',
-    ]);
+    expect(ids(listPeriods(dataset.operations, { query: 'break' }).items)).toEqual(['period_2']);
     expect(listPeriods(dataset.operations, { query: 'missing' }).items).toEqual([]);
   });
 
@@ -769,10 +751,10 @@ describe('periods', () => {
     expect(page.next_cursor).toEqual(expect.any(String));
 
     for (const request of [
-      { current: false, cursor: page.next_cursor },
-      { current: true, university: true, cursor: page.next_cursor },
-      { query: 'winter', cursor: page.next_cursor },
-      { cursor: page.next_cursor },
+      { current: false, cursor: page.next_cursor! },
+      { current: true, university: true, cursor: page.next_cursor! },
+      { query: 'winter', cursor: page.next_cursor! },
+      { cursor: page.next_cursor! },
     ]) {
       expect(dataset.operations.listPeriods(request)).toMatchObject({
         error: { code: 'INVALID_CURSOR' },
@@ -790,7 +772,7 @@ describe('periods', () => {
     }
 
     const page = listPeriods(dataset.operations, { limit: 2, university: false });
-    expect(periodIds(page.items)).toEqual(['period_1', 'period_2']);
+    expect(ids(page.items)).toEqual(['period_1', 'period_2']);
 
     expect(
       dataset.operations.applyChanges({
@@ -830,13 +812,17 @@ describe('periods', () => {
     expect(dataset.operations.listPeriods({ limit: 0 })).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
-    expect(dataset.operations.listPeriods({ current: 'yes' })).toMatchObject({
+    expect(
+      dataset.operations.listPeriods({ current: 'yes' } as unknown as ListPeriodsRequest),
+    ).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
-    expect(dataset.operations.listPeriods({ university: 1 })).toMatchObject({
+    expect(
+      dataset.operations.listPeriods({ university: 1 } as unknown as ListPeriodsRequest),
+    ).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
-    expect(dataset.operations.listPeriods({ name: 'Winter' })).toMatchObject({
+    expect(dataset.operations.listPeriods({ name: 'Winter' } as ListPeriodsRequest)).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
   });
@@ -1116,7 +1102,7 @@ describe('periods', () => {
     expect(readPeriod(operations, 'period_3').item).not.toHaveProperty('university_totals');
 
     const university = listPeriods(operations, { university: true });
-    expect(periodIds(university.items)).toEqual(['period_1', 'period_2']);
+    expect(ids(university.items)).toEqual(['period_1', 'period_2']);
     expect(university.university_grand_total).toEqual({ credits: 350, missing: 1 });
 
     expect(listPeriods(operations, { university: true, limit: 1 }).university_grand_total).toEqual({

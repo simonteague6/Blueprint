@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import type { Operations } from '../src/operations/types.js';
+import type { ApplyChangesRequest } from '../src/operations/operations.js';
 import { openTestDataset, type TestDataset } from './harness.js';
-
-function readCareer(operations: Operations) {
-  const result = operations.getCareerDirection();
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
+import { readCareerDirection } from './helpers.js';
 
 describe('career direction', () => {
   let dataset: TestDataset | undefined;
@@ -29,7 +24,7 @@ describe('career direction', () => {
 
   it('sets the text when the current read token covers the record', () => {
     dataset = openTestDataset();
-    const read = readCareer(dataset.operations);
+    const read = readCareerDirection(dataset.operations);
 
     const result = dataset.operations.applyChanges({
       read_tokens: [read.read_token],
@@ -40,7 +35,7 @@ describe('career direction', () => {
       applied: true,
       results: [{ change_index: 0, id: 'career_direction' }],
     });
-    expect(readCareer(dataset.operations).item).toEqual({
+    expect(readCareerDirection(dataset.operations).item).toEqual({
       id: 'career_direction',
       text: 'Backend and systems engineering.',
     });
@@ -48,7 +43,7 @@ describe('career direction', () => {
 
   it('requires covering evidence even when setting previously unset text', () => {
     dataset = openTestDataset();
-    readCareer(dataset.operations);
+    readCareerDirection(dataset.operations);
 
     const result = dataset.operations.applyChanges({
       read_tokens: [],
@@ -66,30 +61,30 @@ describe('career direction', () => {
       ],
     });
     expect(result).not.toHaveProperty('read_token');
-    expect(readCareer(dataset.operations).item.text).toBeNull();
+    expect(readCareerDirection(dataset.operations).item.text).toBeNull();
   });
 
   it('clears the text with null', () => {
     dataset = openTestDataset();
-    let read = readCareer(dataset.operations);
+    let read = readCareerDirection(dataset.operations);
     dataset.operations.applyChanges({
       read_tokens: [read.read_token],
       changes: [{ op: 'set_career_direction', data: { text: 'Temporary' } }],
     });
 
-    read = readCareer(dataset.operations);
+    read = readCareerDirection(dataset.operations);
     const result = dataset.operations.applyChanges({
       read_tokens: [read.read_token],
       changes: [{ op: 'set_career_direction', data: { text: null } }],
     });
 
     expect(result.applied).toBe(true);
-    expect(readCareer(dataset.operations).item.text).toBeNull();
+    expect(readCareerDirection(dataset.operations).item.text).toBeNull();
   });
 
   it('keeps newlines in career direction text', () => {
     dataset = openTestDataset();
-    const read = readCareer(dataset.operations);
+    const read = readCareerDirection(dataset.operations);
     const text = 'Backend and systems engineering.\nAlso interested in compilers.';
 
     dataset.operations.applyChanges({
@@ -97,12 +92,12 @@ describe('career direction', () => {
       changes: [{ op: 'set_career_direction', data: { text } }],
     });
 
-    expect(readCareer(dataset.operations).item.text).toBe(text);
+    expect(readCareerDirection(dataset.operations).item.text).toBe(text);
   });
 
   it('bounces a stale token with STALE_READ and saves nothing', () => {
     dataset = openTestDataset();
-    const firstRead = readCareer(dataset.operations);
+    const firstRead = readCareerDirection(dataset.operations);
     dataset.operations.applyChanges({
       read_tokens: [firstRead.read_token],
       changes: [{ op: 'set_career_direction', data: { text: 'First' } }],
@@ -124,25 +119,25 @@ describe('career direction', () => {
       ],
     });
     expect(stale).not.toHaveProperty('read_token');
-    expect(readCareer(dataset.operations).item.text).toBe('First');
+    expect(readCareerDirection(dataset.operations).item.text).toBe('First');
   });
 
   it('accepts the fresh token after a stale write', () => {
     dataset = openTestDataset();
-    const firstRead = readCareer(dataset.operations);
+    const firstRead = readCareerDirection(dataset.operations);
     dataset.operations.applyChanges({
       read_tokens: [firstRead.read_token],
       changes: [{ op: 'set_career_direction', data: { text: 'First' } }],
     });
 
-    const freshRead = readCareer(dataset.operations);
+    const freshRead = readCareerDirection(dataset.operations);
     const result = dataset.operations.applyChanges({
       read_tokens: [freshRead.read_token],
       changes: [{ op: 'set_career_direction', data: { text: 'Second' } }],
     });
 
     expect(result.applied).toBe(true);
-    expect(readCareer(dataset.operations).item.text).toBe('Second');
+    expect(readCareerDirection(dataset.operations).item.text).toBe('Second');
   });
 
   it.each([
@@ -150,7 +145,7 @@ describe('career direction', () => {
     ['empty', () => ''],
   ])('bounces a %s token with READ_REQUIRED', (_name, token) => {
     dataset = openTestDataset();
-    readCareer(dataset.operations);
+    readCareerDirection(dataset.operations);
 
     const result = dataset.operations.applyChanges({
       read_tokens: [token()],
@@ -162,14 +157,14 @@ describe('career direction', () => {
       errors: [{ change_index: null, code: 'READ_REQUIRED' }],
     });
     expect(result).not.toHaveProperty('read_token');
-    expect(readCareer(dataset.operations).item.text).toBeNull();
+    expect(readCareerDirection(dataset.operations).item.text).toBeNull();
   });
 
   it('rejects a token signed for a different dataset', () => {
     dataset = openTestDataset();
     const other = openTestDataset();
     try {
-      const otherRead = readCareer(other.operations);
+      const otherRead = readCareerDirection(other.operations);
 
       const result = dataset.operations.applyChanges({
         read_tokens: [otherRead.read_token],
@@ -187,7 +182,7 @@ describe('career direction', () => {
 
   it('rejects text over 1000 characters with VALIDATION_ERROR', () => {
     dataset = openTestDataset();
-    const read = readCareer(dataset.operations);
+    const read = readCareerDirection(dataset.operations);
 
     const result = dataset.operations.applyChanges({
       read_tokens: [read.read_token],
@@ -204,12 +199,12 @@ describe('career direction', () => {
         },
       ],
     });
-    expect(readCareer(dataset.operations).item.text).toBeNull();
+    expect(readCareerDirection(dataset.operations).item.text).toBeNull();
   });
 
   it('saves nothing when any change in the batch is invalid', () => {
     dataset = openTestDataset();
-    const read = readCareer(dataset.operations);
+    const read = readCareerDirection(dataset.operations);
 
     const result = dataset.operations.applyChanges({
       read_tokens: [read.read_token],
@@ -229,12 +224,12 @@ describe('career direction', () => {
         },
       ],
     });
-    expect(readCareer(dataset.operations).item.text).toBeNull();
+    expect(readCareerDirection(dataset.operations).item.text).toBeNull();
   });
 
   it('rejects unknown fields instead of ignoring them', () => {
     dataset = openTestDataset();
-    const read = readCareer(dataset.operations);
+    const read = readCareerDirection(dataset.operations);
 
     const result = dataset.operations.applyChanges({
       read_tokens: [read.read_token],
@@ -250,7 +245,12 @@ describe('career direction', () => {
   it('reports a call-wide change_index of null for a malformed request', () => {
     dataset = openTestDataset();
 
-    expect(dataset.operations.applyChanges({ read_tokens: 'nope', changes: [] })).toEqual({
+    expect(
+      dataset.operations.applyChanges({
+        read_tokens: 'nope',
+        changes: [],
+      } as unknown as ApplyChangesRequest),
+    ).toEqual({
       applied: false,
       errors: [
         {
@@ -280,25 +280,25 @@ describe('career direction', () => {
 
   it('unions tokens even when an older token is mixed in', () => {
     dataset = openTestDataset();
-    const firstRead = readCareer(dataset.operations);
+    const firstRead = readCareerDirection(dataset.operations);
     dataset.operations.applyChanges({
       read_tokens: [firstRead.read_token],
       changes: [{ op: 'set_career_direction', data: { text: 'First' } }],
     });
 
-    const freshRead = readCareer(dataset.operations);
+    const freshRead = readCareerDirection(dataset.operations);
     const result = dataset.operations.applyChanges({
       read_tokens: [firstRead.read_token, freshRead.read_token],
       changes: [{ op: 'set_career_direction', data: { text: 'Second' } }],
     });
 
     expect(result.applied).toBe(true);
-    expect(readCareer(dataset.operations).item.text).toBe('Second');
+    expect(readCareerDirection(dataset.operations).item.text).toBe('Second');
   });
 
   it('unions multiple tokens and applies repeated sets in request order', () => {
     dataset = openTestDataset();
-    const read = readCareer(dataset.operations);
+    const read = readCareerDirection(dataset.operations);
 
     const result = dataset.operations.applyChanges({
       read_tokens: [read.read_token, ''],
@@ -328,6 +328,6 @@ describe('career direction', () => {
         { change_index: 1, id: 'career_direction' },
       ],
     });
-    expect(readCareer(dataset.operations).item.text).toBe('Second');
+    expect(readCareerDirection(dataset.operations).item.text).toBe('Second');
   });
 });

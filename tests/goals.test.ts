@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import type { ListGoalsRequest } from '../src/operations/goals.js';
 import type { Operations } from '../src/operations/types.js';
 import { openTestDataset, type TestDataset } from './harness.js';
+import { ids, listGoals, readGoal } from './helpers.js';
 
 const sampleGoal = {
   title: 'Ship the backend',
@@ -20,22 +22,6 @@ function createGoal(
     read_tokens: [],
     changes: [{ op: 'create_goal', data, ...extra }],
   });
-}
-
-function readGoal(operations: Operations, id: string) {
-  const result = operations.getGoal(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function listGoals(operations: Operations, request: Record<string, unknown> = {}) {
-  const result = operations.listGoals(request);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function goalIds(items: Array<{ id: string }>) {
-  return items.map((item) => item.id);
 }
 
 describe('goals', () => {
@@ -151,21 +137,21 @@ describe('goals', () => {
     for (let index = 1; index <= 5; index += 1) createGoal(dataset.operations);
 
     const first = listGoals(dataset.operations, { limit: 2 });
-    expect(goalIds(first.items)).toEqual(['goal_1', 'goal_2']);
+    expect(ids(first.items)).toEqual(['goal_1', 'goal_2']);
     expect(first.next_cursor).toEqual(expect.any(String));
     expect(first.read_token).toEqual(expect.any(String));
 
     const second = listGoals(dataset.operations, {
       limit: 2,
-      cursor: first.next_cursor,
+      cursor: first.next_cursor!,
     });
-    expect(goalIds(second.items)).toEqual(['goal_3', 'goal_4']);
+    expect(ids(second.items)).toEqual(['goal_3', 'goal_4']);
 
     const third = listGoals(dataset.operations, {
       limit: 2,
-      cursor: second.next_cursor,
+      cursor: second.next_cursor!,
     });
-    expect(goalIds(third.items)).toEqual(['goal_5']);
+    expect(ids(third.items)).toEqual(['goal_5']);
     expect(third.next_cursor).toBeNull();
   });
 
@@ -174,21 +160,21 @@ describe('goals', () => {
     for (let index = 1; index <= 4; index += 1) createGoal(dataset.operations);
 
     const first = listGoals(dataset.operations, { limit: 2 });
-    expect(goalIds(first.items)).toEqual(['goal_1', 'goal_2']);
+    expect(ids(first.items)).toEqual(['goal_1', 'goal_2']);
 
     createGoal(dataset.operations);
 
     const second = listGoals(dataset.operations, {
       limit: 2,
-      cursor: first.next_cursor,
+      cursor: first.next_cursor!,
     });
-    expect(goalIds(second.items)).toEqual(['goal_3', 'goal_4']);
+    expect(ids(second.items)).toEqual(['goal_3', 'goal_4']);
 
     const third = listGoals(dataset.operations, {
       limit: 2,
-      cursor: second.next_cursor,
+      cursor: second.next_cursor!,
     });
-    expect(goalIds(third.items)).toEqual(['goal_5']);
+    expect(ids(third.items)).toEqual(['goal_5']);
     expect(third.next_cursor).toBeNull();
   });
 
@@ -197,7 +183,7 @@ describe('goals', () => {
     for (let index = 1; index <= 4; index += 1) createGoal(dataset.operations);
 
     const page = listGoals(dataset.operations, { limit: 2 });
-    expect(goalIds(page.items)).toEqual(['goal_1', 'goal_2']);
+    expect(ids(page.items)).toEqual(['goal_1', 'goal_2']);
 
     const uncovered = dataset.operations.applyChanges({
       read_tokens: [page.read_token],
@@ -232,15 +218,15 @@ describe('goals', () => {
     createGoal(dataset.operations, { ...sampleGoal, title: 'Backendless reading' });
     createGoal(dataset.operations, { ...sampleGoal, title: 'Frontend polish' });
 
-    expect(goalIds(listGoals(dataset.operations, { query: 'backend' }).items)).toEqual([
+    expect(ids(listGoals(dataset.operations, { query: 'backend' }).items)).toEqual([
       'goal_1',
       'goal_2',
     ]);
-    expect(goalIds(listGoals(dataset.operations, { query: 'BACKEND' }).items)).toEqual([
+    expect(ids(listGoals(dataset.operations, { query: 'BACKEND' }).items)).toEqual([
       'goal_1',
       'goal_2',
     ]);
-    expect(goalIds(listGoals(dataset.operations, { query: 'endles' }).items)).toEqual(['goal_2']);
+    expect(ids(listGoals(dataset.operations, { query: 'endles' }).items)).toEqual(['goal_2']);
     expect(listGoals(dataset.operations, { query: 'missing' }).items).toEqual([]);
   });
 
@@ -254,9 +240,9 @@ describe('goals', () => {
     expect(backend.next_cursor).toEqual(expect.any(String));
 
     expect(
-      dataset.operations.listGoals({ query: 'frontend', cursor: backend.next_cursor }),
+      dataset.operations.listGoals({ query: 'frontend', cursor: backend.next_cursor! }),
     ).toMatchObject({ error: { code: 'INVALID_CURSOR' } });
-    expect(dataset.operations.listGoals({ cursor: backend.next_cursor })).toMatchObject({
+    expect(dataset.operations.listGoals({ cursor: backend.next_cursor! })).toMatchObject({
       error: { code: 'INVALID_CURSOR' },
     });
     expect(dataset.operations.listGoals({ cursor: 'junk' })).toMatchObject({
@@ -273,7 +259,7 @@ describe('goals', () => {
     expect(dataset.operations.listGoals({ limit: 0 })).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
-    expect(dataset.operations.listGoals({ state: 'active' })).toMatchObject({
+    expect(dataset.operations.listGoals({ state: 'active' } as ListGoalsRequest)).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
   });

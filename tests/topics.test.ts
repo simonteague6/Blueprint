@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import type { ListTopicsRequest } from '../src/operations/topics.js';
 import type { Operations } from '../src/operations/types.js';
 import { openTestDataset, type TestDataset } from './harness.js';
+import { ids, listTopics, readTopic } from './helpers.js';
 
 function createTopic(
   operations: Operations,
@@ -30,22 +32,6 @@ function deleteTopic(operations: Operations, id: string, readTokens: string[] = 
     read_tokens: readTokens,
     changes: [{ op: 'delete_topic', id }],
   });
-}
-
-function readTopic(operations: Operations, id: string) {
-  const result = operations.getTopic(id);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function listTopics(operations: Operations, request: Record<string, unknown> = {}) {
-  const result = operations.listTopics(request);
-  if ('error' in result) throw new Error(result.error.message);
-  return result;
-}
-
-function topicIds(items: Array<{ id: string }>) {
-  return items.map((item) => item.id);
 }
 
 function paths(items: Array<{ path: string }>) {
@@ -339,7 +325,7 @@ describe('topics', () => {
     );
 
     expect(paths(listTopics(dataset.operations).items)).toEqual(['Programming', 'Scripting']);
-    expect(topicIds(listTopics(dataset.operations, { parent_id: 'topic_1' }).items)).toEqual([
+    expect(ids(listTopics(dataset.operations, { parent_id: 'topic_1' }).items)).toEqual([
       'topic_2',
       'topic_4',
     ]);
@@ -347,7 +333,7 @@ describe('topics', () => {
       'Programming/Python',
       'Programming/Databases',
     ]);
-    expect(topicIds(listTopics(dataset.operations, { subtree_id: 'topic_1' }).items)).toEqual([
+    expect(ids(listTopics(dataset.operations, { subtree_id: 'topic_1' }).items)).toEqual([
       'topic_1',
       'topic_2',
       'topic_3',
@@ -363,9 +349,9 @@ describe('topics', () => {
       'Programming/Python',
       'Scripting/Python',
     ]);
-    expect(topicIds(listTopics(dataset.operations, { query: 'data' }).items)).toEqual(['topic_4']);
+    expect(ids(listTopics(dataset.operations, { query: 'data' }).items)).toEqual(['topic_4']);
     expect(
-      topicIds(listTopics(dataset.operations, { parent_id: 'topic_1', query: 'data' }).items),
+      ids(listTopics(dataset.operations, { parent_id: 'topic_1', query: 'data' }).items),
     ).toEqual(['topic_4']);
   });
 
@@ -395,22 +381,22 @@ describe('topics', () => {
     );
 
     const first = listTopics(dataset.operations, { subtree_id: 'topic_1', limit: 2 });
-    expect(topicIds(first.items)).toEqual(['topic_1', 'topic_2']);
+    expect(ids(first.items)).toEqual(['topic_1', 'topic_2']);
     expect(first.next_cursor).toEqual(expect.any(String));
     expect(first.read_token).toEqual(expect.any(String));
 
     const second = listTopics(dataset.operations, {
       subtree_id: 'topic_1',
       limit: 2,
-      cursor: first.next_cursor,
+      cursor: first.next_cursor!,
     });
-    expect(topicIds(second.items)).toEqual(['topic_3', 'topic_4']);
+    expect(ids(second.items)).toEqual(['topic_3', 'topic_4']);
     expect(second.next_cursor).toBeNull();
 
     expect(
-      dataset.operations.listTopics({ parent_id: 'topic_1', cursor: first.next_cursor }),
+      dataset.operations.listTopics({ parent_id: 'topic_1', cursor: first.next_cursor! }),
     ).toMatchObject({ error: { code: 'INVALID_CURSOR' } });
-    expect(dataset.operations.listTopics({ cursor: first.next_cursor })).toMatchObject({
+    expect(dataset.operations.listTopics({ cursor: first.next_cursor! })).toMatchObject({
       error: { code: 'INVALID_CURSOR' },
     });
     expect(dataset.operations.listTopics({ cursor: 'junk' })).toMatchObject({
@@ -431,7 +417,9 @@ describe('topics', () => {
     expect(dataset.operations.listTopics({ limit: 0 })).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
-    expect(dataset.operations.listTopics({ query: 'x', unknown: true })).toMatchObject({
+    expect(
+      dataset.operations.listTopics({ query: 'x', unknown: true } as ListTopicsRequest),
+    ).toMatchObject({
       error: { code: 'VALIDATION_ERROR' },
     });
     expect(dataset.operations.listTopics({ subtree_id: 'topic_99' })).toMatchObject({
@@ -448,7 +436,7 @@ describe('topics', () => {
     createTopic(dataset.operations, { name: 'Scripting' });
 
     const page = listTopics(dataset.operations, { limit: 1 });
-    expect(topicIds(page.items)).toEqual(['topic_1']);
+    expect(ids(page.items)).toEqual(['topic_1']);
 
     expect(
       updateTopic(dataset.operations, 'topic_2', { name: 'Renamed' }, [page.read_token]),
@@ -705,10 +693,10 @@ describe('topics', () => {
     const second = listTopics(dataset.operations, {
       subtree_id: 'topic_1',
       limit: 2,
-      cursor: first.next_cursor,
+      cursor: first.next_cursor!,
     });
-    expect(topicIds(first.items)).toEqual(['topic_1', 'topic_2']);
-    expect(topicIds(second.items)).toEqual(['topic_3', 'topic_4']);
+    expect(ids(first.items)).toEqual(['topic_1', 'topic_2']);
+    expect(ids(second.items)).toEqual(['topic_3', 'topic_4']);
 
     expect(
       deleteTopic(dataset.operations, 'topic_1', [first.read_token, second.read_token]),
@@ -801,6 +789,7 @@ describe('topics', () => {
     expect(dataset.operations.getTopic('goal_1')).toEqual({
       error: { code: 'NOT_FOUND', message: 'This topic no longer exists.' },
     });
+    // @ts-expect-error a number is not a topic ID
     expect(dataset.operations.getTopic(1)).toEqual({
       error: { code: 'NOT_FOUND', message: 'This topic no longer exists.' },
     });

@@ -8,6 +8,7 @@ import {
   idInputSchema,
   markRefCreated,
   parseRecordId,
+  recordIdSchema,
   requestIdOf,
   resolveIdInput,
   type IdInput,
@@ -15,8 +16,8 @@ import {
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { calendarDate } from './dates.js';
-import { paginate } from './cursor.js';
-import { signReadToken, type ReadTokenContext } from './read-token.js';
+import { paginateRequest } from './cursor.js';
+import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
@@ -130,7 +131,10 @@ const deleteResourceChange = z
   })
   .strict();
 
-const listResourcesRequest = z
+export const resourceIdSchema = recordIdSchema('resource');
+export type ResourceId = z.infer<typeof resourceIdSchema>;
+
+export const listResourcesRequest = z
   .object({
     query: z.string().optional(),
     url: z.string().optional(),
@@ -139,6 +143,8 @@ const listResourcesRequest = z
     cursor: z.string().optional(),
   })
   .strict();
+
+export type ListResourcesRequest = z.infer<typeof listResourcesRequest>;
 
 type EvaluationInput = z.infer<typeof evaluation>;
 
@@ -217,7 +223,7 @@ export function resolveResourceChange(
 export function listResources(
   db: ResourcesDatabase,
   context: ReadTokenContext,
-  request: unknown,
+  request?: ListResourcesRequest,
 ): ListResult<ResourceSummary> {
   const parsed = listResourcesRequest.safeParse(request === undefined ? {} : request);
   if (!parsed.success) {
@@ -255,12 +261,7 @@ export function listResources(
     matches = matches.filter((row) => (row.evaluated !== null) === evaluated);
   }
 
-  const page = paginate(matches, {
-    collection: 'resource',
-    query: { query, url, evaluated },
-    limit: parsed.data.limit,
-    cursor: parsed.data.cursor,
-  });
+  const page = paginateRequest(matches, 'resource', parsed.data);
   if ('error' in page) return page;
 
   return {
@@ -271,14 +272,7 @@ export function listResources(
       saved_date: row.savedDate,
       evaluated: row.evaluated !== null,
     })),
-    read_token: signReadToken(
-      context,
-      page.items.map((row) => ({
-        kind: 'resource',
-        id: formatRecordId('resource', row.id),
-        revision: row.revision,
-      })),
-    ),
+    read_token: coverPage(context, 'resource', page.items),
     next_cursor: page.next_cursor,
   };
 }
@@ -287,7 +281,7 @@ export function listResources(
 export function getResource(
   db: ResourcesDatabase,
   context: ReadTokenContext,
-  id: unknown,
+  id: ResourceId,
 ): ReadResult<ResourceItem> {
   const resourceId = typeof id === 'string' ? parseRecordId('resource', id) : undefined;
   if (resourceId === undefined) return resourceNotFound();

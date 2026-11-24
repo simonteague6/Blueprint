@@ -7,14 +7,15 @@ import {
   idInputSchema,
   markRefCreated,
   parseRecordId,
+  recordIdSchema,
   requestIdOf,
   resolveIdInput,
   type IdInput,
   type RefTable,
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
-import { paginate } from './cursor.js';
-import { signReadToken, type ReadTokenContext } from './read-token.js';
+import { paginateRequest } from './cursor.js';
+import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
@@ -76,13 +77,18 @@ const deleteGoalChange = z
   })
   .strict();
 
-const listGoalsRequest = z
+export const goalIdSchema = recordIdSchema('goal');
+export type GoalId = z.infer<typeof goalIdSchema>;
+
+export const listGoalsRequest = z
   .object({
     query: z.string().optional(),
     limit: z.number().int().optional(),
     cursor: z.string().optional(),
   })
   .strict();
+
+export type ListGoalsRequest = z.infer<typeof listGoalsRequest>;
 
 export type RawGoalChange =
   | { op: 'create_goal'; ref?: string; data: GoalFields }
@@ -154,7 +160,7 @@ export function resolveGoalChange(
 export function listGoals(
   db: GoalsDatabase,
   context: ReadTokenContext,
-  request: unknown,
+  request?: ListGoalsRequest,
 ): ListResult<GoalSummary> {
   const parsed = listGoalsRequest.safeParse(request === undefined ? {} : request);
   if (!parsed.success) {
@@ -167,7 +173,6 @@ export function listGoals(
   }
 
   const search = parsed.data.query;
-  const filters = search === undefined ? {} : { query: search };
   const rows = db
     .select({ id: goals.id, title: goals.title, revision: goals.revision })
     .from(goals)
@@ -177,24 +182,12 @@ export function listGoals(
       ? rows
       : rows.filter((row) => row.title.toLowerCase().includes(search.toLowerCase()));
 
-  const page = paginate(matches, {
-    collection: 'goal',
-    query: filters,
-    limit: parsed.data.limit,
-    cursor: parsed.data.cursor,
-  });
+  const page = paginateRequest(matches, 'goal', parsed.data);
   if ('error' in page) return page;
 
   return {
     items: page.items.map((row) => ({ id: formatRecordId('goal', row.id), title: row.title })),
-    read_token: signReadToken(
-      context,
-      page.items.map((row) => ({
-        kind: 'goal',
-        id: formatRecordId('goal', row.id),
-        revision: row.revision,
-      })),
-    ),
+    read_token: coverPage(context, 'goal', page.items),
     next_cursor: page.next_cursor,
   };
 }
@@ -203,7 +196,7 @@ export function listGoals(
 export function getGoal(
   db: GoalsDatabase,
   context: ReadTokenContext,
-  id: unknown,
+  id: GoalId,
 ): ReadResult<GoalItem> {
   const goalId = typeof id === 'string' ? parseRecordId('goal', id) : undefined;
   if (goalId === undefined) return goalNotFound();

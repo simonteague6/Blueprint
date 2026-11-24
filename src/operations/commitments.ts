@@ -18,7 +18,7 @@ import {
   idInputSchema,
   markRefCreated,
   parseRecordId,
-  recordIdPattern,
+  recordIdSchema,
   requestIdOf,
   requiredRecordId,
   resolveIdInput,
@@ -33,9 +33,9 @@ import {
   type CommitmentLinkData,
 } from './commitment-links.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
-import { paginate } from './cursor.js';
+import { paginateRequest } from './cursor.js';
 import { noticeOf } from './notices.js';
-import { signReadToken, type ReadTokenContext } from './read-token.js';
+import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   COMMITMENT_STATES,
@@ -138,31 +138,30 @@ const deleteCommitmentChange = z
   })
   .strict();
 
-const listCommitmentsRequest = z
+export const commitmentIdSchema = recordIdSchema('commitment');
+export type CommitmentId = z.infer<typeof commitmentIdSchema>;
+
+export const listCommitmentsRequest = z
   .object({
     query: z.string().optional(),
     state: state.optional(),
     type: type.optional(),
-    goal_id: z
-      .string()
-      .regex(recordIdPattern('goal'), 'goal_id must be a goal ID such as goal_1')
-      .optional(),
-    period_id: z
-      .string()
-      .regex(recordIdPattern('period'), 'period_id must be a period ID such as period_1')
-      .optional(),
-    resource_id: z
-      .string()
-      .regex(recordIdPattern('resource'), 'resource_id must be a resource ID such as resource_1')
-      .optional(),
-    topic_id: z
-      .string()
-      .regex(recordIdPattern('topic'), 'topic_id must be a topic ID such as topic_1')
-      .optional(),
+    goal_id: recordIdSchema('goal', 'goal_id must be a goal ID such as goal_1').optional(),
+    period_id: recordIdSchema(
+      'period',
+      'period_id must be a period ID such as period_1',
+    ).optional(),
+    resource_id: recordIdSchema(
+      'resource',
+      'resource_id must be a resource ID such as resource_1',
+    ).optional(),
+    topic_id: recordIdSchema('topic', 'topic_id must be a topic ID such as topic_1').optional(),
     limit: z.number().int().optional(),
     cursor: z.string().optional(),
   })
   .strict();
+
+export type ListCommitmentsRequest = z.infer<typeof listCommitmentsRequest>;
 
 export type RawCommitmentChange =
   | { op: 'create_commitment'; ref?: string; data: z.infer<typeof createCommitmentData> }
@@ -415,7 +414,7 @@ export function checkCommitmentRules(
 export function listCommitments(
   db: CommitmentsDatabase,
   context: ReadTokenContext,
-  request: unknown,
+  request?: ListCommitmentsRequest,
 ): ListResult<CommitmentSummary> {
   const parsed = listCommitmentsRequest.safeParse(request === undefined ? {} : request);
   if (!parsed.success) {
@@ -506,20 +505,7 @@ export function listCommitments(
       (topicMatches === undefined || topicMatches.has(row.id)),
   );
 
-  const page = paginate(matches, {
-    collection: 'commitment',
-    query: {
-      query,
-      state: stateFilter,
-      type: typeFilter,
-      goal_id: goalFilter,
-      period_id: periodFilter,
-      resource_id: resourceFilter,
-      topic_id: topicFilter,
-    },
-    limit: parsed.data.limit,
-    cursor: parsed.data.cursor,
-  });
+  const page = paginateRequest(matches, 'commitment', parsed.data);
   if ('error' in page) return page;
 
   return {
@@ -529,14 +515,7 @@ export function listCommitments(
       type: row.type as CommitmentType,
       state: row.state as CommitmentState,
     })),
-    read_token: signReadToken(
-      context,
-      page.items.map((row) => ({
-        kind: 'commitment',
-        id: formatRecordId('commitment', row.id),
-        revision: row.revision,
-      })),
-    ),
+    read_token: coverPage(context, 'commitment', page.items),
     next_cursor: page.next_cursor,
   };
 }
@@ -545,7 +524,7 @@ export function listCommitments(
 export function getCommitment(
   db: CommitmentsDatabase,
   context: ReadTokenContext,
-  id: unknown,
+  id: CommitmentId,
   today: Today,
 ): ReadResult<CommitmentItem> {
   const commitmentId = typeof id === 'string' ? parseRecordId('commitment', id) : undefined;

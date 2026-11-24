@@ -8,6 +8,7 @@ import {
   idInputSchema,
   markRefCreated,
   parseRecordId,
+  recordIdSchema,
   requestIdOf,
   resolveIdInput,
   type IdInput,
@@ -15,9 +16,9 @@ import {
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { calendarDate } from './dates.js';
-import { paginate } from './cursor.js';
+import { paginateRequest } from './cursor.js';
 import { noticeOf } from './notices.js';
-import { signReadToken, type ReadTokenContext } from './read-token.js';
+import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
@@ -158,7 +159,10 @@ export function resolvePeriodChange(
   return { change: { op: 'delete_period', periodId: target.id } };
 }
 
-const listPeriodsRequest = z
+export const periodIdSchema = recordIdSchema('period');
+export type PeriodId = z.infer<typeof periodIdSchema>;
+
+export const listPeriodsRequest = z
   .object({
     query: z.string().optional(),
     current: z.boolean().optional(),
@@ -168,11 +172,13 @@ const listPeriodsRequest = z
   })
   .strict();
 
+export type ListPeriodsRequest = z.infer<typeof listPeriodsRequest>;
+
 /** Summaries for one page, with a token covering exactly the shown periods. */
 export function listPeriods(
   db: PeriodsDatabase,
   context: ReadTokenContext,
-  request: unknown,
+  request: ListPeriodsRequest | undefined,
   today: Today,
 ): PeriodListResult {
   const parsed = listPeriodsRequest.safeParse(request === undefined ? {} : request);
@@ -213,12 +219,7 @@ export function listPeriods(
     return true;
   });
 
-  const page = paginate(matches, {
-    collection: 'period',
-    query: { query: search, current, university },
-    limit: parsed.data.limit,
-    cursor: parsed.data.cursor,
-  });
+  const page = paginateRequest(matches, 'period', parsed.data);
   if ('error' in page) return page;
 
   const result = {
@@ -229,14 +230,7 @@ export function listPeriods(
       end_date: row.endDate,
       university: row.university === 1,
     })),
-    read_token: signReadToken(
-      context,
-      page.items.map((row) => ({
-        kind: 'period',
-        id: formatRecordId('period', row.id),
-        revision: row.revision,
-      })),
-    ),
+    read_token: coverPage(context, 'period', page.items),
     next_cursor: page.next_cursor,
   };
   if (university !== true) return result;
@@ -266,7 +260,7 @@ export function listPeriods(
 export function getPeriod(
   db: PeriodsDatabase,
   context: ReadTokenContext,
-  id: unknown,
+  id: PeriodId,
   today: Today,
 ): ReadResult<PeriodItem> {
   const periodId = typeof id === 'string' ? parseRecordId('period', id) : undefined;
