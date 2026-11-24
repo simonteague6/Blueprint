@@ -6,21 +6,17 @@ import type {
   TopicSummary,
 } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
+import {
+  deleteEvidence,
+  editEvidence,
+  KnowledgeReadError,
+  moveEvidence,
+  type EditorRead,
+} from './evidence.js';
 
 export interface TopicOutlineRead {
   topics: TopicOutlineTopic[];
   read_token: string;
-}
-
-/** A refused read, keeping the operations error code for callers that care why. */
-export class KnowledgeReadError extends Error {
-  constructor(
-    message: string,
-    readonly code: string,
-  ) {
-    super(message);
-    this.name = 'KnowledgeReadError';
-  }
 }
 
 /** The whole tree and its covering token, in one read. */
@@ -79,31 +75,27 @@ export function summariesOf(
   });
 }
 
-export function addRootTopic(
-  client: KnowledgeClient,
-  name: string,
-  readTokens: string[] = [],
-): Promise<ApplyChangesResult> {
-  return createTopic(client, name, undefined, readTokens);
+export function addRootTopic(client: KnowledgeClient, name: string): Promise<ApplyChangesResult> {
+  return createTopic(client, name, undefined, undefined);
 }
 
 export function addSubtopic(
   client: KnowledgeClient,
   parentId: string,
   name: string,
-  readTokens: string[],
+  read: EditorRead,
 ): Promise<ApplyChangesResult> {
-  return createTopic(client, name, parentId, readTokens);
+  return createTopic(client, name, parentId, read);
 }
 
 function createTopic(
   client: KnowledgeClient,
   name: string,
   parentId: string | undefined,
-  readTokens: string[],
+  read: EditorRead | undefined,
 ): Promise<ApplyChangesResult> {
   const request: ApplyChangesRequest = {
-    read_tokens: readTokens,
+    read_tokens: read === undefined ? [] : editEvidence(read),
     changes: [
       {
         op: 'create_topic',
@@ -118,10 +110,10 @@ export function renameTopic(
   client: KnowledgeClient,
   id: string,
   name: string,
-  readTokens: string[],
+  read: EditorRead,
 ): Promise<ApplyChangesResult> {
   return client.applyChanges({
-    read_tokens: readTokens,
+    read_tokens: editEvidence(read),
     changes: [{ op: 'update_topic', id, data: { name } }],
   });
 }
@@ -131,31 +123,25 @@ export function setProficiency(
   client: KnowledgeClient,
   id: string,
   proficiency: TopicProficiency | null,
-  readTokens: string[],
+  read: EditorRead,
 ): Promise<ApplyChangesResult> {
   return client.applyChanges({
-    read_tokens: readTokens,
+    read_tokens: editEvidence(read),
     changes: [{ op: 'update_topic', id, data: { proficiency } }],
   });
 }
 
 /**
- * Moves a topic under a new parent (null for top level) in one write, after
- * reading both records so the request carries covering evidence.
+ * Moves a topic under a new parent (null for top level) in one write, presenting
+ * the topic and its new parent as evidence.
  */
 export async function moveTopic(
   client: KnowledgeClient,
   id: string,
   parentId: string | null,
 ): Promise<ApplyChangesResult> {
-  const readTokens: string[] = [];
-  for (const readId of parentId === null ? [id] : [id, parentId]) {
-    const read = await client.getTopic(readId);
-    if ('error' in read) throw new Error(read.error.message);
-    readTokens.push(read.read_token);
-  }
   return client.applyChanges({
-    read_tokens: readTokens,
+    read_tokens: await moveEvidence(client, id, parentId),
     changes: [{ op: 'update_topic', id, data: { parent_id: parentId } }],
   });
 }
@@ -170,8 +156,6 @@ export interface BranchEvidence {
   topics: TopicSummary[];
   /** Commitments linked to any topic in the branch, one entry per commitment. */
   commitments: Array<{ id: string; title: string }>;
-  /** The outline's single token, which covers every topic and linked commitment. */
-  readTokens: string[];
 }
 
 /** The branch's topics and linked commitments, derived from one loaded outline. */
@@ -198,17 +182,16 @@ export function branchEvidenceOf(outline: TopicOutlineRead, rootId: string): Bra
   return {
     topics: summariesOf(entriesOf(outline.topics)).filter((topic) => branch.has(topic.id)),
     commitments: [...commitments.values()],
-    readTokens: [outline.read_token],
   };
 }
 
 export function deleteBranch(
   client: KnowledgeClient,
   id: string,
-  readTokens: string[],
+  outline: TopicOutlineRead,
 ): Promise<ApplyChangesResult> {
   return client.applyChanges({
-    read_tokens: readTokens,
+    read_tokens: deleteEvidence(outline),
     changes: [{ op: 'delete_topic', id }],
   });
 }

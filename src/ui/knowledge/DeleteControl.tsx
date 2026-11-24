@@ -44,11 +44,12 @@ export function DeleteControl({ client, topic, onDeleted }: DeleteControlProps) 
     setBusy(true);
     setRefusal(undefined);
     try {
-      const branch = branchEvidenceOf(await readOutline(client), topic.id);
+      const outline = await readOutline(client);
+      const branch = branchEvidenceOf(outline, topic.id);
       const name = branch.topics.find((item) => item.id === topic.id)?.name ?? topic.name;
       if (!window.confirm(confirmationOf(name, branch))) return;
 
-      const result = await deleteBranch(client, topic.id, branch.readTokens);
+      const result = await deleteBranch(client, topic.id, outline);
       if (!result.applied) {
         setRefusal(result.errors[0]?.message ?? 'Could not delete the topic.');
         return;

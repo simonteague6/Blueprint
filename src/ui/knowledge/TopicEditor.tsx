@@ -1,14 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type {
-  TopicItem,
-  TopicProficiency,
-  TopicSummary,
-  WriteError,
-} from '../../operations/types.js';
+import type { TopicProficiency, TopicSummary, WriteError } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
 import { DeleteControl } from './DeleteControl.js';
 import { MoveControl } from './MoveControl.js';
 import { ProficiencyControl } from './ProficiencyControl.js';
+import type { EditorRead } from './evidence.js';
 import {
   addSubtopic,
   entriesOf,
@@ -30,11 +26,6 @@ export interface TopicEditorProps {
   onOpenTopic: (topic: TopicSummary) => void;
 }
 
-interface LoadedTopic {
-  item: TopicItem;
-  token: string;
-}
-
 interface WriteFailure {
   message: string;
   existing?: TopicSummary;
@@ -49,7 +40,7 @@ function hintFor(topic: TopicSummary): string {
 
 export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: TopicEditorProps) {
   const panelRef = useRef<HTMLElement>(null);
-  const [loaded, setLoaded] = useState<LoadedTopic>();
+  const [loaded, setLoaded] = useState<EditorRead>();
   const [loadError, setLoadError] = useState<string>();
   const [name, setName] = useState(topic.name);
   const [renameError, setRenameError] = useState<WriteFailure>();
@@ -94,7 +85,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
       }
       const topics = outline === undefined ? [] : summariesOf(entriesOf(outline.topics));
       setTreeTopics(topics);
-      setLoaded({ item: result.item, token: result.read_token });
+      setLoaded({ item: result.item, read_token: result.read_token });
       setName(result.item.name);
       setElsewhere(
         findSameNameTopics(topics, result.item.name, openedParentPath, result.item.id).elsewhere,
@@ -113,7 +104,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
       setLoadError(result.error.message);
       return;
     }
-    setLoaded({ item: result.item, token: result.read_token });
+    setLoaded({ item: result.item, read_token: result.read_token });
     if (!syncName) return;
     setName(result.item.name);
     setElsewhere(
@@ -139,7 +130,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
     if (!loaded) return;
     setRenameError(undefined);
     try {
-      const result = await renameTopic(client, loaded.item.id, name, [loaded.token]);
+      const result = await renameTopic(client, loaded.item.id, name, loaded);
       if (!result.applied) {
         setRenameError(
           failureOf(
@@ -164,7 +155,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
     if (!loaded) return;
     setSubtopicError(undefined);
     try {
-      const result = await addSubtopic(client, loaded.item.id, subtopicName, [loaded.token]);
+      const result = await addSubtopic(client, loaded.item.id, subtopicName, loaded);
       if (!result.applied) {
         setSubtopicError(
           failureOf(
@@ -190,7 +181,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
     setProficiencyBusy(true);
     setProficiencyError(undefined);
     try {
-      const result = await setProficiency(client, loaded.item.id, proficiency, [loaded.token]);
+      const result = await setProficiency(client, loaded.item.id, proficiency, loaded);
       if (!result.applied) {
         setProficiencyError(result.errors[0]?.message ?? 'Could not save the rating.');
         return;
