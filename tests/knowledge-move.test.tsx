@@ -129,16 +129,19 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
     ]);
+    // The screen's outline load has already happened; the editor and picker reads fail.
+    let outlineUnavailable = false;
     const failing: KnowledgeClient = {
       ...client,
-      listTopics: (request = {}) =>
-        request.limit === 100
+      getTopicOutline: () =>
+        outlineUnavailable
           ? Promise.reject(new Error('The tree is unavailable.'))
-          : client.listTopics(request),
+          : client.getTopicOutline(),
     };
     render(<KnowledgeScreen client={failing} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
+    outlineUnavailable = true;
     fireEvent.click(await screen.findByRole('button', { name: 'Decorators' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('The tree is unavailable.');

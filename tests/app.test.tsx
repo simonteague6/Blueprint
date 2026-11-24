@@ -21,11 +21,21 @@ function jsonResponse(body: unknown, status = 200) {
 describe('app shell', () => {
   it('opens the knowledge screen on the knowledge route', async () => {
     globalThis.fetch = (async (input: string | URL | Request) => {
-      if (String(input) === '/api/topics') {
+      if (String(input) === '/api/topics/outline') {
         return jsonResponse({
-          items: [{ id: 'topic_1', name: 'Python', path: 'Python', proficiency: null }],
+          item: {
+            topics: [
+              {
+                id: 'topic_1',
+                name: 'Python',
+                parent: null,
+                proficiency: null,
+                revision: 1,
+                commitments: [],
+              },
+            ],
+          },
           read_token: 'token',
-          next_cursor: null,
         });
       }
       return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, 404);
