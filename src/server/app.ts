@@ -1,12 +1,59 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import { applyChangesRequest } from '../operations/operations.js';
+import type { ListTopicsRequest } from '../operations/topics.js';
+import type { Operations } from '../operations/types.js';
 import { uiDir } from '../paths.js';
 import { StatusSchema, type Status } from '../shared/status.js';
 
-export function createApp(status: Status): Hono {
+function listTopicsRequest(url: URL): ListTopicsRequest {
+  const request: ListTopicsRequest = {};
+  const parentId = url.searchParams.get('parent_id');
+  if (parentId !== null) request.parent_id = parentId;
+  const subtreeId = url.searchParams.get('subtree_id');
+  if (subtreeId !== null) request.subtree_id = subtreeId;
+  const query = url.searchParams.get('query');
+  if (query !== null) request.query = query;
+  const limit = url.searchParams.get('limit');
+  if (limit !== null) request.limit = Number(limit);
+  const cursor = url.searchParams.get('cursor');
+  if (cursor !== null) request.cursor = cursor;
+  return request;
+}
+
+function badRequest(message: string) {
+  return { error: { code: 'VALIDATION_ERROR', message } };
+}
+
+export function createApp(status: Status, operations: Operations): Hono {
   const app = new Hono();
 
   app.get('/api/status', (c) => c.json(StatusSchema.parse(status)));
+
+  app.get('/api/topics', (c) =>
+    c.json(operations.listTopics(listTopicsRequest(new URL(c.req.url)))),
+  );
+
+  app.get('/api/topics/:id', (c) => {
+    const result = operations.getTopic(c.req.param('id'));
+    if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
+    return c.json(result);
+  });
+
+  app.post('/api/apply', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json(badRequest('The request body must be valid JSON.'), 400);
+    }
+    const parsed = applyChangesRequest.safeParse(body);
+    if (!parsed.success) {
+      return c.json(badRequest(parsed.error.issues[0]?.message ?? 'Invalid request body.'), 400);
+    }
+    return c.json(operations.applyChanges(parsed.data));
+  });
+
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
   app.use('/*', serveStatic({ root: uiDir }));
