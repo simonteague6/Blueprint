@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { TopicSummary } from '../../operations/types.js';
+import { KnowledgeGraph } from './KnowledgeGraph.js';
 import { ProficiencyPill } from './ProficiencyPill.js';
 import { TopicEditor } from './TopicEditor.js';
 import type { KnowledgeClient } from './client.js';
@@ -15,6 +16,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   const [newName, setNewName] = useState('');
   const [expanded, setExpanded] = useState<Record<string, Expanded>>({});
   const [selected, setSelected] = useState<TopicSummary>();
+  const [view, setView] = useState<'outline' | 'graph'>('outline');
   const [moveError, setMoveError] = useState<string>();
   const readTokens = useRef(new Set<string>());
   const dragSource = useRef<string | undefined>(undefined);
@@ -119,6 +121,29 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
     <section className="knowledge" aria-label="Knowledge">
       <h1>Knowledge</h1>
 
+      <div className="knowledge-views" role="group" aria-label="View">
+        <button
+          type="button"
+          aria-pressed={view === 'outline'}
+          onClick={() => {
+            setView('outline');
+            setSelected(undefined);
+          }}
+        >
+          Outline
+        </button>
+        <button
+          type="button"
+          aria-pressed={view === 'graph'}
+          onClick={() => {
+            setView('graph');
+            setSelected(undefined);
+          }}
+        >
+          Graph
+        </button>
+      </div>
+
       <form className="field-row" onSubmit={submit}>
         <label htmlFor="new-topic">New topic</label>
         <input
@@ -134,7 +159,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
           {addError}
         </p>
       ) : null}
-      {loadError ? (
+      {loadError && view === 'outline' ? (
         <p className="knowledge-error" role="alert">
           Could not load topics: {loadError}
         </p>
@@ -145,24 +170,28 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
         </p>
       ) : null}
 
-      {roots === undefined ? null : roots.length === 0 ? (
-        <p className="knowledge-empty">No topics yet.</p>
+      {view === 'outline' ? (
+        roots === undefined ? null : roots.length === 0 ? (
+          <p className="knowledge-empty">No topics yet.</p>
+        ) : (
+          <ul className="outline">
+            {roots.map((topic) => (
+              <TopicLine
+                key={topic.id}
+                topic={topic}
+                expanded={expanded}
+                onToggle={toggle}
+                onSelect={setSelected}
+                onDragStart={(id) => {
+                  dragSource.current = id;
+                }}
+                onDrop={(targetId) => void moveTo(targetId)}
+              />
+            ))}
+          </ul>
+        )
       ) : (
-        <ul className="outline">
-          {roots.map((topic) => (
-            <TopicLine
-              key={topic.id}
-              topic={topic}
-              expanded={expanded}
-              onToggle={toggle}
-              onSelect={setSelected}
-              onDragStart={(id) => {
-                dragSource.current = id;
-              }}
-              onDrop={(targetId) => void moveTo(targetId)}
-            />
-          ))}
-        </ul>
+        <KnowledgeGraph client={client} onChanged={refreshOutline} />
       )}
 
       {selected ? (
