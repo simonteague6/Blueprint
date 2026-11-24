@@ -9,13 +9,24 @@ export interface TopicRead {
   next_cursor: string | null;
 }
 
+/** A refused read, keeping the operations error code for callers that care why. */
+export class KnowledgeReadError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = 'KnowledgeReadError';
+  }
+}
+
 /** Loads one topic scope and keeps the token for writes that need covering evidence. */
 export async function readTopics(
   client: KnowledgeClient,
   request: ListTopicsRequest = {},
 ): Promise<TopicRead> {
   const result = await client.listTopics(request);
-  if ('error' in result) throw new Error(result.error.message);
+  if ('error' in result) throw new KnowledgeReadError(result.error.message, result.error.code);
   return { items: result.items, read_token: result.read_token, next_cursor: result.next_cursor };
 }
 
@@ -103,6 +114,58 @@ export async function moveTopic(
 export function parentPathOf(path: string): string {
   const index = path.lastIndexOf('/');
   return index === -1 ? '' : path.slice(0, index);
+}
+
+export interface BranchEvidence {
+  /** Every topic in the branch, root first as the subtree read returns it. */
+  topics: TopicSummary[];
+  /** Commitments linked to any topic in the branch, one entry per commitment. */
+  commitments: Array<{ id: string; title: string }>;
+  /** Tokens covering every topic and linked commitment read. */
+  readTokens: string[];
+}
+
+/**
+ * Reads a whole branch: every subtree page plus each topic's detail. A delete
+ * needs evidence for every descendant and the get reads reveal linked commitments.
+ */
+export async function readBranch(client: KnowledgeClient, rootId: string): Promise<BranchEvidence> {
+  const topics: TopicSummary[] = [];
+  const readTokens: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const read = await readTopics(client, {
+      subtree_id: rootId,
+      limit: 100,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    topics.push(...read.items);
+    readTokens.push(read.read_token);
+    cursor = read.next_cursor ?? undefined;
+  } while (cursor !== undefined);
+
+  const commitments = new Map<string, { id: string; title: string }>();
+  for (const topic of topics) {
+    const read = await client.getTopic(topic.id);
+    if ('error' in read) throw new KnowledgeReadError(read.error.message, read.error.code);
+    readTokens.push(read.read_token);
+    for (const commitment of read.item.commitments) {
+      commitments.set(commitment.id, commitment);
+    }
+  }
+
+  return { topics, commitments: [...commitments.values()], readTokens };
+}
+
+export function deleteBranch(
+  client: KnowledgeClient,
+  id: string,
+  readTokens: string[],
+): Promise<ApplyChangesResult> {
+  return client.applyChanges({
+    read_tokens: readTokens,
+    changes: [{ op: 'delete_topic', id }],
+  });
 }
 
 export interface SameNameTopics {

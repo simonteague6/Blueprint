@@ -6,6 +6,7 @@ import type {
   WriteError,
 } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
+import { DeleteControl } from './DeleteControl.js';
 import { MoveControl } from './MoveControl.js';
 import { ProficiencyControl } from './ProficiencyControl.js';
 import {
@@ -334,7 +335,14 @@ export function TopicEditor({
             }}
           />
 
-          {/* Delete (#58) adds a further section here. */}
+          <DeleteControl
+            client={client}
+            topic={loaded.item}
+            onDeleted={async () => {
+              onClose();
+              await onChanged();
+            }}
+          />
         </>
       ) : loadError ? null : (
         <p className="knowledge-muted">Loading...</p>
