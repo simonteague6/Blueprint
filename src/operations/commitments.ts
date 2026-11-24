@@ -199,10 +199,6 @@ export interface CommitmentSnapshot extends CommitmentEffective {
   revision: number;
 }
 
-export function isCommitmentOp(op: unknown): boolean {
-  return op === 'create_commitment' || op === 'update_commitment' || op === 'delete_commitment';
-}
-
 export function parseCommitmentChange(
   change: unknown,
   index: number,

@@ -163,10 +163,6 @@ export type ParsedResourceChange =
   | { op: 'update_resource'; resourceId: number; data: z.infer<typeof updateResourceData> }
   | { op: 'delete_resource'; resourceId: number };
 
-export function isResourceOp(op: unknown): boolean {
-  return op === 'create_resource' || op === 'update_resource' || op === 'delete_resource';
-}
-
 export function parseResourceChange(
   change: unknown,
   index: number,

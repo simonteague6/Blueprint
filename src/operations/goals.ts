@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { commitmentGoals, commitments, goals } from '../db/schema.js';
 import {
   formatRecordId,
-  idInputSchema,
   markRefCreated,
   parseRecordId,
   recordIdSchema,
@@ -17,7 +16,6 @@ import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { paginateRequest } from './cursor.js';
 import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
-  writeError,
   type AppliedChange,
   type GoalFields,
   type GoalItem,
@@ -28,54 +26,6 @@ import {
 } from './types.js';
 
 export type GoalsDatabase = BetterSQLite3Database;
-
-const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
-
-const title = z
-  .string()
-  .min(1, 'title is required')
-  .max(140, 'title must be at most 140 characters')
-  .refine(isSingleLine, 'title must be a single line');
-
-const smartComponent = (field: string) =>
-  z
-    .string()
-    .max(280, `${field} must be at most 280 characters`)
-    .refine(isSingleLine, `${field} must be a single line`);
-
-const goalFields = z
-  .object({
-    title,
-    specific: smartComponent('specific'),
-    measurable: smartComponent('measurable'),
-    achievable: smartComponent('achievable'),
-    relevant: smartComponent('relevant'),
-    target_timeframe: smartComponent('target_timeframe'),
-  })
-  .strict();
-
-const createGoalChange = z
-  .object({
-    op: z.literal('create_goal'),
-    ref: z.string().min(1, 'ref must be a non-empty string').optional(),
-    data: goalFields,
-  })
-  .strict();
-
-const updateGoalChange = z
-  .object({
-    op: z.literal('update_goal'),
-    id: idInputSchema('goal'),
-    data: goalFields.partial(),
-  })
-  .strict();
-
-const deleteGoalChange = z
-  .object({
-    op: z.literal('delete_goal'),
-    id: idInputSchema('goal'),
-  })
-  .strict();
 
 export const goalIdSchema = recordIdSchema('goal');
 export type GoalId = z.infer<typeof goalIdSchema>;
@@ -99,36 +49,6 @@ export type ParsedGoalChange =
   | { op: 'create_goal'; ref?: string; requestId?: number; data: GoalFields }
   | { op: 'update_goal'; goalId: number; data: Partial<GoalFields> }
   | { op: 'delete_goal'; goalId: number };
-
-export function isGoalOp(op: unknown): boolean {
-  return op === 'create_goal' || op === 'update_goal' || op === 'delete_goal';
-}
-
-export function parseGoalChange(
-  change: unknown,
-  index: number,
-): { change: RawGoalChange } | { error: WriteError } {
-  const op = (change as { op?: unknown }).op;
-  if (op === 'create_goal') {
-    const result = createGoalChange.safeParse(change);
-    if (!result.success) return invalid(result.error.issues[0]?.message, index);
-    return {
-      change: {
-        op: 'create_goal',
-        ...(result.data.ref === undefined ? {} : { ref: result.data.ref }),
-        data: result.data.data,
-      },
-    };
-  }
-  if (op === 'update_goal') {
-    const result = updateGoalChange.safeParse(change);
-    if (!result.success) return invalid(result.error.issues[0]?.message, index);
-    return { change: { op: 'update_goal', id: result.data.id, data: result.data.data } };
-  }
-  const result = deleteGoalChange.safeParse(change);
-  if (!result.success) return invalid(result.error.issues[0]?.message, index);
-  return { change: { op: 'delete_goal', id: result.data.id } };
-}
 
 /** Resolves request-local references and writes every ID as its numeric placeholder. */
 export function resolveGoalChange(
@@ -312,8 +232,4 @@ export function applyDeleteGoal(
 
 export function goalNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This goal no longer exists.' } };
-}
-
-function invalid(message: string | undefined, index: number) {
-  return { error: writeError(index, 'VALIDATION_ERROR', message ?? 'Invalid goal change.') };
 }

@@ -151,16 +151,6 @@ export type ParsedTopicChange =
     }
   | { op: 'delete_topic'; topicId: number };
 
-export function isTopicOp(op: unknown): boolean {
-  return op === 'create_topic' || op === 'update_topic' || op === 'delete_topic';
-}
-
-export function isTopicChange(change: { op: string }): change is ParsedTopicChange {
-  return (
-    change.op === 'create_topic' || change.op === 'update_topic' || change.op === 'delete_topic'
-  );
-}
-
 export function parseTopicChange(
   change: unknown,
   index: number,
