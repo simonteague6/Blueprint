@@ -126,7 +126,7 @@ describe('knowledge graph', () => {
     for (const topic of seed) {
       expect(reads.some((read) => read.parent_id === topic.id)).toBe(true);
     }
-    expect(reads).toHaveLength(seed.length + 2); // one root page pair plus one per topic
+    expect(reads).toHaveLength(seed.length + 2); // two root pages plus one per topic
     expect(reads.some((read) => read.cursor !== undefined)).toBe(true);
   });
 
@@ -215,6 +215,7 @@ describe('knowledge graph', () => {
     const { container } = await openGraph(client);
 
     fireEvent.click(graphNode(container, 'topic_7'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByLabelText('Hide unreported'));
 
     await waitFor(() => {
@@ -294,13 +295,14 @@ describe('knowledge graph', () => {
     const { container } = await openGraph(client);
     const node = graphNode(container, 'topic_2');
     const before = node.getAttribute('transform');
+    const parentBefore = graphNode(container, 'topic_1').getAttribute('transform');
 
     fireEvent.pointerDown(node, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(node, { pointerId: 1, clientX: 90, clientY: 50 });
     fireEvent.pointerUp(node, { pointerId: 1, clientX: 90, clientY: 50 });
 
     expect(node.getAttribute('transform')).not.toBe(before);
-    expect(graphNode(container, 'topic_1').getAttribute('transform')).not.toBe(null);
+    expect(graphNode(container, 'topic_1').getAttribute('transform')).toBe(parentBefore);
     expect(client.calls.every((call) => call.method !== 'applyChanges')).toBe(true);
     expect(client.topics).toEqual(seed);
     expect(screen.queryByRole('dialog')).toBeNull();
