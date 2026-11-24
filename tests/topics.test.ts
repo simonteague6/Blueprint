@@ -65,7 +65,43 @@ describe('topics', () => {
       read_token: expect.any(String),
     });
     expect(listTopics(dataset.operations).items).toEqual([
-      { id: 'topic_1', name: 'Programming', path: 'Programming', proficiency: null },
+      {
+        id: 'topic_1',
+        name: 'Programming',
+        path: 'Programming',
+        proficiency: null,
+        has_children: false,
+      },
+    ]);
+  });
+
+  it('marks listed topics that have children so the outline can tell branches from leaves', () => {
+    dataset = openTestDataset();
+    createTopic(dataset.operations, { name: 'Programming' });
+    const programming = readTopic(dataset.operations, 'topic_1');
+    createTopic(
+      dataset.operations,
+      { name: 'Python', parent_id: 'topic_1' },
+      { readTokens: [programming.read_token] },
+    );
+
+    expect(listTopics(dataset.operations).items).toEqual([
+      {
+        id: 'topic_1',
+        name: 'Programming',
+        path: 'Programming',
+        proficiency: null,
+        has_children: true,
+      },
+    ]);
+    expect(listTopics(dataset.operations, { parent_id: 'topic_1' }).items).toEqual([
+      {
+        id: 'topic_2',
+        name: 'Python',
+        path: 'Programming/Python',
+        proficiency: null,
+        has_children: false,
+      },
     ]);
   });
 
@@ -139,8 +175,20 @@ describe('topics', () => {
     ).toMatchObject({ applied: true });
 
     expect(listTopics(dataset.operations, { query: 'python' }).items).toEqual([
-      { id: 'topic_2', name: 'Python', path: 'Programming/Python', proficiency: null },
-      { id: 'topic_4', name: 'Python', path: 'Scripting/Python', proficiency: null },
+      {
+        id: 'topic_2',
+        name: 'Python',
+        path: 'Programming/Python',
+        proficiency: null,
+        has_children: false,
+      },
+      {
+        id: 'topic_4',
+        name: 'Python',
+        path: 'Scripting/Python',
+        proficiency: null,
+        has_children: false,
+      },
     ]);
   });
 

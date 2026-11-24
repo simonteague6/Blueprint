@@ -155,6 +155,8 @@ export interface TopicSummary {
   name: string;
   path: string;
   proficiency: TopicProficiency | null;
+  /** Whether this topic has at least one child, so the outline can tell branches from leaves. */
+  has_children: boolean;
 }
 
 export interface TopicReference {

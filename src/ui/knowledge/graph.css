@@ -1,0 +1,145 @@
+.knowledge-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.knowledge-views {
+  display: flex;
+  gap: 2px;
+}
+
+.knowledge-views button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+}
+
+.knowledge-views button:hover {
+  color: var(--text);
+}
+
+.knowledge-views button[aria-pressed='true'] {
+  background: var(--pill-bg);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.knowledge:has(.knowledge-graph) {
+  max-width: 960px;
+}
+
+.knowledge-graph {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.graph-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.graph-toggle input {
+  accent-color: var(--accent);
+}
+
+.graph-scroll {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.graph-canvas {
+  display: block;
+  max-width: none;
+  margin: 0 auto;
+}
+
+/* Beats the UA `svg:not(:root)` rule so a node dragged past the viewBox is not
+   clipped mid-drag; the card still clips at its edges. */
+svg.graph-canvas {
+  overflow: visible;
+}
+
+.graph-edge {
+  stroke: var(--border-strong);
+  stroke-width: 1.2;
+}
+
+.graph-node {
+  cursor: pointer;
+  touch-action: none;
+}
+
+.graph-node .graph-dot {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.graph-node[data-proficiency='unreported'] .graph-dot {
+  fill: var(--surface);
+  stroke: var(--muted);
+}
+
+.graph-node[data-proficiency='none'] .graph-dot {
+  fill: #7d8896;
+  stroke: #9aa8b7;
+}
+
+.graph-node[data-proficiency='beginner'] .graph-dot {
+  fill: #4f8fc0;
+  stroke: #79b6e4;
+}
+
+.graph-node[data-proficiency='intermediate'] .graph-dot {
+  fill: #4fa39a;
+  stroke: #7acbc1;
+}
+
+.graph-node[data-proficiency='advanced'] .graph-dot {
+  fill: #6fa96b;
+  stroke: #9bd096;
+}
+
+.graph-node[data-proficiency='expert'] .graph-dot {
+  fill: #d7b85c;
+  stroke: #f2d98b;
+}
+
+.graph-node-top .graph-dot {
+  stroke-width: 2;
+}
+
+.graph-node text {
+  fill: var(--text);
+  font-size: 11px;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.graph-node:hover text,
+.graph-node:focus-visible text {
+  fill: var(--accent);
+}
+
+.graph-node[data-selected='true'] .graph-dot {
+  filter: drop-shadow(0 0 5px var(--accent));
+}
+
+.graph-node:focus-visible .graph-dot {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.graph-faded {
+  opacity: 0.22;
+}

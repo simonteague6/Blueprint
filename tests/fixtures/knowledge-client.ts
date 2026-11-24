@@ -1,0 +1,239 @@
+import type { ApplyChangesRequest } from '../../src/operations/operations.js';
+import type { ListTopicsRequest } from '../../src/operations/topics.js';
+import type {
+  ApplyChangesResult,
+  ListResult,
+  ReadResult,
+  TopicItem,
+  TopicProficiency,
+  TopicSummary,
+  WriteError,
+} from '../../src/operations/types.js';
+import type { KnowledgeClient } from '../../src/ui/knowledge/client.js';
+
+export interface FakeTopic {
+  id: string;
+  name: string;
+  parentId: string | null;
+  proficiency: TopicProficiency | null;
+  /** Commitments linked to this topic; a branch may collect them across its topics. */
+  commitments?: Array<{ id: string; title: string }>;
+}
+
+export interface FakeKnowledgeCall {
+  method: 'listTopics' | 'getTopic' | 'applyChanges';
+  request?: unknown;
+}
+
+export interface FakeKnowledgeClient extends KnowledgeClient {
+  /** The live seed. Assertions may read it; tests should not mutate it. */
+  readonly topics: FakeTopic[];
+  readonly calls: FakeKnowledgeCall[];
+  /** Forces the next write to come back as an operations-style refusal. */
+  refuseNext(error?: WriteError): void;
+  /** Restores the original seed and clears calls and refusals. */
+  reset(): void;
+}
+
+const defaultRefusal: WriteError = {
+  change_index: 0,
+  code: 'CONFLICT',
+  message: 'This change was refused.',
+};
+
+function copySeed(seed: readonly FakeTopic[]): FakeTopic[] {
+  return seed.map((topic) => ({ ...topic }));
+}
+
+function summaryOf(topics: readonly FakeTopic[], topic: FakeTopic): TopicSummary {
+  const names: string[] = [];
+  let cursor: FakeTopic | undefined = topic;
+  while (cursor) {
+    names.push(cursor.name);
+    cursor =
+      cursor.parentId === null ? undefined : topics.find((item) => item.id === cursor?.parentId);
+  }
+  return {
+    id: topic.id,
+    name: topic.name,
+    path: names.reverse().join('/'),
+    proficiency: topic.proficiency,
+    has_children: topics.some((item) => item.parentId === topic.id),
+  };
+}
+
+function branchIds(topics: readonly FakeTopic[], rootId: string): Set<string> {
+  const ids = new Set<string>([rootId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const topic of topics) {
+      if (topic.parentId !== null && ids.has(topic.parentId) && !ids.has(topic.id)) {
+        ids.add(topic.id);
+        grew = true;
+      }
+    }
+  }
+  return ids;
+}
+
+export function createFakeKnowledgeClient(seed: readonly FakeTopic[] = []): FakeKnowledgeClient {
+  let topics = copySeed(seed);
+  let calls: FakeKnowledgeCall[] = [];
+  let refusal: WriteError | undefined;
+  let nextId =
+    topics.reduce((max, topic) => Math.max(max, Number(topic.id.replace(/\D/g, '')) || 0), 0) + 1;
+  let tokenCounter = 0;
+
+  const token = () => `fake-token-${++tokenCounter}`;
+
+  return {
+    get topics() {
+      return topics;
+    },
+
+    get calls() {
+      return calls;
+    },
+
+    refuseNext(error = defaultRefusal) {
+      refusal = error;
+    },
+
+    reset() {
+      topics = copySeed(seed);
+      calls = [];
+      refusal = undefined;
+      nextId =
+        topics.reduce((max, topic) => Math.max(max, Number(topic.id.replace(/\D/g, '')) || 0), 0) +
+        1;
+      tokenCounter = 0;
+    },
+
+    async listTopics(request: ListTopicsRequest = {}): Promise<ListResult<TopicSummary>> {
+      calls.push({ method: 'listTopics', request });
+      const scopeId = request.subtree_id ?? request.parent_id;
+      if (scopeId !== undefined && !topics.some((topic) => topic.id === scopeId)) {
+        return { error: { code: 'NOT_FOUND', message: 'This topic no longer exists.' } };
+      }
+      let scoped: FakeTopic[];
+      if (request.subtree_id !== undefined) {
+        const branch = branchIds(topics, request.subtree_id);
+        scoped = topics.filter((topic) => branch.has(topic.id));
+      } else if (request.parent_id !== undefined) {
+        scoped = topics.filter((topic) => topic.parentId === request.parent_id);
+      } else {
+        scoped =
+          request.query === undefined ? topics.filter((topic) => topic.parentId === null) : topics;
+      }
+      if (request.query !== undefined) {
+        const search = request.query.toLowerCase();
+        scoped = scoped.filter((topic) => topic.name.toLowerCase().includes(search));
+      }
+      return {
+        items: scoped.map((topic) => summaryOf(topics, topic)),
+        read_token: token(),
+        next_cursor: null,
+      };
+    },
+
+    async getTopic(id: string): Promise<ReadResult<TopicItem>> {
+      calls.push({ method: 'getTopic', request: id });
+      const topic = topics.find((item) => item.id === id);
+      if (!topic) {
+        return { error: { code: 'NOT_FOUND', message: 'This topic no longer exists.' } };
+      }
+      const parent = topics.find((item) => item.id === topic.parentId);
+      return {
+        item: {
+          id: topic.id,
+          name: topic.name,
+          proficiency: topic.proficiency,
+          parent: parent ? { id: parent.id, name: parent.name } : null,
+          children: topics
+            .filter((item) => item.parentId === topic.id)
+            .map((child) => ({ id: child.id, name: child.name })),
+          commitments: (topic.commitments ?? []).map((linked) => ({ ...linked })),
+        },
+        read_token: token(),
+      };
+    },
+
+    async applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult> {
+      calls.push({ method: 'applyChanges', request });
+      if (refusal) {
+        const errors = [refusal];
+        refusal = undefined;
+        return { applied: false, errors };
+      }
+
+      const results: Array<{ change_index: number; ref?: string; id: string }> = [];
+      for (const [changeIndex, raw] of request.changes.entries()) {
+        const change = raw as {
+          op: string;
+          ref?: string;
+          id?: string;
+          data?: Record<string, unknown>;
+        };
+        if (change.op === 'create_topic') {
+          const data = change.data ?? {};
+          const id = `topic_${nextId++}`;
+          topics.push({
+            id,
+            name: String(data.name).trim(),
+            parentId: (data.parent_id as string | null | undefined) ?? null,
+            proficiency: (data.proficiency as TopicProficiency | null | undefined) ?? null,
+          });
+          results.push({
+            change_index: changeIndex,
+            ...(change.ref === undefined ? {} : { ref: change.ref }),
+            id,
+          });
+          continue;
+        }
+
+        const topic = topics.find((item) => item.id === change.id);
+        if (!topic) {
+          return {
+            applied: false,
+            errors: [
+              {
+                change_index: changeIndex,
+                code: 'NOT_FOUND',
+                message: 'This topic no longer exists.',
+              },
+            ],
+          };
+        }
+        if (change.op === 'update_topic') {
+          const data = change.data ?? {};
+          if (data.name !== undefined) topic.name = String(data.name);
+          if ('proficiency' in data) {
+            topic.proficiency = data.proficiency as TopicProficiency | null;
+          }
+          if ('parent_id' in data) topic.parentId = data.parent_id as string | null;
+          results.push({ change_index: changeIndex, id: topic.id });
+          continue;
+        }
+        if (change.op === 'delete_topic') {
+          const branch = branchIds(topics, topic.id);
+          topics = topics.filter((item) => !branch.has(item.id));
+          results.push({ change_index: changeIndex, id: topic.id });
+          continue;
+        }
+
+        return {
+          applied: false,
+          errors: [
+            {
+              change_index: changeIndex,
+              code: 'VALIDATION_ERROR',
+              message: `Unknown topic change "${change.op}".`,
+            },
+          ],
+        };
+      }
+      return { applied: true, results };
+    },
+  };
+}
