@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { TopicItem, TopicSummary, WriteError } from '../../operations/types.js';
+import type {
+  TopicItem,
+  TopicProficiency,
+  TopicSummary,
+  WriteError,
+} from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
-import { addSubtopic, findSameNameTopics, parentPathOf, renameTopic } from './store.js';
+import { ProficiencyControl } from './ProficiencyControl.js';
+import {
+  addSubtopic,
+  findSameNameTopics,
+  parentPathOf,
+  renameTopic,
+  setProficiency,
+} from './store.js';
 import './knowledge.css';
 
 export interface TopicEditorProps {
@@ -42,6 +54,8 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
   const [elsewhere, setElsewhere] = useState<TopicSummary[]>([]);
   const [subtopicName, setSubtopicName] = useState('');
   const [subtopicError, setSubtopicError] = useState<WriteFailure>();
+  const [proficiencyBusy, setProficiencyBusy] = useState(false);
+  const [proficiencyError, setProficiencyError] = useState<string>();
 
   const parentPath = parentPathOf(topic.path);
   const currentName = loaded?.item.name ?? topic.name;
@@ -65,6 +79,8 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
     setName(topic.name);
     setSubtopicName('');
     setSubtopicError(undefined);
+    setProficiencyBusy(false);
+    setProficiencyError(undefined);
     client
       .getTopic(topic.id)
       .then((result) => {
@@ -181,6 +197,25 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
     }
   }
 
+  async function submitProficiency(proficiency: TopicProficiency | null) {
+    if (!loaded || proficiencyBusy) return;
+    setProficiencyBusy(true);
+    setProficiencyError(undefined);
+    try {
+      const result = await setProficiency(client, loaded.item.id, proficiency, [loaded.token]);
+      if (!result.applied) {
+        setProficiencyError(result.errors[0]?.message ?? 'Could not save the rating.');
+        return;
+      }
+      await onChanged();
+      await reloadTopic(loaded.item.id, false);
+    } catch (cause) {
+      setProficiencyError(messageOf(cause));
+    } finally {
+      setProficiencyBusy(false);
+    }
+  }
+
   const existing = renameError?.existing;
   const duplicate = subtopicError?.existing;
 
@@ -270,7 +305,14 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
             ) : null}
           </section>
 
-          {/* Proficiency (#56), move (#57) and delete (#58) add further sections here. */}
+          <ProficiencyControl
+            value={loaded.item.proficiency}
+            busy={proficiencyBusy}
+            error={proficiencyError}
+            onChange={(value) => void submitProficiency(value)}
+          />
+
+          {/* Move (#57) and delete (#58) add further sections here. */}
         </>
       ) : loadError ? null : (
         <p className="knowledge-muted">Loading...</p>
