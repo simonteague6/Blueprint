@@ -110,7 +110,13 @@ describe('knowledge api', () => {
       items: Array<{ name: string; path: string }>;
     };
     expect(search.items).toEqual([
-      { id: 'topic_2', name: 'Decorators', path: 'Python/Decorators', proficiency: null },
+      {
+        id: 'topic_2',
+        name: 'Decorators',
+        path: 'Python/Decorators',
+        proficiency: null,
+        has_children: false,
+      },
     ]);
   });
 

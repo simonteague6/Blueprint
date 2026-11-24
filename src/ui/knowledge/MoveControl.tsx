@@ -42,7 +42,13 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
   const options = (candidates ?? []).filter((candidate) => candidate.id !== topic.id);
   const parent = topic.parent;
   if (parent && !options.some((option) => option.id === parent.id)) {
-    options.push({ id: parent.id, name: parent.name, path: parent.name, proficiency: null });
+    options.push({
+      id: parent.id,
+      name: parent.name,
+      path: parent.name,
+      proficiency: null,
+      has_children: false,
+    });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {

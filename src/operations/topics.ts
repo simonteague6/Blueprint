@@ -257,6 +257,7 @@ export function listTopics(
 
   const rows = loadTopicRows(db);
   const byId = new Map(rows.map((row) => [row.id, row]));
+  const parentIds = new Set(rows.flatMap((row) => (row.parentId === null ? [] : [row.parentId])));
   let scoped: TopicRow[];
   if (parsed.data.subtree_id !== undefined) {
     const rootId = topicIdOf(parsed.data.subtree_id);
@@ -285,6 +286,7 @@ export function listTopics(
       name: row.name,
       path: pathOf(byId, row.id),
       proficiency: row.proficiency as TopicProficiency | null,
+      has_children: parentIds.has(row.id),
     })),
     read_token: coverPage(context, 'topic', page.items),
     next_cursor: page.next_cursor,

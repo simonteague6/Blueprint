@@ -91,6 +91,11 @@
   color: var(--muted);
 }
 
+.caret-spacer {
+  width: 20px;
+  height: 20px;
+}
+
 .caret svg {
   transition: transform 120ms;
 }
@@ -127,20 +132,17 @@
   white-space: nowrap;
 }
 
+/* A shared label width keeps meters and labels in one column across every row. */
+.pill-label {
+  min-width: 12ch;
+}
+
 .pill-unreported {
   padding: 0 8px;
   border: 1px dashed var(--border-strong);
   border-radius: 9px;
   color: var(--muted);
   font-style: italic;
-  line-height: 20px;
-}
-
-.pill-none {
-  padding: 0 8px;
-  border-radius: 9px;
-  background: var(--muted);
-  color: var(--ground);
   line-height: 20px;
 }
 

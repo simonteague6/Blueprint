@@ -46,6 +46,19 @@ describe('knowledge screen', () => {
     expect(screen.queryByText('Decorators')).toBeNull();
   });
 
+  it('shows no expand control on a topic without children', async () => {
+    const client = createFakeKnowledgeClient([
+      { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
+      { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
+    ]);
+    render(<KnowledgeScreen client={client} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
+    expect(await screen.findByText('Decorators')).toBeTruthy();
+
+    expect(screen.queryByRole('button', { name: 'Expand Decorators' })).toBeNull();
+  });
+
   it('shows Unreported as visibly distinct from an explicit None', async () => {
     const client = createFakeKnowledgeClient([
       { id: 'topic_1', name: 'Rust', parentId: null, proficiency: null },
@@ -62,6 +75,8 @@ describe('knowledge screen', () => {
 
     expect(unreported?.textContent).toBe('Unreported');
     expect(none?.textContent).toBe('None');
+    expect(none?.querySelectorAll('.pill-meter i')).toHaveLength(4);
+    expect(none?.querySelectorAll('.pill-meter .on')).toHaveLength(0);
     expect(unreported).not.toBe(none);
     expect(beginner?.textContent).toContain('Beginner');
     expect(beginner?.querySelectorAll('.pill-meter .on')).toHaveLength(1);

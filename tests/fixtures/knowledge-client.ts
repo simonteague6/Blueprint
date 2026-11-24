@@ -58,6 +58,7 @@ function summaryOf(topics: readonly FakeTopic[], topic: FakeTopic): TopicSummary
     name: topic.name,
     path: names.reverse().join('/'),
     proficiency: topic.proficiency,
+    has_children: topics.some((item) => item.parentId === topic.id),
   };
 }
 

@@ -93,6 +93,9 @@ export function summariesOf(
   topics: readonly TopicTreeEntry[],
   byId: ReadonlyMap<string, TopicTreeEntry> = new Map(topics.map((topic) => [topic.id, topic])),
 ): TopicSummary[] {
+  const parentIds = new Set(
+    topics.flatMap((topic) => (topic.parentId === null ? [] : [topic.parentId])),
+  );
   return topics.map((topic) => {
     const names = [topic.name];
     let parentId = topic.parentId;
@@ -107,6 +110,7 @@ export function summariesOf(
       name: topic.name,
       path: names.reverse().join('/'),
       proficiency: topic.proficiency,
+      has_children: parentIds.has(topic.id),
     };
   });
 }

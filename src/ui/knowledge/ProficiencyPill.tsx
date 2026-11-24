@@ -18,14 +18,7 @@ export function ProficiencyPill({ proficiency }: { proficiency: TopicProficiency
     );
   }
 
-  if (proficiency === 'none') {
-    return (
-      <span className="pill pill-none" data-proficiency="none">
-        None
-      </span>
-    );
-  }
-
+  // 'none' is the zero-filled meter, so every reported level reads the same way.
   const level = PROFICIENCY_LEVELS.findIndex((entry) => entry.value === proficiency);
 
   return (
@@ -35,7 +28,7 @@ export function ProficiencyPill({ proficiency }: { proficiency: TopicProficiency
           <i key={segment} className={segment <= level ? 'on' : undefined} />
         ))}
       </span>
-      <span>{PROFICIENCY_LEVELS[level]?.label}</span>
+      <span className="pill-label">{PROFICIENCY_LEVELS[level]?.label}</span>
     </span>
   );
 }

@@ -237,17 +237,21 @@ function TopicLine({ topic, expanded, onToggle, onSelect, onDragStart, onDrop }:
           onDrop(topic.id);
         }}
       >
-        <button
-          type="button"
-          className="caret"
-          aria-expanded={open}
-          aria-label={`${open ? 'Collapse' : 'Expand'} ${topic.name}`}
-          onClick={() => void onToggle(topic)}
-        >
-          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-            <path d="M3 1.5 7 5 3 8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          </svg>
-        </button>
+        {topic.has_children ? (
+          <button
+            type="button"
+            className="caret"
+            aria-expanded={open}
+            aria-label={`${open ? 'Collapse' : 'Expand'} ${topic.name}`}
+            onClick={() => void onToggle(topic)}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M3 1.5 7 5 3 8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+          </button>
+        ) : (
+          <span className="caret-spacer" aria-hidden="true" />
+        )}
         <button type="button" className="tname" onClick={() => onSelect(topic)}>
           {topic.name}
         </button>
