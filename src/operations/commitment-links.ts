@@ -10,8 +10,9 @@ import {
   resources,
   topics,
 } from '../db/schema.js';
-import { formatRecordId, type IdKind } from './ids.js';
-import { coveredRevisions, type Coverage } from './read-token.js';
+import type { IdKind } from './ids.js';
+import { checkRecordFreshness } from './freshness.js';
+import type { Coverage } from './read-token.js';
 import { bumpRevision, type BumpedRevisions, type RevisionDatabase } from './revisions.js';
 import { writeError, type WriteError } from './types.js';
 
@@ -245,18 +246,14 @@ export function checkLinkedRecord(
   if (revision === undefined) {
     return writeError(index, 'NOT_FOUND', `This ${kind} no longer exists.`);
   }
-  const covered = coveredRevisions(coverage, kind, formatRecordId(kind, id));
-  if (!covered) {
-    return writeError(index, 'READ_REQUIRED', `Read the ${kind} before linking it.`);
-  }
-  if (!covered.has(revision)) {
-    return writeError(
-      index,
-      'STALE_READ',
-      `The ${kind} changed since it was read. Read it again before retrying.`,
-    );
-  }
-  return undefined;
+  return checkRecordFreshness(
+    coverage,
+    kind,
+    id,
+    revision,
+    index,
+    `Read the ${kind} before linking it.`,
+  );
 }
 
 function linkedRecordRevision(

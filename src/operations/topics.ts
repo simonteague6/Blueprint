@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import { commitmentTopics, commitments, topics } from '../db/schema.js';
+import { checkRecordFreshness } from './freshness.js';
 import {
   formatRecordId,
   idInputSchema,
@@ -16,12 +17,7 @@ import {
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
-import {
-  coveredRevisions,
-  signReadToken,
-  type Coverage,
-  type ReadTokenContext,
-} from './read-token.js';
+import { signReadToken, type Coverage, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
@@ -405,11 +401,13 @@ export function checkTopicFreshness(
     if (change.parentId === null || change.parentId < 0) return undefined;
     const parent = byId.get(change.parentId);
     if (!parent) return parentNotFound(index);
-    return coverageError(
+    return checkRecordFreshness(
       coverage,
-      parent,
-      'Read the parent topic before adding a subtopic.',
+      'topic',
+      parent.id,
+      parent.revision,
       index,
+      'Read the parent topic before adding a subtopic.',
     );
   }
 
@@ -418,7 +416,7 @@ export function checkTopicFreshness(
   if (!row && !isNew) return topicNotFoundError(index);
 
   if (row) {
-    const own = coverageError(coverage, row, 'Read the topic before changing it.', index);
+    const own = checkRecordFreshness(coverage, 'topic', row.id, row.revision, index);
     if (own) return own;
   }
 
@@ -427,7 +425,14 @@ export function checkTopicFreshness(
     for (const branchId of branchIds(rows, change.topicId)) {
       const branchRow = byId.get(branchId);
       if (!branchRow) continue;
-      const branchError = coverageError(coverage, branchRow, BRANCH_READ_MESSAGE, index);
+      const branchError = checkRecordFreshness(
+        coverage,
+        'topic',
+        branchRow.id,
+        branchRow.revision,
+        index,
+        BRANCH_READ_MESSAGE,
+      );
       if (branchError) return branchError;
     }
     return undefined;
@@ -439,11 +444,13 @@ export function checkTopicFreshness(
 
   const parent = byId.get(newParentId);
   if (!parent) return parentNotFound(index);
-  const parentError = coverageError(
+  const parentError = checkRecordFreshness(
     coverage,
-    parent,
-    'Read the new parent topic before moving a topic under it.',
+    'topic',
+    parent.id,
+    parent.revision,
     index,
+    'Read the new parent topic before moving a topic under it.',
   );
   if (parentError) return parentError;
   if (row && createsCycle(byId, row.id, newParentId)) {
@@ -550,7 +557,14 @@ export function applyDeleteTopic(
   for (const branchId of branch) {
     const before = preWriteTopics.get(branchId);
     if (!before) continue;
-    const branchError = coverageError(coverage, before, BRANCH_READ_MESSAGE, index);
+    const branchError = checkRecordFreshness(
+      coverage,
+      'topic',
+      before.id,
+      before.revision,
+      index,
+      BRANCH_READ_MESSAGE,
+    );
     if (branchError) return { error: branchError };
   }
 
@@ -567,24 +581,6 @@ export function applyDeleteTopic(
   }
 
   return { result: { change_index: index, id: formatRecordId('topic', current.id) } };
-}
-
-function coverageError(
-  coverage: Coverage,
-  row: TopicRow,
-  missingMessage: string,
-  index: number,
-): WriteError | undefined {
-  const covered = coveredRevisions(coverage, 'topic', formatRecordId('topic', row.id));
-  if (!covered) return writeError(index, 'READ_REQUIRED', missingMessage);
-  if (!covered.has(row.revision)) {
-    return writeError(
-      index,
-      'STALE_READ',
-      'The topic changed since it was read. Read it again before retrying.',
-    );
-  }
-  return undefined;
 }
 
 function topicNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
