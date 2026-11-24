@@ -16,6 +16,8 @@ export interface FakeTopic {
   name: string;
   parentId: string | null;
   proficiency: TopicProficiency | null;
+  /** Commitments linked to this topic; a branch may collect them across its topics. */
+  commitments?: Array<{ id: string; title: string }>;
 }
 
 export interface FakeKnowledgeCall {
@@ -109,6 +111,10 @@ export function createFakeKnowledgeClient(seed: readonly FakeTopic[] = []): Fake
 
     async listTopics(request: ListTopicsRequest = {}): Promise<ListResult<TopicSummary>> {
       calls.push({ method: 'listTopics', request });
+      const scopeId = request.subtree_id ?? request.parent_id;
+      if (scopeId !== undefined && !topics.some((topic) => topic.id === scopeId)) {
+        return { error: { code: 'NOT_FOUND', message: 'This topic no longer exists.' } };
+      }
       let scoped: FakeTopic[];
       if (request.subtree_id !== undefined) {
         const branch = branchIds(topics, request.subtree_id);
@@ -146,7 +152,7 @@ export function createFakeKnowledgeClient(seed: readonly FakeTopic[] = []): Fake
           children: topics
             .filter((item) => item.parentId === topic.id)
             .map((child) => ({ id: child.id, name: child.name })),
-          commitments: [],
+          commitments: (topic.commitments ?? []).map((linked) => ({ ...linked })),
         },
         read_token: token(),
       };

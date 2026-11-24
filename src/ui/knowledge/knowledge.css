@@ -287,3 +287,23 @@
 .trow[draggable='true'] {
   cursor: grab;
 }
+
+/* Delete (#58) */
+.delete-topic {
+  justify-self: start;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--warn-ink);
+}
+
+.delete-topic:hover:not(:disabled) {
+  border-color: var(--warn-ink);
+}
+
+.delete-topic:disabled {
+  color: var(--muted);
+  cursor: default;
+}

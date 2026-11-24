@@ -4,7 +4,7 @@ import { KnowledgeGraph } from './KnowledgeGraph.js';
 import { ProficiencyPill } from './ProficiencyPill.js';
 import { TopicEditor } from './TopicEditor.js';
 import type { KnowledgeClient } from './client.js';
-import { addRootTopic, moveTopic, readTopics } from './store.js';
+import { addRootTopic, KnowledgeReadError, moveTopic, readTopics } from './store.js';
 import './knowledge.css';
 
 type Expanded = 'loading' | TopicSummary[];
@@ -52,6 +52,8 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
         delete next[topicId];
         return next;
       });
+      // A scope that no longer exists (for example after deleting its branch) is not an error.
+      if (cause instanceof KnowledgeReadError && cause.code === 'NOT_FOUND') return;
       setLoadError(cause instanceof Error ? cause.message : String(cause));
     }
   }
