@@ -24,7 +24,7 @@ async function openEditor(client: FakeKnowledgeClient) {
 function writesOf(client: FakeKnowledgeClient) {
   return client.calls
     .filter((call) => call.method === 'applyChanges')
-    .map((call) => call.request as { changes: Array<Record<string, unknown>> });
+    .map((call) => (call.request as { changes: Array<Record<string, unknown>> }).changes);
 }
 
 describe('knowledge proficiency', () => {
@@ -56,10 +56,7 @@ describe('knowledge proficiency', () => {
 
     await waitFor(() => expect(client.topics[0]?.proficiency).toBe('intermediate'));
     expect(writesOf(client)).toEqual([
-      {
-        read_tokens: [expect.any(String)],
-        changes: [{ op: 'update_topic', id: 'topic_1', data: { proficiency: 'intermediate' } }],
-      },
+      [{ op: 'update_topic', id: 'topic_1', data: { proficiency: 'intermediate' } }],
     ]);
     await waitFor(() => {
       expect(
@@ -103,7 +100,7 @@ describe('knowledge proficiency', () => {
 
     fireEvent.click(within(reopened).getByRole('button', { name: 'Clear rating (Unreported)' }));
     await waitFor(() => expect(client.topics[0]?.proficiency).toBeNull());
-    expect(writesOf(client).map((request) => request.changes[0]?.data)).toEqual([
+    expect(writesOf(client).map((changes) => changes[0]?.data)).toEqual([
       { proficiency: 'none' },
       { proficiency: null },
     ]);
@@ -134,7 +131,7 @@ describe('knowledge proficiency', () => {
 
     await waitFor(() => expect(client.topics).toHaveLength(2));
     expect(client.topics[0]?.proficiency).toBe('advanced');
-    expect(writesOf(client).map((request) => request.changes[0])).toEqual([
+    expect(writesOf(client).map((changes) => changes[0])).toEqual([
       { op: 'update_topic', id: 'topic_1', data: { name: 'Python 3' } },
       { op: 'create_topic', data: { name: 'Decorators', parent_id: 'topic_1' } },
     ]);

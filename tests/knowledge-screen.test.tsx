@@ -100,27 +100,6 @@ describe('knowledge screen', () => {
     expect(await screen.findByText('Rust')).toBeTruthy();
   });
 
-  it('adds a top-level topic without carrying read tokens from outline loads', async () => {
-    const client = createFakeKnowledgeClient([
-      { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
-      { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: null },
-    ]);
-    render(<KnowledgeScreen client={client} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
-    expect(await screen.findByText('Decorators')).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText('New topic'), { target: { value: 'Rust' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add topic' }));
-
-    expect(await screen.findByText('Rust')).toBeTruthy();
-    const write = client.calls.find((call) => call.method === 'applyChanges');
-    expect(write?.request).toEqual({
-      read_tokens: [],
-      changes: [{ op: 'create_topic', data: { name: 'Rust' } }],
-    });
-  });
-
   it('opens the topic editor from a topic name and closes it unchanged', async () => {
     const client = createFakeKnowledgeClient([
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
@@ -161,8 +140,7 @@ describe('knowledge screen', () => {
       { id: 'topic_1', name: 'Python 3', parentId: null, proficiency: 'advanced' },
     ]);
     const write = client.calls.find((call) => call.method === 'applyChanges');
-    expect(write?.request).toEqual({
-      read_tokens: [expect.any(String)],
+    expect(write?.request).toMatchObject({
       changes: [{ op: 'update_topic', id: 'topic_1', data: { name: 'Python 3' } }],
     });
   });
@@ -264,8 +242,7 @@ describe('knowledge screen', () => {
       proficiency: null,
     });
     const write = client.calls.find((call) => call.method === 'applyChanges');
-    expect(write?.request).toEqual({
-      read_tokens: [expect.any(String)],
+    expect(write?.request).toMatchObject({
       changes: [{ op: 'create_topic', data: { name: 'Decorators', parent_id: 'topic_1' } }],
     });
   });

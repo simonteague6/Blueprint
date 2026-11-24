@@ -26,6 +26,12 @@ export interface FakeKnowledgeCall {
   request?: unknown;
 }
 
+/**
+ * A token-ignoring stand-in for the knowledge client. It exists only for pure
+ * rendering tests: it never verifies Read tokens and its tokens and revisions
+ * are fabricated, so it must not be trusted for evidence or freshness
+ * assertions. Those live in the real-app contract suite.
+ */
 export interface FakeKnowledgeClient extends KnowledgeClient {
   /** The live seed. Assertions may read it; tests should not mutate it. */
   readonly topics: FakeTopic[];
@@ -78,6 +84,11 @@ function branchIds(topics: readonly FakeTopic[], rootId: string): Set<string> {
   return ids;
 }
 
+/**
+ * The fake's Read tokens are fabricated and it ignores every token a write
+ * presents. Pure rendering tests may inspect requests for their shape; they
+ * cannot prove freshness. The real-app contract suite owns that proof.
+ */
 export function createFakeKnowledgeClient(seed: readonly FakeTopic[] = []): FakeKnowledgeClient {
   let topics = copySeed(seed);
   let calls: FakeKnowledgeCall[] = [];

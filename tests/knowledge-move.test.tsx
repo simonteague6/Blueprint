@@ -53,8 +53,7 @@ describe('moving topics in the knowledge screen', () => {
 
     const write = writes(client);
     expect(write).toHaveLength(1);
-    expect(write[0]?.request).toEqual({
-      read_tokens: [expect.any(String), expect.any(String)],
+    expect(write[0]?.request).toMatchObject({
       changes: [{ op: 'update_topic', id: 'topic_3', data: { parent_id: 'topic_2' } }],
     });
 
@@ -88,8 +87,7 @@ describe('moving topics in the knowledge screen', () => {
 
     const write = writes(client);
     expect(write).toHaveLength(1);
-    expect(write[0]?.request).toEqual({
-      read_tokens: [expect.any(String), expect.any(String)],
+    expect(write[0]?.request).toMatchObject({
       changes: [{ op: 'update_topic', id: 'topic_3', data: { parent_id: 'topic_2' } }],
     });
 
@@ -174,8 +172,7 @@ describe('moving topics in the knowledge screen', () => {
 
     const write = writes(client);
     expect(write).toHaveLength(1);
-    expect(write[0]?.request).toEqual({
-      read_tokens: [expect.any(String)],
+    expect(write[0]?.request).toMatchObject({
       changes: [{ op: 'update_topic', id: 'topic_2', data: { parent_id: null } }],
     });
 

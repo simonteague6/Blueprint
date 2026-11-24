@@ -117,11 +117,9 @@ describe('deleting a topic branch', () => {
     const writes = writesOf(client);
     expect(writes).toHaveLength(1);
     const request = writes[0]?.request as {
-      read_tokens: string[];
       changes: Array<{ op: string; id: string }>;
     };
     expect(request.changes).toEqual([{ op: 'delete_topic', id: 'topic_1' }]);
-    expect(request.read_tokens).toHaveLength(1);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
