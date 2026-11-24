@@ -66,6 +66,27 @@ export function renameTopic(
   });
 }
 
+/**
+ * Moves a topic under a new parent (null for top level) in one write, after
+ * reading both records so the request carries covering evidence.
+ */
+export async function moveTopic(
+  client: KnowledgeClient,
+  id: string,
+  parentId: string | null,
+): Promise<ApplyChangesResult> {
+  const readTokens: string[] = [];
+  for (const readId of parentId === null ? [id] : [id, parentId]) {
+    const read = await client.getTopic(readId);
+    if ('error' in read) throw new Error(read.error.message);
+    readTokens.push(read.read_token);
+  }
+  return client.applyChanges({
+    read_tokens: readTokens,
+    changes: [{ op: 'update_topic', id, data: { parent_id: parentId } }],
+  });
+}
+
 export function parentPathOf(path: string): string {
   const index = path.lastIndexOf('/');
   return index === -1 ? '' : path.slice(0, index);
