@@ -53,7 +53,7 @@ import {
   type WriteError,
 } from './types.js';
 
-export type CommitmentsDatabase = BetterSQLite3Database;
+type CommitmentsDatabase = BetterSQLite3Database;
 
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
 
@@ -172,13 +172,13 @@ export type RawCommitmentChange =
     }
   | { op: 'delete_commitment'; id: IdInput };
 
-export type CreateCommitmentData = Omit<
+type CreateCommitmentData = Omit<
   z.infer<typeof createCommitmentData>,
   'goal_ids' | 'period_ids' | 'topic_ids' | 'main_resource_id' | 'supporting_resource_ids'
 > &
   CommitmentLinkData;
 
-export type UpdateCommitmentData = Partial<CommitmentFields> & CommitmentLinkData;
+type UpdateCommitmentData = Partial<CommitmentFields> & CommitmentLinkData;
 
 export type ParsedCommitmentChange =
   | { op: 'create_commitment'; ref?: string; requestId?: number; data: CreateCommitmentData }
@@ -199,11 +199,7 @@ export interface CommitmentSnapshot extends CommitmentEffective {
   revision: number;
 }
 
-export function isCommitmentOp(op: unknown): boolean {
-  return op === 'create_commitment' || op === 'update_commitment' || op === 'delete_commitment';
-}
-
-export function parseCommitmentChange(
+function parseCommitmentChange(
   change: unknown,
   index: number,
 ): { change: RawCommitmentChange } | { error: WriteError } {
@@ -232,7 +228,7 @@ export function parseCommitmentChange(
 }
 
 /** Resolves request-local references and writes every ID as its numeric placeholder. */
-export function resolveCommitmentChange(
+function resolveCommitmentChange(
   change: RawCommitmentChange,
   index: number,
   refs: RefTable,
@@ -344,7 +340,7 @@ function resolveLinkInputs(
 }
 
 /** The effective values a creation would store. */
-export function commitmentCreateValues(data: CreateCommitmentData): CommitmentEffective {
+function commitmentCreateValues(data: CreateCommitmentData): CommitmentEffective {
   return {
     state: data.state ?? 'planned',
     type: data.type,
@@ -356,7 +352,7 @@ export function commitmentCreateValues(data: CreateCommitmentData): CommitmentEf
 }
 
 /** Applies one update's supplied fields over the values already in effect. */
-export function nextCommitmentEffective(
+function nextCommitmentEffective(
   current: CommitmentEffective,
   data: Partial<CommitmentFields>,
 ): CommitmentEffective {
@@ -374,7 +370,7 @@ export function nextCommitmentEffective(
  * Checks the couplings the database also holds. Leaving completed or dropped
  * with a stored finished date is a CONFLICT, never an automatic clear.
  */
-export function checkCommitmentRules(
+function checkCommitmentRules(
   effective: CommitmentEffective,
   index: number,
   finishedDateCode: ErrorCode,
@@ -640,7 +636,7 @@ export function getCommitment(
 }
 
 /** The commitment's pre-write values and revision, or null when it does not exist. */
-export function commitmentSnapshot(
+function commitmentSnapshot(
   db: CommitmentsDatabase,
   commitmentId: number,
 ): CommitmentSnapshot | null {
@@ -659,7 +655,7 @@ export function commitmentSnapshot(
     .get() ?? null) as CommitmentSnapshot | null;
 }
 
-export function applyCreateCommitment(
+function applyCreateCommitment(
   db: CommitmentsDatabase,
   change: Extract<ParsedCommitmentChange, { op: 'create_commitment' }>,
   index: number,
@@ -694,7 +690,7 @@ export function applyCreateCommitment(
   };
 }
 
-export function applyUpdateCommitment(
+function applyUpdateCommitment(
   db: CommitmentsDatabase,
   change: Extract<ParsedCommitmentChange, { op: 'update_commitment' }>,
   index: number,
@@ -737,7 +733,7 @@ export function applyUpdateCommitment(
   return undefined;
 }
 
-export function applyDeleteCommitment(
+function applyDeleteCommitment(
   db: CommitmentsDatabase,
   change: Extract<ParsedCommitmentChange, { op: 'delete_commitment' }>,
   bumped: BumpedRevisions,
@@ -750,10 +746,23 @@ export function applyDeleteCommitment(
   for (const id of links.resources.keys()) bumpRevision(db, 'resource', id, bumped);
 }
 
-export function commitmentNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
+function commitmentNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This commitment no longer exists.' } };
 }
 
 function invalid(message: string | undefined, index: number) {
   return { error: writeError(index, 'VALIDATION_ERROR', message ?? 'Invalid commitment change.') };
 }
+
+/** Write stages the pipeline table wires for commitments. */
+export const commitmentWrites = {
+  parse: parseCommitmentChange,
+  resolve: resolveCommitmentChange,
+  snapshot: commitmentSnapshot,
+  createValues: commitmentCreateValues,
+  nextEffective: nextCommitmentEffective,
+  checkRules: checkCommitmentRules,
+  applyCreate: applyCreateCommitment,
+  applyUpdate: applyUpdateCommitment,
+  applyDelete: applyDeleteCommitment,
+};

@@ -5,7 +5,6 @@ import { commitmentPeriods, commitments, periods } from '../db/schema.js';
 import type { Today } from '../shared/today.js';
 import {
   formatRecordId,
-  idInputSchema,
   markRefCreated,
   parseRecordId,
   recordIdSchema,
@@ -15,7 +14,6 @@ import {
   type RefTable,
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
-import { calendarDate } from './dates.js';
 import { paginateRequest } from './cursor.js';
 import { noticeOf } from './notices.js';
 import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
@@ -32,61 +30,7 @@ import {
   type WriteError,
 } from './types.js';
 
-export type PeriodsDatabase = BetterSQLite3Database;
-
-const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
-
-const name = z
-  .string()
-  .refine(isSingleLine, 'name must be a single line')
-  .transform((value) => value.trim())
-  .refine((value) => value.length >= 1, 'name is required')
-  .refine((value) => value.length <= 100, 'name must be at most 100 characters');
-
-const periodDateOrder = {
-  message: 'end_date must not be before start_date',
-  path: ['end_date'],
-};
-
-const createPeriodData = z
-  .object({
-    name,
-    start_date: calendarDate('start_date'),
-    end_date: calendarDate('end_date'),
-    university: z.boolean().optional(),
-  })
-  .strict()
-  .refine((data) => data.end_date >= data.start_date, periodDateOrder);
-
-const createPeriodChange = z
-  .object({
-    op: z.literal('create_period'),
-    ref: z.string().min(1, 'ref must be a non-empty string').optional(),
-    data: createPeriodData,
-  })
-  .strict();
-
-const updatePeriodChange = z
-  .object({
-    op: z.literal('update_period'),
-    id: idInputSchema('period'),
-    data: z
-      .object({
-        name: name.optional(),
-        start_date: calendarDate('start_date').optional(),
-        end_date: calendarDate('end_date').optional(),
-        university: z.boolean().optional(),
-      })
-      .strict(),
-  })
-  .strict();
-
-const deletePeriodChange = z
-  .object({
-    op: z.literal('delete_period'),
-    id: idInputSchema('period'),
-  })
-  .strict();
+type PeriodsDatabase = BetterSQLite3Database;
 
 export type RawPeriodChange =
   | { op: 'create_period'; ref?: string; data: PeriodFields }
@@ -98,43 +42,8 @@ export type ParsedPeriodChange =
   | { op: 'update_period'; periodId: number; data: Partial<PeriodFields> }
   | { op: 'delete_period'; periodId: number };
 
-export function isPeriodOp(op: unknown): boolean {
-  return op === 'create_period' || op === 'update_period' || op === 'delete_period';
-}
-
-export function parsePeriodChange(
-  change: unknown,
-  index: number,
-): { change: RawPeriodChange } | { error: WriteError } {
-  const op = (change as { op?: unknown }).op;
-  if (op === 'create_period') {
-    const result = createPeriodChange.safeParse(change);
-    if (!result.success) return invalid(result.error.issues[0]?.message, index);
-    return {
-      change: {
-        op: 'create_period',
-        ...(result.data.ref === undefined ? {} : { ref: result.data.ref }),
-        data: {
-          name: result.data.data.name,
-          start_date: result.data.data.start_date,
-          end_date: result.data.data.end_date,
-          university: result.data.data.university ?? false,
-        },
-      },
-    };
-  }
-  if (op === 'update_period') {
-    const result = updatePeriodChange.safeParse(change);
-    if (!result.success) return invalid(result.error.issues[0]?.message, index);
-    return { change: { op: 'update_period', id: result.data.id, data: result.data.data } };
-  }
-  const result = deletePeriodChange.safeParse(change);
-  if (!result.success) return invalid(result.error.issues[0]?.message, index);
-  return { change: { op: 'delete_period', id: result.data.id } };
-}
-
 /** Resolves request-local references and writes every ID as its numeric placeholder. */
-export function resolvePeriodChange(
+function resolvePeriodChange(
   change: RawPeriodChange,
   index: number,
   refs: RefTable,
@@ -334,7 +243,7 @@ function totalsOf(courses: ReadonlyArray<{ credits: number | null }>): Universit
   return { credits, missing };
 }
 
-export function applyCreatePeriod(
+function applyCreatePeriod(
   db: PeriodsDatabase,
   change: Extract<ParsedPeriodChange, { op: 'create_period' }>,
   index: number,
@@ -356,7 +265,7 @@ export function applyCreatePeriod(
   };
 }
 
-export function periodSnapshot(db: PeriodsDatabase, periodId: number): { revision: number } | null {
+function periodSnapshot(db: PeriodsDatabase, periodId: number): { revision: number } | null {
   return (
     db.select({ revision: periods.revision }).from(periods).where(eq(periods.id, periodId)).get() ??
     null
@@ -374,7 +283,7 @@ interface PeriodState {
  * than VALIDATION_ERROR. Changes are checked in request order, so one call can
  * delete a period and reuse its name.
  */
-export function checkPeriodRules(
+function checkPeriodRules(
   db: PeriodsDatabase,
   changes: readonly ParsedPeriodChange[],
 ): WriteError | undefined {
@@ -441,7 +350,7 @@ export function checkPeriodRules(
   return undefined;
 }
 
-export function applyUpdatePeriod(
+function applyUpdatePeriod(
   db: PeriodsDatabase,
   change: Extract<ParsedPeriodChange, { op: 'update_period' }>,
   bumped: BumpedRevisions,
@@ -464,7 +373,7 @@ export function applyUpdatePeriod(
   bumpRevision(db, 'period', change.periodId, bumped);
 }
 
-export function applyDeletePeriod(
+function applyDeletePeriod(
   db: PeriodsDatabase,
   change: Extract<ParsedPeriodChange, { op: 'delete_period' }>,
   bumped: BumpedRevisions,
@@ -478,7 +387,7 @@ export function applyDeletePeriod(
   for (const commitment of linked) bumpRevision(db, 'commitment', commitment.id, bumped);
 }
 
-export function periodNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
+function periodNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This period no longer exists.' } };
 }
 
@@ -486,6 +395,12 @@ function duplicateName(index: number, name: string): WriteError {
   return writeError(index, 'CONFLICT', `A period named "${name}" already exists.`);
 }
 
-function invalid(message: string | undefined, index: number) {
-  return { error: writeError(index, 'VALIDATION_ERROR', message ?? 'Invalid period change.') };
-}
+/** Write stages the pipeline table wires for periods. */
+export const periodWrites = {
+  resolve: resolvePeriodChange,
+  checkRules: checkPeriodRules,
+  snapshot: periodSnapshot,
+  applyCreate: applyCreatePeriod,
+  applyUpdate: applyUpdatePeriod,
+  applyDelete: applyDeletePeriod,
+};

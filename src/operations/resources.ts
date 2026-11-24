@@ -29,7 +29,7 @@ import {
   type WriteError,
 } from './types.js';
 
-export type ResourcesDatabase = BetterSQLite3Database;
+type ResourcesDatabase = BetterSQLite3Database;
 
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
 
@@ -163,11 +163,7 @@ export type ParsedResourceChange =
   | { op: 'update_resource'; resourceId: number; data: z.infer<typeof updateResourceData> }
   | { op: 'delete_resource'; resourceId: number };
 
-export function isResourceOp(op: unknown): boolean {
-  return op === 'create_resource' || op === 'update_resource' || op === 'delete_resource';
-}
-
-export function parseResourceChange(
+function parseResourceChange(
   change: unknown,
   index: number,
 ): { change: RawResourceChange } | { error: WriteError } {
@@ -194,7 +190,7 @@ export function parseResourceChange(
 }
 
 /** Resolves request-local references and writes every ID as its numeric placeholder. */
-export function resolveResourceChange(
+function resolveResourceChange(
   change: RawResourceChange,
   index: number,
   refs: RefTable,
@@ -341,10 +337,7 @@ export interface ResourceSnapshot {
 }
 
 /** The resource's pre-write state, or null when it does not exist. */
-export function resourceSnapshot(
-  db: ResourcesDatabase,
-  resourceId: number,
-): ResourceSnapshot | null {
+function resourceSnapshot(db: ResourcesDatabase, resourceId: number): ResourceSnapshot | null {
   return (
     db
       .select({
@@ -358,7 +351,7 @@ export function resourceSnapshot(
   );
 }
 
-export function applyCreateResource(
+function applyCreateResource(
   db: ResourcesDatabase,
   change: Extract<ParsedResourceChange, { op: 'create_resource' }>,
   index: number,
@@ -384,7 +377,7 @@ export function applyCreateResource(
   };
 }
 
-export function applyUpdateResource(
+function applyUpdateResource(
   db: ResourcesDatabase,
   change: Extract<ParsedResourceChange, { op: 'update_resource' }>,
   bumped: BumpedRevisions,
@@ -412,7 +405,7 @@ export function applyUpdateResource(
   }
 }
 
-export function applyDeleteResource(
+function applyDeleteResource(
   db: ResourcesDatabase,
   change: Extract<ParsedResourceChange, { op: 'delete_resource' }>,
   bumped: BumpedRevisions,
@@ -426,7 +419,7 @@ export function applyDeleteResource(
   for (const commitment of linked) bumpRevision(db, 'commitment', commitment.id, bumped);
 }
 
-export function resourceNotFound(): {
+function resourceNotFound(): {
   error: { code: 'NOT_FOUND'; message: string };
 } {
   return { error: { code: 'NOT_FOUND', message: 'This resource no longer exists.' } };
@@ -473,3 +466,13 @@ function evaluationOf(row: typeof evaluations.$inferSelect): ResourceEvaluation 
 function invalid(message: string | undefined, index: number) {
   return { error: writeError(index, 'VALIDATION_ERROR', message ?? 'Invalid resource change.') };
 }
+
+/** Write stages the pipeline table wires for resources. */
+export const resourceWrites = {
+  parse: parseResourceChange,
+  resolve: resolveResourceChange,
+  snapshot: resourceSnapshot,
+  applyCreate: applyCreateResource,
+  applyUpdate: applyUpdateResource,
+  applyDelete: applyDeleteResource,
+};

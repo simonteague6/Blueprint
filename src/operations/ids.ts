@@ -66,18 +66,6 @@ export function formatRecordId(kind: IdKind, id: number): string {
   return `${kind}_${id}`;
 }
 
-const CREATE_KINDS: Record<string, IdKind> = {
-  create_goal: 'goal',
-  create_commitment: 'commitment',
-  create_period: 'period',
-  create_resource: 'resource',
-  create_topic: 'topic',
-};
-
-export function createKindOf(op: unknown): IdKind | undefined {
-  return typeof op === 'string' ? CREATE_KINDS[op] : undefined;
-}
-
 /** Request-local names map to negative placeholder IDs until their creation runs. */
 export interface RefTable {
   declared: Map<string, { kind: IdKind; id: number }>;
@@ -86,6 +74,7 @@ export interface RefTable {
 
 export function buildRefTable(
   changes: ReadonlyArray<{ index: number; op: unknown; ref?: string }>,
+  createKindOf: (op: unknown) => IdKind | undefined,
 ): { table: RefTable } | { error: WriteError } {
   const declared = new Map<string, { kind: IdKind; id: number }>();
   for (const change of changes) {
