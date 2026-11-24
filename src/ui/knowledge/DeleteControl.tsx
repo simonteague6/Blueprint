@@ -1,23 +1,15 @@
 import { useState } from 'react';
-import type { TopicItem } from '../../operations/types.js';
-import type { KnowledgeClient } from './client.js';
-import {
-  branchEvidenceOf,
-  deleteBranch,
-  messageOf,
-  readOutline,
-  type BranchEvidence,
-} from './store.js';
+import { messageOf, type TopicStore } from './topics.js';
+import { useTopics } from './useTopics.js';
 import './knowledge.css';
 
 export interface DeleteControlProps {
-  client: KnowledgeClient;
-  topic: TopicItem;
-  /** Runs after the branch is removed so the screen can close and refresh. */
-  onDeleted: () => Promise<void>;
+  store: TopicStore;
 }
 
-function confirmationOf(name: string, branch: BranchEvidence): string {
+type Branch = NonNullable<ReturnType<TopicStore['branchOf']>>;
+
+function confirmationOf(name: string, branch: Branch): string {
   const subtopics = Math.max(branch.topics.length - 1, 0);
   const rated = branch.topics.filter((topic) => topic.proficiency !== null).length;
   const lines = [
@@ -35,26 +27,30 @@ function confirmationOf(name: string, branch: BranchEvidence): string {
   return lines.join('\n');
 }
 
-export function DeleteControl({ client, topic, onDeleted }: DeleteControlProps) {
+export function DeleteControl({ store }: DeleteControlProps) {
+  const state = useTopics(store);
+  const open = state.open;
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string>();
 
-  async function requestDelete() {
-    if (busy) return;
+  if (open?.read === undefined) return null;
+
+  async function requestDelete(fresh = false) {
+    if (busy || open === undefined) return;
     setBusy(true);
     setRefusal(undefined);
     try {
-      const outline = await readOutline(client);
-      const branch = branchEvidenceOf(outline, topic.id);
-      const name = branch.topics.find((item) => item.id === topic.id)?.name ?? topic.name;
+      if (fresh) await store.load();
+      const branch = store.branchOf(open.id);
+      if (branch === undefined) return;
+      const name =
+        branch.topics.find((topic) => topic.id === open.id)?.name ?? open.read?.item.name ?? '';
       if (!window.confirm(confirmationOf(name, branch))) return;
 
-      const result = await deleteBranch(client, topic.id, outline);
+      const result = await store.deleteBranch();
       if (!result.applied) {
         setRefusal(result.errors[0]?.message ?? 'Could not delete the topic.');
-        return;
       }
-      await onDeleted();
     } catch (cause) {
       setRefusal(messageOf(cause));
     } finally {
@@ -75,7 +71,7 @@ export function DeleteControl({ client, topic, onDeleted }: DeleteControlProps) 
       {refusal ? (
         <div className="knowledge-error" role="alert">
           <p>{refusal}</p>
-          <button type="button" className="editor-link" onClick={() => void requestDelete()}>
+          <button type="button" className="editor-link" onClick={() => void requestDelete(true)}>
             Read again
           </button>
         </div>

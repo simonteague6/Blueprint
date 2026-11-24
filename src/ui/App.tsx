@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { StatusSchema, type Status } from '../shared/status.js';
 import { KnowledgeScreen } from './knowledge/KnowledgeScreen.js';
 import { createHttpKnowledgeClient } from './knowledge/client.js';
+import { createTopicStore } from './knowledge/topics.js';
 
 const version =
   document.querySelector('meta[name="blueprint-version"]')?.getAttribute('content') ?? 'unknown';
 
 export function App() {
-  const client = useMemo(() => createHttpKnowledgeClient(), []);
+  const store = useMemo(() => createTopicStore(createHttpKnowledgeClient()), []);
   const onKnowledge = location.pathname === '/knowledge';
 
   return (
@@ -24,7 +25,7 @@ export function App() {
         </nav>
       </header>
 
-      <main className="view">{onKnowledge ? <KnowledgeScreen client={client} /> : <Home />}</main>
+      <main className="view">{onKnowledge ? <KnowledgeScreen store={store} /> : <Home />}</main>
     </div>
   );
 }

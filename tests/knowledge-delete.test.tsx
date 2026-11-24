@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
+import { renderKnowledgeScreen } from './fixtures/knowledge-screen.js';
 import type { FakeKnowledgeClient, FakeTopic } from './fixtures/knowledge-client.js';
 import { createFakeKnowledgeClient } from './fixtures/knowledge-client.js';
 
@@ -32,7 +32,7 @@ describe('deleting a topic branch', () => {
     const client = createFakeKnowledgeClient(goBranch);
     const confirm = vi.fn((_message?: string) => false);
     vi.stubGlobal('confirm', confirm);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     await openEditor();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete topic and subtopics' }));
@@ -50,7 +50,7 @@ describe('deleting a topic branch', () => {
     ]);
     const confirm = vi.fn((_message?: string) => false);
     vi.stubGlobal('confirm', confirm);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     await openEditor();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete topic and subtopics' }));
@@ -75,7 +75,7 @@ describe('deleting a topic branch', () => {
     ]);
     const confirm = vi.fn((_message?: string) => false);
     vi.stubGlobal('confirm', confirm);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     await openEditor();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete topic and subtopics' }));
@@ -94,7 +94,7 @@ describe('deleting a topic branch', () => {
     const client = createFakeKnowledgeClient(goBranch);
     const confirm = vi.fn((_message?: string) => true);
     vi.stubGlobal('confirm', confirm);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Go' }));
     expect(await screen.findByText('Syntax')).toBeTruthy();
@@ -127,7 +127,7 @@ describe('deleting a topic branch', () => {
     const client = createFakeKnowledgeClient(goBranch);
     const confirm = vi.fn((_message?: string) => true);
     vi.stubGlobal('confirm', confirm);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     await openEditor();
     client.refuseNext({
