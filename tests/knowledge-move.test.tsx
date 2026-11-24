@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
+import type { KnowledgeClient } from '../src/ui/knowledge/client.js';
 import type { FakeTopic } from './fixtures/knowledge-client.js';
 import { createFakeKnowledgeClient } from './fixtures/knowledge-client.js';
 
@@ -92,6 +93,53 @@ describe('moving topics in the knowledge screen', () => {
 
     expect(parentNameOf('Decorators')).toBe('Java');
     expect(parentNameOf('Python')).toBeUndefined();
+  });
+
+  it('offers every topic in the tree, including those inside collapsed branches', async () => {
+    const client = createFakeKnowledgeClient([
+      { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
+      { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
+      { id: 'topic_3', name: 'asyncio', parentId: null, proficiency: null },
+    ]);
+    render(<KnowledgeScreen client={client} />);
+
+    // Everything stays collapsed: Decorators is not on screen, but must still be a move target.
+    expect(await screen.findByText('asyncio', { selector: '.tname' })).toBeTruthy();
+    expect(screen.queryByText('Decorators')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'asyncio' }));
+
+    fireEvent.change(await screen.findByLabelText('New parent'), { target: { value: 'topic_2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Move topic' }));
+
+    expect(await screen.findByText('Under Python/Decorators')).toBeTruthy();
+    expect(topicsOf(client)).toContainEqual({
+      id: 'topic_3',
+      name: 'asyncio',
+      parentId: 'topic_2',
+      proficiency: null,
+    });
+  });
+
+  it('keeps the current parent and says so when the move targets cannot load', async () => {
+    const client = createFakeKnowledgeClient([
+      { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
+      { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
+    ]);
+    const failing: KnowledgeClient = {
+      ...client,
+      listTopics: (request = {}) =>
+        request.limit === 100
+          ? Promise.reject(new Error('The tree is unavailable.'))
+          : client.listTopics(request),
+    };
+    render(<KnowledgeScreen client={failing} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Decorators' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The tree is unavailable.');
+    expect((screen.getByLabelText('New parent') as HTMLSelectElement).value).toBe('topic_1');
+    expect(screen.getByRole('option', { name: 'Python' })).toBeTruthy();
   });
 
   it('promotes a topic to top level from the Move control', async () => {

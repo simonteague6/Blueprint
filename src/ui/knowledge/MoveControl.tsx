@@ -1,29 +1,43 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { TopicItem, TopicSummary } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
-import { moveTopic } from './store.js';
+import { messageOf, moveTopic, readTopicTree, summariesOf } from './store.js';
 import './knowledge.css';
 
 export interface MoveControlProps {
   client: KnowledgeClient;
   topic: TopicItem;
-  /** Topics currently shown in the outline; these are the pickable parents. */
-  candidates: TopicSummary[];
   onMoved: (parent: TopicSummary | null) => Promise<void>;
 }
 
-export function MoveControl({ client, topic, candidates, onMoved }: MoveControlProps) {
+export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
   const [parentId, setParentId] = useState(topic.parent?.id ?? '');
+  const [candidates, setCandidates] = useState<TopicSummary[]>();
+  const [loadError, setLoadError] = useState<string>();
   const [error, setError] = useState<string>();
 
-  const options = candidates.filter((candidate) => candidate.id !== topic.id);
-  if (topic.parent && !options.some((option) => option.id === topic.parent?.id)) {
-    options.push({
-      id: topic.parent.id,
-      name: topic.parent.name,
-      path: topic.parent.name,
-      proficiency: null,
-    });
+  useEffect(() => {
+    let active = true;
+    setCandidates(undefined);
+    setLoadError(undefined);
+    readTopicTree(client)
+      .then((entries) => {
+        if (active) setCandidates(summariesOf(entries));
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setCandidates([]);
+        setLoadError(messageOf(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, topic.id]);
+
+  const options = (candidates ?? []).filter((candidate) => candidate.id !== topic.id);
+  const parent = topic.parent;
+  if (parent && !options.some((option) => option.id === parent.id)) {
+    options.push({ id: parent.id, name: parent.name, path: parent.name, proficiency: null });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -43,29 +57,38 @@ export function MoveControl({ client, topic, candidates, onMoved }: MoveControlP
       }
       await onMoved(target ?? null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(messageOf(cause));
     }
   }
 
   return (
     <section className="editor-section" aria-label="Move">
       <h3>Move</h3>
-      <form className="field-row" onSubmit={submit}>
-        <label htmlFor="topic-parent">New parent</label>
-        <select
-          id="topic-parent"
-          value={parentId}
-          onChange={(event) => setParentId(event.target.value)}
-        >
-          <option value="">Top level</option>
-          {options.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.path}
-            </option>
-          ))}
-        </select>
-        <button type="submit">Move topic</button>
-      </form>
+      {loadError ? (
+        <p className="knowledge-error" role="alert">
+          Could not load move targets: {loadError}
+        </p>
+      ) : null}
+      {candidates === undefined ? (
+        <p className="knowledge-muted">Loading move targets...</p>
+      ) : (
+        <form className="field-row" onSubmit={submit}>
+          <label htmlFor="topic-parent">New parent</label>
+          <select
+            id="topic-parent"
+            value={parentId}
+            onChange={(event) => setParentId(event.target.value)}
+          >
+            <option value="">Top level</option>
+            {options.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.path}
+              </option>
+            ))}
+          </select>
+          <button type="submit">Move topic</button>
+        </form>
+      )}
       {error ? (
         <p className="knowledge-error" role="alert">
           {error}

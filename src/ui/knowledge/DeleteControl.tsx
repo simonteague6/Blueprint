@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { TopicItem } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
-import { deleteBranch, readBranch, type BranchEvidence } from './store.js';
+import { deleteBranch, messageOf, readBranch, type BranchEvidence } from './store.js';
 import './knowledge.css';
 
 export interface DeleteControlProps {
@@ -49,7 +49,7 @@ export function DeleteControl({ client, topic, onDeleted }: DeleteControlProps) 
       }
       await onDeleted();
     } catch (cause) {
-      setRefusal(cause instanceof Error ? cause.message : String(cause));
+      setRefusal(messageOf(cause));
     } finally {
       setBusy(false);
     }

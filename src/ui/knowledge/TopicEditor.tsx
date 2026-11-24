@@ -12,6 +12,7 @@ import { ProficiencyControl } from './ProficiencyControl.js';
 import {
   addSubtopic,
   findSameNameTopics,
+  messageOf,
   parentPathOf,
   renameTopic,
   setProficiency,
@@ -21,8 +22,6 @@ import './knowledge.css';
 export interface TopicEditorProps {
   client: KnowledgeClient;
   topic: TopicSummary;
-  /** Topics currently shown in the outline, offered as move targets. */
-  moveTopics: TopicSummary[];
   onClose: () => void;
   onChanged: (expandTopicId?: string) => Promise<void>;
   onOpenTopic: (topic: TopicSummary) => void;
@@ -38,10 +37,6 @@ interface WriteFailure {
   existing?: TopicSummary;
 }
 
-function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 function hintFor(topic: TopicSummary): string {
   const parent = parentPathOf(topic.path);
   return parent === ''
@@ -49,14 +44,7 @@ function hintFor(topic: TopicSummary): string {
     : `${topic.name} also exists under ${parent}`;
 }
 
-export function TopicEditor({
-  client,
-  topic,
-  moveTopics,
-  onClose,
-  onChanged,
-  onOpenTopic,
-}: TopicEditorProps) {
+export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: TopicEditorProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [loaded, setLoaded] = useState<LoadedTopic>();
   const [loadError, setLoadError] = useState<string>();
@@ -83,12 +71,13 @@ export function TopicEditor({
 
   useEffect(() => {
     let active = true;
+    const openedParentPath = parentPathOf(topic.path);
     setLoaded(undefined);
     setLoadError(undefined);
     setRenameError(undefined);
     setElsewhere([]);
     setName(topic.name);
-    setParentPath(parentPathOf(topic.path));
+    setParentPath(openedParentPath);
     setSubtopicName('');
     setSubtopicError(undefined);
     setProficiencyBusy(false);
@@ -103,7 +92,7 @@ export function TopicEditor({
         }
         setLoaded({ item: result.item, token: result.read_token });
         setName(result.item.name);
-        suggestElsewhere(result.item.id, result.item.name)
+        suggestElsewhere(result.item.id, result.item.name, openedParentPath)
           .then((matches) => {
             if (active) setElsewhere(matches);
           })
@@ -120,7 +109,11 @@ export function TopicEditor({
     };
   }, [client, topic.id]);
 
-  async function suggestElsewhere(id: string, topicName: string): Promise<TopicSummary[]> {
+  async function suggestElsewhere(
+    id: string,
+    topicName: string,
+    parentPath: string,
+  ): Promise<TopicSummary[]> {
     const matches = await findSameNameTopics(client, topicName, parentPath, id);
     return matches.elsewhere;
   }
@@ -135,7 +128,7 @@ export function TopicEditor({
     if (!syncName) return;
     setName(result.item.name);
     try {
-      setElsewhere(await suggestElsewhere(result.item.id, result.item.name));
+      setElsewhere(await suggestElsewhere(result.item.id, result.item.name, parentPath));
     } catch {
       setElsewhere([]);
     }
@@ -327,7 +320,6 @@ export function TopicEditor({
           <MoveControl
             client={client}
             topic={loaded.item}
-            candidates={moveTopics}
             onMoved={async (parent) => {
               setParentPath(parent?.path ?? '');
               await onChanged(parent?.id);

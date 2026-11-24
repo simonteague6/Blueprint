@@ -8,7 +8,7 @@ import {
 import type { TopicSummary } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
 import { TopicEditor } from './TopicEditor.js';
-import { readTopicTree, type TopicTreeEntry } from './store.js';
+import { messageOf, readTopicTree, summariesOf, type TopicTreeEntry } from './store.js';
 import './graph.css';
 
 export interface KnowledgeGraphProps {
@@ -32,17 +32,15 @@ const Y_GAP = 86;
 const LEFT = 60;
 const TOP = 40;
 
-function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 function byNameThenId(left: TopicTreeEntry, right: TopicTreeEntry): number {
   if (left.name !== right.name) return left.name < right.name ? -1 : 1;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
-function childrenOf(topics: readonly TopicTreeEntry[]): Map<string, TopicTreeEntry[]> {
-  const byId = new Map(topics.map((topic) => [topic.id, topic]));
+function childrenOf(
+  topics: readonly TopicTreeEntry[],
+  byId: ReadonlyMap<string, TopicTreeEntry>,
+): Map<string, TopicTreeEntry[]> {
   const children = new Map<string, TopicTreeEntry[]>();
   for (const topic of topics) {
     if (topic.parentId === null || !byId.has(topic.parentId)) continue;
@@ -58,9 +56,9 @@ function childrenOf(topics: readonly TopicTreeEntry[]): Map<string, TopicTreeEnt
 function visibleTopics(
   topics: readonly TopicTreeEntry[],
   hideUnreported: boolean,
+  byId: ReadonlyMap<string, TopicTreeEntry>,
 ): TopicTreeEntry[] {
   if (!hideUnreported) return [...topics];
-  const byId = new Map(topics.map((topic) => [topic.id, topic]));
   const visible = new Set(
     topics.filter((topic) => topic.proficiency !== null).map((topic) => topic.id),
   );
@@ -76,9 +74,11 @@ function visibleTopics(
 }
 
 /** Depth rows, leaves in name and ID order, each parent centred over its children. */
-function layoutTopics(topics: readonly TopicTreeEntry[]): PositionedTopic[] {
-  const byId = new Map(topics.map((topic) => [topic.id, topic]));
-  const children = childrenOf(topics);
+function layoutTopics(
+  topics: readonly TopicTreeEntry[],
+  byId: ReadonlyMap<string, TopicTreeEntry>,
+): PositionedTopic[] {
+  const children = childrenOf(topics, byId);
   const roots = topics
     .filter((topic) => topic.parentId === null || !byId.has(topic.parentId))
     .sort(byNameThenId);
@@ -102,9 +102,12 @@ function layoutTopics(topics: readonly TopicTreeEntry[]): PositionedTopic[] {
   return positioned;
 }
 
-function connectedIds(topics: readonly TopicTreeEntry[], selectedId: string): Set<string> {
-  const byId = new Map(topics.map((topic) => [topic.id, topic]));
-  const children = childrenOf(topics);
+function connectedIds(
+  topics: readonly TopicTreeEntry[],
+  selectedId: string,
+  byId: ReadonlyMap<string, TopicTreeEntry>,
+): Set<string> {
+  const children = childrenOf(topics, byId);
   const connected = new Set<string>();
   const selected = byId.get(selectedId);
   if (!selected) return connected;
@@ -160,12 +163,19 @@ export function KnowledgeGraph({ client, onChanged }: KnowledgeGraphProps) {
     setMoved({});
   }, [topics, hideUnreported]);
 
-  const visible = useMemo(
-    () => (topics === undefined ? [] : visibleTopics(topics, hideUnreported)),
-    [topics, hideUnreported],
+  const allById = useMemo(
+    () =>
+      topics === undefined
+        ? new Map<string, TopicTreeEntry>()
+        : new Map(topics.map((topic) => [topic.id, topic])),
+    [topics],
   );
-  const layout = useMemo(() => layoutTopics(visible), [visible]);
-  const byId = useMemo(() => new Map(visible.map((topic) => [topic.id, topic])), [visible]);
+  const visible = useMemo(
+    () => (topics === undefined ? [] : visibleTopics(topics, hideUnreported, allById)),
+    [topics, hideUnreported, allById],
+  );
+  const visibleById = useMemo(() => new Map(visible.map((topic) => [topic.id, topic])), [visible]);
+  const layout = useMemo(() => layoutTopics(visible, visibleById), [visible, visibleById]);
   const positions = useMemo(() => {
     const map = new Map<string, Point>();
     for (const node of layout) map.set(node.id, moved[node.id] ?? { x: node.x, y: node.y });
@@ -173,42 +183,26 @@ export function KnowledgeGraph({ client, onChanged }: KnowledgeGraphProps) {
   }, [layout, moved]);
   const connected = useMemo(
     () =>
-      selectedId === undefined || !byId.has(selectedId)
+      selectedId === undefined || !visibleById.has(selectedId)
         ? undefined
-        : connectedIds(visible, selectedId),
-    [visible, selectedId, byId],
+        : connectedIds(visible, selectedId, visibleById),
+    [visible, selectedId, visibleById],
   );
   const edges = useMemo(
     () =>
       visible
-        .filter((topic) => topic.parentId !== null && byId.has(topic.parentId))
+        .filter((topic) => topic.parentId !== null && visibleById.has(topic.parentId))
         .map((topic) => ({
-          parent: byId.get(topic.parentId as string) as TopicTreeEntry,
+          parent: visibleById.get(topic.parentId as string) as TopicTreeEntry,
           child: topic,
         })),
-    [visible, byId],
+    [visible, visibleById],
   );
 
-  const summaries = useMemo(() => {
-    if (topics === undefined) return [];
-    const all = new Map(topics.map((topic) => [topic.id, topic]));
-    return topics.map((topic) => {
-      const names = [topic.name];
-      let parentId = topic.parentId;
-      while (parentId !== null) {
-        const parent = all.get(parentId);
-        if (!parent) break;
-        names.push(parent.name);
-        parentId = parent.parentId;
-      }
-      return {
-        id: topic.id,
-        name: topic.name,
-        path: names.reverse().join('/'),
-        proficiency: topic.proficiency,
-      };
-    });
-  }, [topics]);
+  const summaries = useMemo(
+    () => (topics === undefined ? [] : summariesOf(topics, allById)),
+    [topics, allById],
+  );
 
   async function reload() {
     try {
@@ -359,7 +353,6 @@ export function KnowledgeGraph({ client, onChanged }: KnowledgeGraphProps) {
         <TopicEditor
           client={client}
           topic={editorTopic}
-          moveTopics={summaries}
           onClose={() => setEditorTopic(undefined)}
           onChanged={async (expandTopicId) => {
             await onChanged(expandTopicId);

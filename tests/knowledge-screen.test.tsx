@@ -85,6 +85,27 @@ describe('knowledge screen', () => {
     expect(await screen.findByText('Rust')).toBeTruthy();
   });
 
+  it('adds a top-level topic without carrying read tokens from outline loads', async () => {
+    const client = createFakeKnowledgeClient([
+      { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
+      { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: null },
+    ]);
+    render(<KnowledgeScreen client={client} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
+    expect(await screen.findByText('Decorators')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('New topic'), { target: { value: 'Rust' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add topic' }));
+
+    expect(await screen.findByText('Rust')).toBeTruthy();
+    const write = client.calls.find((call) => call.method === 'applyChanges');
+    expect(write?.request).toEqual({
+      read_tokens: [],
+      changes: [{ op: 'create_topic', data: { name: 'Rust' } }],
+    });
+  });
+
   it('opens the topic editor from a topic name and closes it unchanged', async () => {
     const client = createFakeKnowledgeClient([
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
@@ -184,6 +205,27 @@ describe('knowledge screen', () => {
       client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_4'),
     ).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('classifies same-name hints against the topic just opened, not the previous one', async () => {
+    const client = createFakeKnowledgeClient([
+      { id: 'topic_1', name: 'Java', parentId: null, proficiency: null },
+      { id: 'topic_2', name: 'Interfaces', parentId: 'topic_1', proficiency: null },
+      { id: 'topic_3', name: 'Python', parentId: null, proficiency: null },
+      { id: 'topic_4', name: 'Interfaces', parentId: 'topic_3', proficiency: null },
+    ]);
+    render(<KnowledgeScreen client={client} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Java' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Interfaces' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Interfaces also exists under Python' }),
+    );
+
+    expect(await screen.findByText('Under Python')).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'Interfaces also exists under Java' }),
+    ).toBeTruthy();
   });
 
   it('adds a subtopic under the edited topic and expands it in the outline', async () => {
