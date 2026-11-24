@@ -25,7 +25,7 @@ import {
   type WriteError,
 } from './types.js';
 
-export type GoalsDatabase = BetterSQLite3Database;
+type GoalsDatabase = BetterSQLite3Database;
 
 export const goalIdSchema = recordIdSchema('goal');
 export type GoalId = z.infer<typeof goalIdSchema>;
@@ -51,7 +51,7 @@ export type ParsedGoalChange =
   | { op: 'delete_goal'; goalId: number };
 
 /** Resolves request-local references and writes every ID as its numeric placeholder. */
-export function resolveGoalChange(
+function resolveGoalChange(
   change: RawGoalChange,
   index: number,
   refs: RefTable,
@@ -159,13 +159,13 @@ export function getGoal(
 }
 
 /** The goal's pre-write revision, or null when it does not exist. */
-export function goalSnapshot(db: GoalsDatabase, goalId: number): { revision: number } | null {
+function goalSnapshot(db: GoalsDatabase, goalId: number): { revision: number } | null {
   return (
     db.select({ revision: goals.revision }).from(goals).where(eq(goals.id, goalId)).get() ?? null
   );
 }
 
-export function applyCreateGoal(
+function applyCreateGoal(
   db: GoalsDatabase,
   change: Extract<ParsedGoalChange, { op: 'create_goal' }>,
   index: number,
@@ -189,7 +189,7 @@ export function applyCreateGoal(
   };
 }
 
-export function applyUpdateGoal(
+function applyUpdateGoal(
   db: GoalsDatabase,
   change: Extract<ParsedGoalChange, { op: 'update_goal' }>,
   bumped: BumpedRevisions,
@@ -216,7 +216,7 @@ export function applyUpdateGoal(
   bumpRevision(db, 'goal', change.goalId, bumped);
 }
 
-export function applyDeleteGoal(
+function applyDeleteGoal(
   db: GoalsDatabase,
   change: Extract<ParsedGoalChange, { op: 'delete_goal' }>,
   bumped: BumpedRevisions,
@@ -230,6 +230,15 @@ export function applyDeleteGoal(
   for (const commitment of linked) bumpRevision(db, 'commitment', commitment.id, bumped);
 }
 
-export function goalNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
+function goalNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This goal no longer exists.' } };
 }
+
+/** Write stages the pipeline table wires for goals. */
+export const goalWrites = {
+  resolve: resolveGoalChange,
+  snapshot: goalSnapshot,
+  applyCreate: applyCreateGoal,
+  applyUpdate: applyUpdateGoal,
+  applyDelete: applyDeleteGoal,
+};

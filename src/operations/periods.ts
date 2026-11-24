@@ -30,7 +30,7 @@ import {
   type WriteError,
 } from './types.js';
 
-export type PeriodsDatabase = BetterSQLite3Database;
+type PeriodsDatabase = BetterSQLite3Database;
 
 export type RawPeriodChange =
   | { op: 'create_period'; ref?: string; data: PeriodFields }
@@ -43,7 +43,7 @@ export type ParsedPeriodChange =
   | { op: 'delete_period'; periodId: number };
 
 /** Resolves request-local references and writes every ID as its numeric placeholder. */
-export function resolvePeriodChange(
+function resolvePeriodChange(
   change: RawPeriodChange,
   index: number,
   refs: RefTable,
@@ -243,7 +243,7 @@ function totalsOf(courses: ReadonlyArray<{ credits: number | null }>): Universit
   return { credits, missing };
 }
 
-export function applyCreatePeriod(
+function applyCreatePeriod(
   db: PeriodsDatabase,
   change: Extract<ParsedPeriodChange, { op: 'create_period' }>,
   index: number,
@@ -265,7 +265,7 @@ export function applyCreatePeriod(
   };
 }
 
-export function periodSnapshot(db: PeriodsDatabase, periodId: number): { revision: number } | null {
+function periodSnapshot(db: PeriodsDatabase, periodId: number): { revision: number } | null {
   return (
     db.select({ revision: periods.revision }).from(periods).where(eq(periods.id, periodId)).get() ??
     null
@@ -283,7 +283,7 @@ interface PeriodState {
  * than VALIDATION_ERROR. Changes are checked in request order, so one call can
  * delete a period and reuse its name.
  */
-export function checkPeriodRules(
+function checkPeriodRules(
   db: PeriodsDatabase,
   changes: readonly ParsedPeriodChange[],
 ): WriteError | undefined {
@@ -350,7 +350,7 @@ export function checkPeriodRules(
   return undefined;
 }
 
-export function applyUpdatePeriod(
+function applyUpdatePeriod(
   db: PeriodsDatabase,
   change: Extract<ParsedPeriodChange, { op: 'update_period' }>,
   bumped: BumpedRevisions,
@@ -373,7 +373,7 @@ export function applyUpdatePeriod(
   bumpRevision(db, 'period', change.periodId, bumped);
 }
 
-export function applyDeletePeriod(
+function applyDeletePeriod(
   db: PeriodsDatabase,
   change: Extract<ParsedPeriodChange, { op: 'delete_period' }>,
   bumped: BumpedRevisions,
@@ -387,10 +387,20 @@ export function applyDeletePeriod(
   for (const commitment of linked) bumpRevision(db, 'commitment', commitment.id, bumped);
 }
 
-export function periodNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
+function periodNotFound(): { error: { code: 'NOT_FOUND'; message: string } } {
   return { error: { code: 'NOT_FOUND', message: 'This period no longer exists.' } };
 }
 
 function duplicateName(index: number, name: string): WriteError {
   return writeError(index, 'CONFLICT', `A period named "${name}" already exists.`);
 }
+
+/** Write stages the pipeline table wires for periods. */
+export const periodWrites = {
+  resolve: resolvePeriodChange,
+  checkRules: checkPeriodRules,
+  snapshot: periodSnapshot,
+  applyCreate: applyCreatePeriod,
+  applyUpdate: applyUpdatePeriod,
+  applyDelete: applyDeletePeriod,
+};

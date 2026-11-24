@@ -29,7 +29,7 @@ import {
   type WriteError,
 } from './types.js';
 
-export type TopicsDatabase = BetterSQLite3Database;
+type TopicsDatabase = BetterSQLite3Database;
 
 export interface TopicRow {
   id: number;
@@ -151,7 +151,7 @@ export type ParsedTopicChange =
     }
   | { op: 'delete_topic'; topicId: number };
 
-export function parseTopicChange(
+function parseTopicChange(
   change: unknown,
   index: number,
 ): { change: RawTopicChange } | { error: WriteError } {
@@ -191,7 +191,7 @@ export function parseTopicChange(
 }
 
 /** Resolves request-local references and writes every ID as its numeric placeholder. */
-export function resolveTopicChange(
+function resolveTopicChange(
   change: RawTopicChange,
   index: number,
   refs: RefTable,
@@ -348,7 +348,7 @@ export function getTopic(
   };
 }
 
-export function loadTopicRows(db: TopicsDatabase): TopicRow[] {
+function loadTopicRows(db: TopicsDatabase): TopicRow[] {
   return db
     .select({
       id: topics.id,
@@ -365,7 +365,7 @@ export function loadTopicRows(db: TopicsDatabase): TopicRow[] {
  * Checks a topic change against the pre-write snapshot. Returns the failure that
  * should bounce the whole transaction.
  */
-export function checkTopicFreshness(
+function checkTopicFreshness(
   rows: readonly TopicRow[],
   coverage: Coverage,
   change: ParsedTopicChange,
@@ -435,7 +435,7 @@ export function checkTopicFreshness(
   return undefined;
 }
 
-export function applyCreateTopic(
+function applyCreateTopic(
   db: TopicsDatabase,
   change: Extract<ParsedTopicChange, { op: 'create_topic' }>,
   index: number,
@@ -468,7 +468,7 @@ export function applyCreateTopic(
   };
 }
 
-export function applyUpdateTopic(
+function applyUpdateTopic(
   db: TopicsDatabase,
   change: Extract<ParsedTopicChange, { op: 'update_topic' }>,
   index: number,
@@ -518,7 +518,7 @@ export function applyUpdateTopic(
   return { result: { change_index: index, id: formatRecordId('topic', current.id) } };
 }
 
-export function applyDeleteTopic(
+function applyDeleteTopic(
   db: TopicsDatabase,
   change: Extract<ParsedTopicChange, { op: 'delete_topic' }>,
   index: number,
@@ -613,7 +613,7 @@ function hasSiblingName(
   );
 }
 
-export function branchTopicIds(rows: readonly TopicRow[], rootId: number): number[] {
+function branchTopicIds(rows: readonly TopicRow[], rootId: number): number[] {
   return branchIds(rows, rootId);
 }
 
@@ -673,3 +673,15 @@ function topicIdOf(id: string): number {
 function invalid(message: string | undefined, index: number) {
   return { error: writeError(index, 'VALIDATION_ERROR', message ?? 'Invalid topic change.') };
 }
+
+/** Write stages the pipeline table wires for topics. */
+export const topicWrites = {
+  parse: parseTopicChange,
+  resolve: resolveTopicChange,
+  loadRows: loadTopicRows,
+  checkFreshness: checkTopicFreshness,
+  branchIds: branchTopicIds,
+  applyCreate: applyCreateTopic,
+  applyUpdate: applyUpdateTopic,
+  applyDelete: applyDeleteTopic,
+};

@@ -4,11 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type BetterSqlite3 from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { loadBetterSqlite3 } from '../src/db/load.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { careerDirection } from '../src/db/schema.js';
-import { listGoals, type GoalsDatabase } from '../src/operations/goals.js';
+import { listGoals } from '../src/operations/goals.js';
 import { listPeriods } from '../src/operations/periods.js';
 import { signReadToken, type ReadTokenContext } from '../src/operations/read-token.js';
 import { createWritePipeline, type WritePipeline } from '../src/operations/write-pipeline.js';
@@ -35,7 +36,7 @@ const period = {
 interface PipelineFixture {
   pipeline: WritePipeline;
   context: ReadTokenContext;
-  db: GoalsDatabase;
+  db: BetterSQLite3Database;
   close(): void;
 }
 
@@ -128,6 +129,47 @@ describe('write pipeline', () => {
     const goals = listGoals(fixture.db, fixture.context);
     if ('error' in goals) throw new Error(goals.error.message);
     expect(goals.items).toEqual([{ id: 'goal_1', title: 'Renamed' }]);
+  });
+
+  it('routes all five kinds through one request', () => {
+    fixture = openPipeline();
+
+    expect(
+      fixture.pipeline.applyChanges({
+        read_tokens: [],
+        changes: [
+          { op: 'create_goal', ref: 'new_goal', data: goal },
+          { op: 'create_period', ref: 'new_period', data: period },
+          { op: 'create_topic', ref: 'new_topic', data: { name: 'TypeScript' } },
+          {
+            op: 'create_resource',
+            ref: 'new_resource',
+            data: { title: 'TypeScript Handbook', url: 'https://example.com/typescript' },
+          },
+          {
+            op: 'create_commitment',
+            ref: 'new_commitment',
+            data: {
+              title: 'Read the handbook',
+              type: 'reading',
+              goal_ids: [{ ref: 'new_goal' }],
+              period_ids: [{ ref: 'new_period' }],
+              topic_ids: [{ ref: 'new_topic' }],
+              main_resource_id: { ref: 'new_resource' },
+            },
+          },
+        ],
+      }),
+    ).toEqual({
+      applied: true,
+      results: [
+        { change_index: 0, ref: 'new_goal', id: 'goal_1' },
+        { change_index: 1, ref: 'new_period', id: 'period_1' },
+        { change_index: 2, ref: 'new_topic', id: 'topic_1' },
+        { change_index: 3, ref: 'new_resource', id: 'resource_1' },
+        { change_index: 4, ref: 'new_commitment', id: 'commitment_1' },
+      ],
+    });
   });
 
   it('refuses a request-local reference whose creation is a different kind', () => {

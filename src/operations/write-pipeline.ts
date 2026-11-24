@@ -4,15 +4,7 @@ import { z } from 'zod';
 import { careerDirection } from '../db/schema.js';
 import { systemToday, type Today } from '../shared/today.js';
 import {
-  applyCreateCommitment,
-  applyDeleteCommitment,
-  applyUpdateCommitment,
-  checkCommitmentRules,
-  commitmentCreateValues,
-  commitmentSnapshot,
-  nextCommitmentEffective,
-  parseCommitmentChange,
-  resolveCommitmentChange,
+  commitmentWrites,
   type CommitmentEffective,
   type CommitmentSnapshot,
   type ParsedCommitmentChange,
@@ -28,16 +20,7 @@ import {
 } from './commitment-links.js';
 import { calendarDate } from './dates.js';
 import { checkRecordFreshness } from './freshness.js';
-import {
-  applyCreateGoal,
-  applyDeleteGoal,
-  applyUpdateGoal,
-  goalSnapshot,
-  resolveGoalChange,
-  type GoalsDatabase,
-  type ParsedGoalChange,
-  type RawGoalChange,
-} from './goals.js';
+import { goalWrites, type ParsedGoalChange, type RawGoalChange } from './goals.js';
 import {
   buildRefTable,
   CAREER_DIRECTION_ID,
@@ -47,38 +30,17 @@ import {
   type IdKind,
   type RefTable,
 } from './ids.js';
-import {
-  applyCreatePeriod,
-  applyDeletePeriod,
-  applyUpdatePeriod,
-  checkPeriodRules,
-  periodSnapshot,
-  resolvePeriodChange,
-  type ParsedPeriodChange,
-  type RawPeriodChange,
-} from './periods.js';
+import { periodWrites, type ParsedPeriodChange, type RawPeriodChange } from './periods.js';
 import { readCoverage, type Coverage, type ReadTokenContext } from './read-token.js';
 import {
-  applyCreateResource,
-  applyDeleteResource,
-  applyUpdateResource,
-  parseResourceChange,
-  resolveResourceChange,
-  resourceSnapshot,
+  resourceWrites,
   type ParsedResourceChange,
   type RawResourceChange,
   type ResourceSnapshot,
 } from './resources.js';
 import { createBumpedRevisions, type BumpedRevisions } from './revisions.js';
 import {
-  applyCreateTopic,
-  applyDeleteTopic,
-  applyUpdateTopic,
-  branchTopicIds,
-  checkTopicFreshness,
-  loadTopicRows,
-  parseTopicChange,
-  resolveTopicChange,
+  topicWrites,
   type ParsedTopicChange,
   type RawTopicChange,
   type TopicRow,
@@ -239,64 +201,105 @@ type ParsedChange =
 type Deletions = Record<Exclude<IdKind, 'commitment'>, Set<number>>;
 
 interface FreshnessContext {
-  db: GoalsDatabase;
+  db: BetterSQLite3Database;
   coverage: Coverage;
-  deleted: Set<number>;
-  snapshots: Map<number, { revision: number } | null>;
+  deleted: Deletions;
+  deletedCommitments: Set<number>;
+  /** The topic table as it stood before this call wrote anything. */
+  topicRows: readonly TopicRow[];
+  snapshots: {
+    goal: Map<number, { revision: number } | null>;
+    period: Map<number, { revision: number } | null>;
+    resource: Map<number, ResourceSnapshot | null>;
+    commitment: Map<number, CommitmentSnapshot | null>;
+  };
+  createdResources: Map<number, ResourceValues>;
+  effectiveCommitments: Map<number, CommitmentEffective>;
+  commitmentLinks: Map<number, CommitmentLinkSets>;
 }
 
 interface ApplyContext {
   bumped: BumpedRevisions;
   resolve: (id: number) => number;
+  today: Today;
+  coverage: Coverage;
+  preWriteTopics: ReadonlyMap<number, TopicRow>;
 }
 
-/**
- * One row per record kind. Migrated kinds fill every member; the kinds still on
- * the old switches contribute only the facts the table owns while they wait.
- */
+/** One row per record kind; every stage a change travels through lives here. */
 interface KindDescriptor {
   readonly kind: IdKind;
   readonly ops: readonly string[];
-  readonly parse?: (
-    change: unknown,
-    index: number,
-  ) => { change: RawChange } | { error: WriteError };
-  readonly resolve?: (
+  readonly parse: (change: unknown, index: number) => { change: RawChange } | { error: WriteError };
+  readonly resolve: (
     change: RawChange,
     index: number,
     refs: RefTable,
   ) => { change: ParsedChange } | { error: WriteError };
-  /** One pass in request order; the stage adds prior deletions as it goes. */
-  readonly freshness?: (
+  /** One pass in request order; the context accumulates this call's deletions. */
+  readonly freshness: (
     context: FreshnessContext,
     change: ParsedChange,
     index: number,
   ) => WriteError | undefined;
   /** Request-wide domain rules, run after freshness and before any write. */
   readonly preflight?: (
-    db: GoalsDatabase,
+    db: BetterSQLite3Database,
     changes: readonly ParsedChange[],
   ) => WriteError | undefined;
-  readonly apply?: (
-    db: GoalsDatabase,
+  readonly apply: (
+    db: BetterSQLite3Database,
     change: ParsedChange,
     index: number,
     context: ApplyContext,
   ) => AppliedChange;
 }
 
+interface KindDefinition<TRaw extends RawChange, TParsed extends ParsedChange> {
+  readonly kind: IdKind;
+  readonly ops: readonly string[];
+  readonly parse: (change: unknown, index: number) => { change: TRaw } | { error: WriteError };
+  readonly resolve: (
+    change: TRaw,
+    index: number,
+    refs: RefTable,
+  ) => { change: TParsed } | { error: WriteError };
+  readonly freshness: (
+    context: FreshnessContext,
+    change: TParsed,
+    index: number,
+  ) => WriteError | undefined;
+  readonly preflight?: (
+    db: BetterSQLite3Database,
+    changes: readonly TParsed[],
+  ) => WriteError | undefined;
+  readonly apply: (
+    db: BetterSQLite3Database,
+    change: TParsed,
+    index: number,
+    context: ApplyContext,
+  ) => AppliedChange;
+}
+
+/** Fits one kind's typed stages into the op-indexed table without per-row casts. */
+function defineKind<TRaw extends RawChange, TParsed extends ParsedChange>(
+  definition: KindDefinition<TRaw, TParsed>,
+): KindDescriptor {
+  return definition as unknown as KindDescriptor;
+}
+
 function applyGoalChange(
-  db: GoalsDatabase,
+  db: BetterSQLite3Database,
   change: ParsedGoalChange,
   index: number,
   context: ApplyContext,
 ): AppliedChange {
-  if (change.op === 'create_goal') return applyCreateGoal(db, change, index);
+  if (change.op === 'create_goal') return goalWrites.applyCreate(db, change, index);
   const goalId = context.resolve(change.goalId);
   if (change.op === 'update_goal') {
-    applyUpdateGoal(db, { ...change, goalId }, context.bumped);
+    goalWrites.applyUpdate(db, { ...change, goalId }, context.bumped);
   } else {
-    applyDeleteGoal(db, { ...change, goalId }, context.bumped);
+    goalWrites.applyDelete(db, { ...change, goalId }, context.bumped);
   }
   return { change_index: index, id: formatRecordId('goal', goalId) };
 }
@@ -307,27 +310,26 @@ function checkGoalFreshness(
   index: number,
 ): WriteError | undefined {
   if (change.op === 'create_goal') return undefined;
-  return checkChangedRecord(context, index, change.goalId, {
+  return checkChangedRecord(context, 'goal', change.goalId, index, context.deleted.goal, {
     deleting: change.op === 'delete_goal',
     notFound: 'This goal no longer exists.',
-    loadSnapshot: goalSnapshot,
-    checkFreshness: (coverage, id, revision, checkIndex) =>
-      checkRecordFreshness(coverage, 'goal', id, revision, checkIndex),
+    snapshots: context.snapshots.goal,
+    loadSnapshot: goalWrites.snapshot,
   });
 }
 
 function applyPeriodChange(
-  db: GoalsDatabase,
+  db: BetterSQLite3Database,
   change: ParsedPeriodChange,
   index: number,
   context: ApplyContext,
 ): AppliedChange {
-  if (change.op === 'create_period') return applyCreatePeriod(db, change, index);
+  if (change.op === 'create_period') return periodWrites.applyCreate(db, change, index);
   const periodId = context.resolve(change.periodId);
   if (change.op === 'update_period') {
-    applyUpdatePeriod(db, { ...change, periodId }, context.bumped);
+    periodWrites.applyUpdate(db, { ...change, periodId }, context.bumped);
   } else {
-    applyDeletePeriod(db, { ...change, periodId }, context.bumped);
+    periodWrites.applyDelete(db, { ...change, periodId }, context.bumped);
   }
   return { change_index: index, id: formatRecordId('period', periodId) };
 }
@@ -338,43 +340,294 @@ function checkPeriodFreshness(
   index: number,
 ): WriteError | undefined {
   if (change.op === 'create_period') return undefined;
-  return checkChangedRecord(context, index, change.periodId, {
+  return checkChangedRecord(context, 'period', change.periodId, index, context.deleted.period, {
     deleting: change.op === 'delete_period',
     notFound: 'This period no longer exists.',
-    loadSnapshot: periodSnapshot,
-    checkFreshness: (coverage, id, revision, checkIndex) =>
-      checkRecordFreshness(coverage, 'period', id, revision, checkIndex),
+    snapshots: context.snapshots.period,
+    loadSnapshot: periodWrites.snapshot,
   });
 }
 
+function applyResourceChange(
+  db: BetterSQLite3Database,
+  change: ParsedResourceChange,
+  index: number,
+  context: ApplyContext,
+): AppliedChange {
+  if (change.op === 'create_resource') {
+    return resourceWrites.applyCreate(db, change, index, context.today);
+  }
+  const resourceId = context.resolve(change.resourceId);
+  if (change.op === 'update_resource') {
+    resourceWrites.applyUpdate(db, { ...change, resourceId }, context.bumped);
+  } else {
+    resourceWrites.applyDelete(db, { ...change, resourceId }, context.bumped);
+  }
+  return { change_index: index, id: formatRecordId('resource', resourceId) };
+}
+
+function checkResourceFreshness(
+  context: FreshnessContext,
+  change: ParsedResourceChange,
+  index: number,
+): WriteError | undefined {
+  if (change.op === 'create_resource') {
+    if (change.requestId !== undefined) {
+      context.createdResources.set(change.requestId, {
+        title: change.data.title ?? null,
+        url: change.data.url ?? null,
+      });
+    }
+    return undefined;
+  }
+
+  if (change.op === 'delete_resource') {
+    return checkChangedRecord(
+      context,
+      'resource',
+      change.resourceId,
+      index,
+      context.deleted.resource,
+      {
+        deleting: true,
+        notFound: 'This resource no longer exists.',
+        snapshots: context.snapshots.resource,
+        loadSnapshot: resourceWrites.snapshot,
+      },
+    );
+  }
+
+  const data = change.data;
+  return checkChangedRecord(
+    context,
+    'resource',
+    change.resourceId,
+    index,
+    context.deleted.resource,
+    {
+      deleting: false,
+      notFound: 'This resource no longer exists.',
+      snapshots: context.snapshots.resource,
+      loadSnapshot: resourceWrites.snapshot,
+      checkRequestLocal: () => {
+        const current = context.createdResources.get(change.resourceId);
+        if (!current) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
+        const next = nextResourceValues(current, data);
+        if (!next) {
+          return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
+        }
+        context.createdResources.set(change.resourceId, next);
+        return undefined;
+      },
+      checkStored: (resource) => {
+        const next = nextResourceValues(resource, data);
+        if (!next) {
+          return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
+        }
+        context.snapshots.resource.set(change.resourceId, { ...resource, ...next });
+        return undefined;
+      },
+    },
+  );
+}
+
+function applyTopicChange(
+  db: BetterSQLite3Database,
+  change: ParsedTopicChange,
+  index: number,
+  context: ApplyContext,
+): AppliedChange {
+  const resolved = resolveTopicApplyIds(change, context.resolve);
+  if (resolved.op === 'create_topic') {
+    const outcome = topicWrites.applyCreate(db, resolved, index, context.bumped);
+    if ('error' in outcome) abort(outcome.error);
+    return outcome.result;
+  }
+  if (resolved.op === 'update_topic') {
+    const outcome = topicWrites.applyUpdate(db, resolved, index, context.bumped);
+    if ('error' in outcome) abort(outcome.error);
+    return outcome.result;
+  }
+  const outcome = topicWrites.applyDelete(
+    db,
+    resolved,
+    index,
+    context.preWriteTopics,
+    context.coverage,
+    context.bumped,
+  );
+  if ('error' in outcome) abort(outcome.error);
+  return outcome.result;
+}
+
+function checkTopicFreshness(
+  context: FreshnessContext,
+  change: ParsedTopicChange,
+  index: number,
+): WriteError | undefined {
+  const stale = topicWrites.checkFreshness(context.topicRows, context.coverage, change, index);
+  if (stale) return stale;
+  if (change.op === 'delete_topic') {
+    for (const id of topicWrites.branchIds(context.topicRows, change.topicId)) {
+      context.deleted.topic.add(id);
+    }
+    context.deleted.topic.add(change.topicId);
+  }
+  return undefined;
+}
+
+function applyCommitmentChange(
+  db: BetterSQLite3Database,
+  change: ParsedCommitmentChange,
+  index: number,
+  context: ApplyContext,
+): AppliedChange {
+  const resolved = resolveCommitmentApplyIds(change, context.resolve);
+  if (resolved.op === 'create_commitment') {
+    const outcome = commitmentWrites.applyCreate(
+      db,
+      resolved,
+      index,
+      context.resolve,
+      context.bumped,
+    );
+    if ('error' in outcome) abort(outcome.error);
+    return outcome.result;
+  }
+  if (resolved.op === 'update_commitment') {
+    const outcome = commitmentWrites.applyUpdate(
+      db,
+      resolved,
+      index,
+      context.resolve,
+      context.bumped,
+    );
+    if (outcome) abort(outcome.error);
+  } else {
+    commitmentWrites.applyDelete(db, resolved, context.bumped);
+  }
+  return { change_index: index, id: formatRecordId('commitment', resolved.commitmentId) };
+}
+
+function checkCommitmentFreshness(
+  context: FreshnessContext,
+  change: ParsedCommitmentChange,
+  index: number,
+): WriteError | undefined {
+  if (change.op === 'create_commitment') {
+    const effective = commitmentWrites.createValues(change.data);
+    const invalid = commitmentWrites.checkRules(effective, index, 'VALIDATION_ERROR');
+    if (invalid) return invalid;
+    const links = checkAddedLinks(context, emptyCommitmentLinks(), change.data, index);
+    if ('error' in links) return links.error;
+    if (change.requestId !== undefined) {
+      context.effectiveCommitments.set(change.requestId, effective);
+      context.commitmentLinks.set(change.requestId, links.links);
+    }
+    return undefined;
+  }
+
+  if (change.op === 'delete_commitment') {
+    return checkChangedRecord(
+      context,
+      'commitment',
+      change.commitmentId,
+      index,
+      context.deletedCommitments,
+      {
+        deleting: true,
+        notFound: 'This commitment no longer exists.',
+        snapshots: context.snapshots.commitment,
+        loadSnapshot: commitmentWrites.snapshot,
+      },
+    );
+  }
+
+  const data = change.data;
+  return checkChangedRecord(
+    context,
+    'commitment',
+    change.commitmentId,
+    index,
+    context.deletedCommitments,
+    {
+      deleting: false,
+      notFound: 'This commitment no longer exists.',
+      snapshots: context.snapshots.commitment,
+      loadSnapshot: commitmentWrites.snapshot,
+      checkRequestLocal: () => {
+        const current = context.effectiveCommitments.get(change.commitmentId);
+        if (!current) {
+          return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
+        }
+        return checkCommitmentUpdate(
+          context,
+          index,
+          current,
+          context.commitmentLinks.get(change.commitmentId) ?? emptyCommitmentLinks(),
+          change.commitmentId,
+          data,
+        );
+      },
+      checkStored: (snapshot) =>
+        checkCommitmentUpdate(
+          context,
+          index,
+          context.effectiveCommitments.get(change.commitmentId) ?? snapshot,
+          context.commitmentLinks.get(change.commitmentId) ??
+            loadCommitmentLinks(context.db, change.commitmentId),
+          change.commitmentId,
+          data,
+        ),
+    },
+  );
+}
+
 const KIND_TABLE: readonly KindDescriptor[] = [
-  {
+  defineKind({
     kind: 'goal',
     ops: ['create_goal', 'update_goal', 'delete_goal'],
     parse: parseGoalChange,
-    resolve: (change, index, refs) => resolveGoalChange(change as RawGoalChange, index, refs),
-    freshness: (context, change, index) =>
-      checkGoalFreshness(context, change as ParsedGoalChange, index),
-    apply: (db, change, index, context) =>
-      applyGoalChange(db, change as ParsedGoalChange, index, context),
-  },
-  {
+    resolve: goalWrites.resolve,
+    freshness: checkGoalFreshness,
+    apply: applyGoalChange,
+  }),
+  defineKind({
     kind: 'period',
     ops: ['create_period', 'update_period', 'delete_period'],
     parse: parsePeriodChange,
-    resolve: (change, index, refs) => resolvePeriodChange(change as RawPeriodChange, index, refs),
-    freshness: (context, change, index) =>
-      checkPeriodFreshness(context, change as ParsedPeriodChange, index),
-    preflight: (db, changes) => checkPeriodRules(db, changes as readonly ParsedPeriodChange[]),
-    apply: (db, change, index, context) =>
-      applyPeriodChange(db, change as ParsedPeriodChange, index, context),
-  },
-  { kind: 'commitment', ops: ['create_commitment', 'update_commitment', 'delete_commitment'] },
-  { kind: 'topic', ops: ['create_topic', 'update_topic', 'delete_topic'] },
-  { kind: 'resource', ops: ['create_resource', 'update_resource', 'delete_resource'] },
+    resolve: periodWrites.resolve,
+    freshness: checkPeriodFreshness,
+    preflight: (db, changes) => periodWrites.checkRules(db, changes),
+    apply: applyPeriodChange,
+  }),
+  defineKind({
+    kind: 'commitment',
+    ops: ['create_commitment', 'update_commitment', 'delete_commitment'],
+    parse: commitmentWrites.parse,
+    resolve: commitmentWrites.resolve,
+    freshness: checkCommitmentFreshness,
+    apply: applyCommitmentChange,
+  }),
+  defineKind({
+    kind: 'topic',
+    ops: ['create_topic', 'update_topic', 'delete_topic'],
+    parse: topicWrites.parse,
+    resolve: topicWrites.resolve,
+    freshness: checkTopicFreshness,
+    apply: applyTopicChange,
+  }),
+  defineKind({
+    kind: 'resource',
+    ops: ['create_resource', 'update_resource', 'delete_resource'],
+    parse: resourceWrites.parse,
+    resolve: resourceWrites.resolve,
+    freshness: checkResourceFreshness,
+    apply: applyResourceChange,
+  }),
 ];
 
-/** The table is the only operation-to-kind map; the old switches derive from it. */
+/** The table is the only operation-to-kind map; every stage looks its row up here. */
 const ROW_BY_OP = new Map<string, KindDescriptor>();
 for (const row of KIND_TABLE) {
   for (const op of row.ops) ROW_BY_OP.set(op, row);
@@ -407,7 +660,7 @@ const careerDirectionSlot = {
     return { change: { op: 'set_career_direction', text: result.data.data.text } };
   },
 
-  check(db: GoalsDatabase, coverage: Coverage, index: number): WriteError | undefined {
+  check(db: BetterSQLite3Database, coverage: Coverage, index: number): WriteError | undefined {
     const row = db
       .select({ revision: careerDirection.revision })
       .from(careerDirection)
@@ -424,7 +677,7 @@ const careerDirectionSlot = {
   },
 
   apply(
-    db: GoalsDatabase,
+    db: BetterSQLite3Database,
     change: RawCareerDirection,
     index: number,
     state: CareerDirectionState,
@@ -537,7 +790,7 @@ export function createWritePipeline(
       try {
         return db.transaction((tx) => {
           const topicRows = parsed.some((change) => ROW_BY_OP.get(change.op)?.kind === 'topic')
-            ? loadTopicRows(tx)
+            ? topicWrites.loadRows(tx)
             : [];
           const stale = checkFreshness(tx, parsed, coverage, topicRows);
           if (stale) return failure(stale);
@@ -551,6 +804,13 @@ export function createWritePipeline(
           const resolve = (id: number): number => (id < 0 ? (requestIds.get(id) ?? id) : id);
           const careerState: CareerDirectionState = { bumped: false };
           const preWriteTopics = new Map(topicRows.map((row) => [row.id, row]));
+          const applyContext: ApplyContext = {
+            bumped,
+            resolve,
+            today,
+            coverage,
+            preWriteTopics,
+          };
 
           for (let index = 0; index < parsed.length; index += 1) {
             const change = parsed[index];
@@ -559,84 +819,10 @@ export function createWritePipeline(
               continue;
             }
             const row = ROW_BY_OP.get(change.op);
-            if (row?.apply) {
-              const result = row.apply(tx, change, index, { bumped, resolve });
-              rememberCreation(change, row.kind, result, requestIds);
-              results.push(result);
-              continue;
-            }
-            const legacy = resolveLegacyChange(change, resolve);
-            switch (legacy.op) {
-              case 'create_commitment': {
-                const outcome = applyCreateCommitment(tx, legacy, index, resolve, bumped);
-                if ('error' in outcome) abort(outcome.error);
-                rememberCreation(legacy, 'commitment', outcome.result, requestIds);
-                results.push(outcome.result);
-                break;
-              }
-              case 'update_commitment': {
-                const outcome = applyUpdateCommitment(tx, legacy, index, resolve, bumped);
-                if (outcome) abort(outcome.error);
-                results.push({
-                  change_index: index,
-                  id: formatRecordId('commitment', legacy.commitmentId),
-                });
-                break;
-              }
-              case 'delete_commitment':
-                applyDeleteCommitment(tx, legacy, bumped);
-                results.push({
-                  change_index: index,
-                  id: formatRecordId('commitment', legacy.commitmentId),
-                });
-                break;
-              case 'create_topic': {
-                const outcome = applyCreateTopic(tx, legacy, index, bumped);
-                if ('error' in outcome) abort(outcome.error);
-                rememberCreation(legacy, 'topic', outcome.result, requestIds);
-                results.push(outcome.result);
-                break;
-              }
-              case 'update_topic': {
-                const outcome = applyUpdateTopic(tx, legacy, index, bumped);
-                if ('error' in outcome) abort(outcome.error);
-                results.push(outcome.result);
-                break;
-              }
-              case 'delete_topic': {
-                const outcome = applyDeleteTopic(
-                  tx,
-                  legacy,
-                  index,
-                  preWriteTopics,
-                  coverage,
-                  bumped,
-                );
-                if ('error' in outcome) abort(outcome.error);
-                results.push(outcome.result);
-                break;
-              }
-              case 'create_resource': {
-                const result = applyCreateResource(tx, legacy, index, today);
-                rememberCreation(legacy, 'resource', result, requestIds);
-                results.push(result);
-                break;
-              }
-              case 'update_resource':
-                applyUpdateResource(tx, legacy, bumped);
-                results.push({
-                  change_index: index,
-                  id: formatRecordId('resource', legacy.resourceId),
-                });
-                break;
-              case 'delete_resource':
-                applyDeleteResource(tx, legacy, bumped);
-                results.push({
-                  change_index: index,
-                  id: formatRecordId('resource', legacy.resourceId),
-                });
-                break;
-            }
+            if (!row) throw new Error(`No descriptor for ${change.op}.`);
+            const result = row.apply(tx, change, index, applyContext);
+            rememberCreation(change, row.kind, result, requestIds);
+            results.push(result);
           }
           return { applied: true, results };
         });
@@ -741,15 +927,7 @@ function parseChange(
       : undefined;
   if (op === 'set_career_direction') return careerDirectionSlot.parse(change, index);
   const row = typeof op === 'string' ? ROW_BY_OP.get(op) : undefined;
-  if (row?.parse) return row.parse(change, index);
-  switch (row?.kind) {
-    case 'commitment':
-      return parseCommitmentChange(change, index);
-    case 'topic':
-      return parseTopicChange(change, index);
-    case 'resource':
-      return parseResourceChange(change, index);
-  }
+  if (row) return row.parse(change, index);
   return {
     error: writeError(
       index,
@@ -767,17 +945,7 @@ function resolveChange(
   if (change.op === 'set_career_direction') return { change };
   const row = ROW_BY_OP.get(change.op);
   if (!row) throw new Error(`No descriptor for ${change.op}.`);
-  if (row.resolve) return row.resolve(change, index, refs);
-  switch (row.kind) {
-    case 'commitment':
-      return resolveCommitmentChange(change as RawCommitmentChange, index, refs);
-    case 'topic':
-      return resolveTopicChange(change as RawTopicChange, index, refs);
-    case 'resource':
-      return resolveResourceChange(change as RawResourceChange, index, refs);
-    default:
-      throw new Error(`No resolve stage for ${row.kind}.`);
-  }
+  return row.resolve(change, index, refs);
 }
 
 /**
@@ -787,31 +955,31 @@ function resolveChange(
  * by this call, so they need no prior read and are never bumped.
  */
 function checkFreshness(
-  tx: GoalsDatabase,
+  tx: BetterSQLite3Database,
   parsed: ParsedChange[],
   coverage: Coverage,
   topicRows: readonly TopicRow[],
 ): WriteError | undefined {
-  const goalSnapshots = new Map<number, { revision: number } | null>();
-  const commitmentSnapshots = new Map<number, CommitmentSnapshot | null>();
-  const effectiveCommitments = new Map<number, CommitmentEffective>();
-  const commitmentLinkStates = new Map<number, CommitmentLinkSets>();
-  const deletedCommitments = new Set<number>();
-  const periodSnapshots = new Map<number, { revision: number } | null>();
-  const resourceSnapshots = new Map<number, ResourceSnapshot | null>();
-  const createdResourceValues = new Map<number, ResourceValues>();
-  const deleted: Deletions = {
-    goal: new Set(),
-    period: new Set(),
-    topic: new Set(),
-    resource: new Set(),
-  };
-  const contexts: Record<IdKind, FreshnessContext> = {
-    goal: { db: tx, coverage, deleted: deleted.goal, snapshots: goalSnapshots },
-    period: { db: tx, coverage, deleted: deleted.period, snapshots: periodSnapshots },
-    topic: { db: tx, coverage, deleted: deleted.topic, snapshots: new Map() },
-    resource: { db: tx, coverage, deleted: deleted.resource, snapshots: resourceSnapshots },
-    commitment: { db: tx, coverage, deleted: deletedCommitments, snapshots: commitmentSnapshots },
+  const context: FreshnessContext = {
+    db: tx,
+    coverage,
+    deleted: {
+      goal: new Set(),
+      period: new Set(),
+      topic: new Set(),
+      resource: new Set(),
+    },
+    deletedCommitments: new Set(),
+    topicRows,
+    snapshots: {
+      goal: new Map(),
+      period: new Map(),
+      resource: new Map(),
+      commitment: new Map(),
+    },
+    createdResources: new Map(),
+    effectiveCommitments: new Map(),
+    commitmentLinks: new Map(),
   };
 
   for (let index = 0; index < parsed.length; index += 1) {
@@ -823,152 +991,15 @@ function checkFreshness(
     }
     const row = ROW_BY_OP.get(change.op);
     if (!row) throw new Error(`No descriptor for ${change.op}.`);
-    if (row.freshness) {
-      const stale = row.freshness(contexts[row.kind], change, index);
-      if (stale) return stale;
-      continue;
-    }
-    if (row.kind === 'topic') {
-      const topicChange = change as ParsedTopicChange;
-      const stale = checkTopicFreshness(topicRows, coverage, topicChange, index);
-      if (stale) return stale;
-      if (topicChange.op === 'delete_topic') {
-        for (const id of branchTopicIds(topicRows, topicChange.topicId)) deleted.topic.add(id);
-        deleted.topic.add(topicChange.topicId);
-      }
-      continue;
-    }
-    if (change.op === 'create_resource') {
-      if (change.requestId !== undefined) {
-        createdResourceValues.set(change.requestId, {
-          title: change.data.title ?? null,
-          url: change.data.url ?? null,
-        });
-      }
-      continue;
-    }
-    if (change.op === 'create_commitment') {
-      const invalid = checkCommitmentRules(
-        commitmentCreateValues(change.data),
-        index,
-        'VALIDATION_ERROR',
-      );
-      if (invalid) return invalid;
-      const links = checkAddedLinks(
-        tx,
-        coverage,
-        emptyCommitmentLinks(),
-        change.data,
-        index,
-        deleted,
-      );
-      if ('error' in links) return links.error;
-      if (change.requestId !== undefined) {
-        effectiveCommitments.set(change.requestId, commitmentCreateValues(change.data));
-        commitmentLinkStates.set(change.requestId, links.links);
-      }
-      continue;
-    }
-    if (change.op === 'delete_commitment') {
-      const error = checkChangedRecord(contexts.commitment, index, change.commitmentId, {
-        deleting: true,
-        notFound: 'This commitment no longer exists.',
-        loadSnapshot: commitmentSnapshot,
-        checkFreshness: (coverage, id, revision, checkIndex) =>
-          checkRecordFreshness(coverage, 'commitment', id, revision, checkIndex),
-      });
-      if (error) return error;
-      continue;
-    }
-    if (change.op === 'update_commitment') {
-      const data = change.data;
-      const error = checkChangedRecord(contexts.commitment, index, change.commitmentId, {
-        deleting: false,
-        notFound: 'This commitment no longer exists.',
-        loadSnapshot: commitmentSnapshot,
-        checkFreshness: (coverage, id, revision, checkIndex) =>
-          checkRecordFreshness(coverage, 'commitment', id, revision, checkIndex),
-        checkRequestLocal: () => {
-          const current = effectiveCommitments.get(change.commitmentId);
-          if (!current) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
-          return checkCommitmentUpdate(
-            tx,
-            coverage,
-            index,
-            current,
-            commitmentLinkStates.get(change.commitmentId) ?? emptyCommitmentLinks(),
-            change.commitmentId,
-            data,
-            deleted,
-            effectiveCommitments,
-            commitmentLinkStates,
-          );
-        },
-        checkStored: (snapshot) =>
-          checkCommitmentUpdate(
-            tx,
-            coverage,
-            index,
-            effectiveCommitments.get(change.commitmentId) ?? snapshot,
-            commitmentLinkStates.get(change.commitmentId) ??
-              loadCommitmentLinks(tx, change.commitmentId),
-            change.commitmentId,
-            data,
-            deleted,
-            effectiveCommitments,
-            commitmentLinkStates,
-          ),
-      });
-      if (error) return error;
-      continue;
-    }
-    if (change.op === 'update_resource') {
-      const data = change.data;
-      const error = checkChangedRecord(contexts.resource, index, change.resourceId, {
-        deleting: false,
-        notFound: 'This resource no longer exists.',
-        loadSnapshot: resourceSnapshot,
-        checkFreshness: (coverage, id, revision, checkIndex) =>
-          checkRecordFreshness(coverage, 'resource', id, revision, checkIndex),
-        checkRequestLocal: () => {
-          const current = createdResourceValues.get(change.resourceId);
-          if (!current) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
-          const next = nextResourceValues(current, data);
-          if (!next) {
-            return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
-          }
-          createdResourceValues.set(change.resourceId, next);
-          return undefined;
-        },
-        checkStored: (resource) => {
-          const next = nextResourceValues(resource, data);
-          if (!next) {
-            return writeError(index, 'VALIDATION_ERROR', 'A resource needs a title or a URL.');
-          }
-          resourceSnapshots.set(change.resourceId, { ...resource, ...next });
-          return undefined;
-        },
-      });
-      if (error) return error;
-      continue;
-    }
-
-    if (change.op !== 'delete_resource') continue;
-    const error = checkChangedRecord(contexts.resource, index, change.resourceId, {
-      deleting: true,
-      notFound: 'This resource no longer exists.',
-      loadSnapshot: resourceSnapshot,
-      checkFreshness: (coverage, id, revision, checkIndex) =>
-        checkRecordFreshness(coverage, 'resource', id, revision, checkIndex),
-    });
-    if (error) return error;
+    const stale = row.freshness(context, change, index);
+    if (stale) return stale;
   }
   return undefined;
 }
 
 /** Request-wide rules the table rows own; each runs once over its kind's changes. */
 function checkPreflight(
-  db: GoalsDatabase,
+  db: BetterSQLite3Database,
   parsed: readonly ParsedChange[],
 ): WriteError | undefined {
   for (const row of KIND_TABLE) {
@@ -991,13 +1022,8 @@ interface ChangedRecordCheck<T extends { revision: number }> {
   /** Prior deletions in this call, which make the record disappear. */
   deleting: boolean;
   notFound: string;
-  loadSnapshot: (db: GoalsDatabase, id: number) => T | null;
-  checkFreshness: (
-    coverage: Coverage,
-    id: number,
-    revision: number,
-    index: number,
-  ) => WriteError | undefined;
+  snapshots: Map<number, T | null>;
+  loadSnapshot: (db: BetterSQLite3Database, id: number) => T | null;
   /** Runs when the change targets a record this same call creates. */
   checkRequestLocal?: () => WriteError | undefined;
   /** Runs when the change targets a stored record, after freshness passes. */
@@ -1007,34 +1033,36 @@ interface ChangedRecordCheck<T extends { revision: number }> {
 /**
  * The checks every changed record shares: a prior deletion, a request-local
  * creation, the pre-write snapshot, and read freshness. Each kind supplies only
- * the snapshot lookup, freshness rule, and any update-specific checks.
+ * the snapshot lookup and any update-specific checks.
  */
 function checkChangedRecord<T extends { revision: number }>(
-  check: FreshnessContext,
-  index: number,
+  context: FreshnessContext,
+  kind: Exclude<IdKind, 'topic'>,
   id: number,
+  index: number,
+  deleted: Set<number>,
   rules: ChangedRecordCheck<T>,
 ): WriteError | undefined {
-  if (check.deleted.has(id)) return writeError(index, 'NOT_FOUND', rules.notFound);
+  if (deleted.has(id)) return writeError(index, 'NOT_FOUND', rules.notFound);
   if (id < 0) {
     if (rules.deleting) {
-      check.deleted.add(id);
+      deleted.add(id);
       return undefined;
     }
     return rules.checkRequestLocal?.();
   }
 
-  let snapshot = check.snapshots.get(id) as T | null | undefined;
+  let snapshot = rules.snapshots.get(id);
   if (snapshot === undefined) {
-    snapshot = rules.loadSnapshot(check.db, id);
-    check.snapshots.set(id, snapshot);
+    snapshot = rules.loadSnapshot(context.db, id);
+    rules.snapshots.set(id, snapshot);
   }
   if (!snapshot) return writeError(index, 'NOT_FOUND', rules.notFound);
 
-  const stale = rules.checkFreshness(check.coverage, id, snapshot.revision, index);
+  const stale = checkRecordFreshness(context.coverage, kind, id, snapshot.revision, index);
   if (stale) return stale;
   if (rules.deleting) {
-    check.deleted.add(id);
+    deleted.add(id);
     return undefined;
   }
   return rules.checkStored?.(snapshot);
@@ -1052,35 +1080,29 @@ function nextResourceValues(
 
 /** Checks one commitment update's rules and new links, remembering its state. */
 function checkCommitmentUpdate(
-  tx: GoalsDatabase,
-  coverage: Coverage,
+  context: FreshnessContext,
   index: number,
   current: CommitmentEffective,
   before: CommitmentLinkSets,
   commitmentId: number,
   data: Extract<ParsedCommitmentChange, { op: 'update_commitment' }>['data'],
-  deleted: Deletions,
-  effectiveCommitments: Map<number, CommitmentEffective>,
-  commitmentLinkStates: Map<number, CommitmentLinkSets>,
 ): WriteError | undefined {
-  const next = nextCommitmentEffective(current, data);
-  const invalid = checkCommitmentRules(next, index, 'CONFLICT');
+  const next = commitmentWrites.nextEffective(current, data);
+  const invalid = commitmentWrites.checkRules(next, index, 'CONFLICT');
   if (invalid) return invalid;
-  const links = checkAddedLinks(tx, coverage, before, data, index, deleted);
+  const links = checkAddedLinks(context, before, data, index);
   if ('error' in links) return links.error;
-  effectiveCommitments.set(commitmentId, next);
-  commitmentLinkStates.set(commitmentId, links.links);
+  context.effectiveCommitments.set(commitmentId, next);
+  context.commitmentLinks.set(commitmentId, links.links);
   return undefined;
 }
 
 /** Adds only the links that are new; keeping or removing a link needs no extra read. */
 function checkAddedLinks(
-  tx: GoalsDatabase,
-  coverage: Coverage,
+  context: FreshnessContext,
   before: CommitmentLinkSets,
   data: CommitmentLinkData,
   index: number,
-  deleted: Deletions,
 ): { links: CommitmentLinkSets } | { error: WriteError } {
   const plan = planCommitmentLinks(before, data);
   if ('error' in plan) {
@@ -1102,7 +1124,7 @@ function checkAddedLinks(
   ];
   for (const [kind, ids] of submitted) {
     for (const id of ids) {
-      if (deleted[kind].has(id)) {
+      if (context.deleted[kind].has(id)) {
         return { error: writeError(index, 'NOT_FOUND', `This ${kind} no longer exists.`) };
       }
     }
@@ -1117,15 +1139,18 @@ function checkAddedLinks(
   for (const [kind, ids] of groups) {
     for (const id of ids) {
       if (id < 0) continue;
-      const error = checkLinkedRecord(tx, coverage, kind, id, index);
+      const error = checkLinkedRecord(context.db, context.coverage, kind, id, index);
       if (error) return { error };
     }
   }
   return { links: plan.links };
 }
 
-/** Replaces this request's placeholders with the IDs its creations received. */
-function resolveLegacyChange(change: ParsedChange, resolve: (id: number) => number): ParsedChange {
+/** Replaces this request's topic placeholders with the IDs its creations received. */
+function resolveTopicApplyIds(
+  change: ParsedTopicChange,
+  resolve: (id: number) => number,
+): ParsedTopicChange {
   switch (change.op) {
     case 'create_topic':
       return {
@@ -1147,6 +1172,15 @@ function resolveLegacyChange(change: ParsedChange, resolve: (id: number) => numb
       };
     case 'delete_topic':
       return { ...change, topicId: resolve(change.topicId) };
+  }
+}
+
+/** Replaces this request's commitment placeholders with the IDs its creations received. */
+function resolveCommitmentApplyIds(
+  change: ParsedCommitmentChange,
+  resolve: (id: number) => number,
+): ParsedCommitmentChange {
+  switch (change.op) {
     case 'create_commitment':
       return { ...change, data: resolveLinkData(change.data, resolve) };
     case 'update_commitment':
@@ -1157,12 +1191,6 @@ function resolveLegacyChange(change: ParsedChange, resolve: (id: number) => numb
       };
     case 'delete_commitment':
       return { ...change, commitmentId: resolve(change.commitmentId) };
-    case 'update_resource':
-      return { ...change, resourceId: resolve(change.resourceId) };
-    case 'delete_resource':
-      return { ...change, resourceId: resolve(change.resourceId) };
-    default:
-      return change;
   }
 }
 
