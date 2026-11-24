@@ -1,13 +1,5 @@
 import type { TopicProficiency } from '../../operations/types.js';
-import { ProficiencyPill } from './ProficiencyPill.js';
-
-const LEVELS: Array<{ value: TopicProficiency; label: string }> = [
-  { value: 'none', label: 'None' },
-  { value: 'beginner', label: 'Beginner' },
-  { value: 'intermediate', label: 'Intermediate' },
-  { value: 'advanced', label: 'Advanced' },
-  { value: 'expert', label: 'Expert' },
-];
+import { PROFICIENCY_LEVELS, ProficiencyPill } from './ProficiencyPill.js';
 
 export interface ProficiencyControlProps {
   value: TopicProficiency | null;
@@ -29,7 +21,7 @@ export function ProficiencyControl({ value, busy, error, onChange }: Proficiency
         aria-label="Proficiency level"
         aria-busy={busy}
       >
-        {LEVELS.map((level) => (
+        {PROFICIENCY_LEVELS.map((level) => (
           <label key={level.value}>
             <input
               type="radio"

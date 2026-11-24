@@ -30,6 +30,31 @@ export async function readTopics(
   return { items: result.items, read_token: result.read_token, next_cursor: result.next_cursor };
 }
 
+/** One message for a shown error, whether it came from a refusal or a thrown cause. */
+export function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/** Reads every page of one list request, returning the items and each page's token. */
+async function readEveryPage(
+  client: KnowledgeClient,
+  request: Omit<ListTopicsRequest, 'cursor'>,
+): Promise<{ items: TopicSummary[]; readTokens: string[] }> {
+  const items: TopicSummary[] = [];
+  const readTokens: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const read = await readTopics(client, {
+      ...request,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    items.push(...read.items);
+    readTokens.push(read.read_token);
+    cursor = read.next_cursor ?? undefined;
+  } while (cursor !== undefined);
+  return { items, readTokens };
+}
+
 export interface TopicTreeEntry {
   id: string;
   name: string;
@@ -46,32 +71,50 @@ export async function readTopicTree(client: KnowledgeClient): Promise<TopicTreeE
   const queue: Array<string | null> = [null];
   for (let index = 0; index < queue.length; index += 1) {
     const parentId = queue[index] as string | null;
-    let cursor: string | undefined;
-    do {
-      const read = await readTopics(client, {
-        ...(parentId === null ? {} : { parent_id: parentId }),
-        limit: 100,
-        ...(cursor === undefined ? {} : { cursor }),
+    const { items } = await readEveryPage(client, {
+      ...(parentId === null ? {} : { parent_id: parentId }),
+      limit: 100,
+    });
+    for (const item of items) {
+      topics.push({
+        id: item.id,
+        name: item.name,
+        parentId,
+        proficiency: item.proficiency,
       });
-      for (const item of read.items) {
-        topics.push({
-          id: item.id,
-          name: item.name,
-          parentId,
-          proficiency: item.proficiency,
-        });
-        queue.push(item.id);
-      }
-      cursor = read.next_cursor ?? undefined;
-    } while (cursor !== undefined);
+      queue.push(item.id);
+    }
   }
   return topics;
+}
+
+/** Turns tree entries into summaries that carry their full slash path, for pickers. */
+export function summariesOf(
+  topics: readonly TopicTreeEntry[],
+  byId: ReadonlyMap<string, TopicTreeEntry> = new Map(topics.map((topic) => [topic.id, topic])),
+): TopicSummary[] {
+  return topics.map((topic) => {
+    const names = [topic.name];
+    let parentId = topic.parentId;
+    while (parentId !== null) {
+      const parent = byId.get(parentId);
+      if (!parent) break;
+      names.push(parent.name);
+      parentId = parent.parentId;
+    }
+    return {
+      id: topic.id,
+      name: topic.name,
+      path: names.reverse().join('/'),
+      proficiency: topic.proficiency,
+    };
+  });
 }
 
 export function addRootTopic(
   client: KnowledgeClient,
   name: string,
-  readTokens: string[],
+  readTokens: string[] = [],
 ): Promise<ApplyChangesResult> {
   return createTopic(client, name, undefined, readTokens);
 }
@@ -168,19 +211,10 @@ export interface BranchEvidence {
  * needs evidence for every descendant and the get reads reveal linked commitments.
  */
 export async function readBranch(client: KnowledgeClient, rootId: string): Promise<BranchEvidence> {
-  const topics: TopicSummary[] = [];
-  const readTokens: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const read = await readTopics(client, {
-      subtree_id: rootId,
-      limit: 100,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    topics.push(...read.items);
-    readTokens.push(read.read_token);
-    cursor = read.next_cursor ?? undefined;
-  } while (cursor !== undefined);
+  const { items: topics, readTokens } = await readEveryPage(client, {
+    subtree_id: rootId,
+    limit: 100,
+  });
 
   const commitments = new Map<string, { id: string; title: string }>();
   for (const topic of topics) {
@@ -226,23 +260,15 @@ export async function findSameNameTopics(
 
   const wanted = search.toLowerCase();
   const parent = parentPath.toLowerCase();
-  let cursor: string | undefined;
-  do {
-    const read = await readTopics(client, {
-      query: search,
-      limit: 100,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    for (const topic of read.items) {
-      if (topic.id === excludeId || topic.name.toLowerCase() !== wanted) continue;
-      if (parentPathOf(topic.path).toLowerCase() === parent) {
-        matches.sameParent ??= topic;
-      } else {
-        matches.elsewhere.push(topic);
-      }
+  const { items } = await readEveryPage(client, { query: search, limit: 100 });
+  for (const topic of items) {
+    if (topic.id === excludeId || topic.name.toLowerCase() !== wanted) continue;
+    if (parentPathOf(topic.path).toLowerCase() === parent) {
+      matches.sameParent ??= topic;
+    } else {
+      matches.elsewhere.push(topic);
     }
-    cursor = read.next_cursor ?? undefined;
-  } while (cursor !== undefined);
+  }
 
   return matches;
 }

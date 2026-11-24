@@ -4,31 +4,30 @@ import { KnowledgeGraph } from './KnowledgeGraph.js';
 import { ProficiencyPill } from './ProficiencyPill.js';
 import { TopicEditor } from './TopicEditor.js';
 import type { KnowledgeClient } from './client.js';
-import { addRootTopic, KnowledgeReadError, moveTopic, readTopics } from './store.js';
+import { addRootTopic, KnowledgeReadError, messageOf, moveTopic, readTopics } from './store.js';
 import './knowledge.css';
 
-type Expanded = 'loading' | TopicSummary[];
+type Branch = { status: 'loading' } | { status: 'loaded'; topics: TopicSummary[] };
+type Expanded = Record<string, Branch>;
 
 export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   const [roots, setRoots] = useState<TopicSummary[]>();
   const [loadError, setLoadError] = useState<string>();
   const [addError, setAddError] = useState<string>();
   const [newName, setNewName] = useState('');
-  const [expanded, setExpanded] = useState<Record<string, Expanded>>({});
+  const [expanded, setExpanded] = useState<Expanded>({});
   const [selected, setSelected] = useState<TopicSummary>();
   const [view, setView] = useState<'outline' | 'graph'>('outline');
   const [moveError, setMoveError] = useState<string>();
-  const readTokens = useRef(new Set<string>());
   const dragSource = useRef<string | undefined>(undefined);
 
   async function loadRoots() {
     try {
       const read = await readTopics(client);
-      readTokens.current.add(read.read_token);
       setRoots(read.items);
       setLoadError(undefined);
     } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : String(cause));
+      setLoadError(messageOf(cause));
     }
   }
 
@@ -39,11 +38,10 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   async function loadChildren(topicId: string) {
     try {
       const read = await readTopics(client, { parent_id: topicId });
-      readTokens.current.add(read.read_token);
       setExpanded((current) => {
         const next = { ...current };
         if (read.items.length === 0) delete next[topicId];
-        else next[topicId] = read.items;
+        else next[topicId] = { status: 'loaded', topics: read.items };
         return next;
       });
     } catch (cause) {
@@ -54,7 +52,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
       });
       // A scope that no longer exists (for example after deleting its branch) is not an error.
       if (cause instanceof KnowledgeReadError && cause.code === 'NOT_FOUND') return;
-      setLoadError(cause instanceof Error ? cause.message : String(cause));
+      setLoadError(messageOf(cause));
     }
   }
 
@@ -68,14 +66,14 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
       return;
     }
 
-    setExpanded((current) => ({ ...current, [topic.id]: 'loading' }));
+    setExpanded((current) => ({ ...current, [topic.id]: { status: 'loading' } }));
     await loadChildren(topic.id);
   }
 
   async function refreshOutline(expandTopicId?: string) {
     setMoveError(undefined);
     const openIds = Object.entries(expanded)
-      .filter(([, value]) => Array.isArray(value))
+      .filter(([, branch]) => branch.status === 'loaded')
       .map(([id]) => id);
     if (expandTopicId !== undefined && !openIds.includes(expandTopicId)) {
       openIds.push(expandTopicId);
@@ -97,7 +95,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
       }
       await refreshOutline(targetId ?? undefined);
     } catch (cause) {
-      setMoveError(cause instanceof Error ? cause.message : String(cause));
+      setMoveError(messageOf(cause));
     }
   }
 
@@ -106,7 +104,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
     const name = newName.trim();
     if (name === '') return;
     try {
-      const result = await addRootTopic(client, name, [...readTokens.current]);
+      const result = await addRootTopic(client, name);
       if (!result.applied) {
         setAddError(result.errors[0]?.message ?? 'Could not add the topic.');
         return;
@@ -115,7 +113,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
       setAddError(undefined);
       await loadRoots();
     } catch (cause) {
-      setAddError(cause instanceof Error ? cause.message : String(cause));
+      setAddError(messageOf(cause));
     }
   }
 
@@ -202,7 +200,6 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
         <TopicEditor
           client={client}
           topic={selected}
-          moveTopics={visibleTopics(roots, expanded)}
           onChanged={refreshOutline}
           onClose={() => setSelected(undefined)}
           onOpenTopic={setSelected}
@@ -212,25 +209,9 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   );
 }
 
-function visibleTopics(
-  roots: TopicSummary[] | undefined,
-  expanded: Record<string, Expanded>,
-): TopicSummary[] {
-  const topics: TopicSummary[] = [];
-  function visit(list: TopicSummary[]) {
-    for (const topic of list) {
-      topics.push(topic);
-      const children = expanded[topic.id];
-      if (Array.isArray(children)) visit(children);
-    }
-  }
-  if (roots) visit(roots);
-  return topics;
-}
-
 interface TopicLineProps {
   topic: TopicSummary;
-  expanded: Record<string, Expanded>;
+  expanded: Expanded;
   onToggle: (topic: TopicSummary) => Promise<void>;
   onSelect: (topic: TopicSummary) => void;
   onDragStart: (id: string) => void;
@@ -238,8 +219,8 @@ interface TopicLineProps {
 }
 
 function TopicLine({ topic, expanded, onToggle, onSelect, onDragStart, onDrop }: TopicLineProps) {
-  const state = expanded[topic.id];
-  const open = Array.isArray(state);
+  const branch = expanded[topic.id];
+  const open = branch !== undefined;
 
   return (
     <li>
@@ -273,9 +254,9 @@ function TopicLine({ topic, expanded, onToggle, onSelect, onDragStart, onDrop }:
         <ProficiencyPill proficiency={topic.proficiency} />
       </div>
 
-      {open ? (
+      {branch?.status === 'loaded' ? (
         <ul>
-          {state.map((child) => (
+          {branch.topics.map((child) => (
             <TopicLine
               key={child.id}
               topic={child}
