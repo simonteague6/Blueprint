@@ -30,6 +30,44 @@ export async function readTopics(
   return { items: result.items, read_token: result.read_token, next_cursor: result.next_cursor };
 }
 
+export interface TopicTreeEntry {
+  id: string;
+  name: string;
+  parentId: string | null;
+  proficiency: TopicProficiency | null;
+}
+
+/**
+ * Loads every topic by walking the tree breadth-first. No full-tree read exists,
+ * so each topic's children are read by parent, following every page cursor.
+ */
+export async function readTopicTree(client: KnowledgeClient): Promise<TopicTreeEntry[]> {
+  const topics: TopicTreeEntry[] = [];
+  const queue: Array<string | null> = [null];
+  for (let index = 0; index < queue.length; index += 1) {
+    const parentId = queue[index] as string | null;
+    let cursor: string | undefined;
+    do {
+      const read = await readTopics(client, {
+        ...(parentId === null ? {} : { parent_id: parentId }),
+        limit: 100,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      for (const item of read.items) {
+        topics.push({
+          id: item.id,
+          name: item.name,
+          parentId,
+          proficiency: item.proficiency,
+        });
+        queue.push(item.id);
+      }
+      cursor = read.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+  }
+  return topics;
+}
+
 export function addRootTopic(
   client: KnowledgeClient,
   name: string,
