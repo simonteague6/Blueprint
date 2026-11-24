@@ -16,12 +16,7 @@ import {
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { calendarDate } from './dates.js';
 import { paginate } from './cursor.js';
-import {
-  coveredRevisions,
-  signReadToken,
-  type Coverage,
-  type ReadTokenContext,
-} from './read-token.js';
+import { signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
@@ -367,24 +362,6 @@ export function resourceSnapshot(
       .where(eq(resources.id, resourceId))
       .get() ?? null
   );
-}
-
-export function checkResourceFreshness(
-  coverage: Coverage,
-  resourceId: number,
-  revision: number,
-  index: number,
-): WriteError | undefined {
-  const covered = coveredRevisions(coverage, 'resource', formatRecordId('resource', resourceId));
-  if (!covered) return writeError(index, 'READ_REQUIRED', 'Read the resource before changing it.');
-  if (!covered.has(revision)) {
-    return writeError(
-      index,
-      'STALE_READ',
-      'The resource changed since it was read. Read it again before retrying.',
-    );
-  }
-  return undefined;
 }
 
 export function applyCreateResource(

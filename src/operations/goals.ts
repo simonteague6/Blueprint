@@ -14,12 +14,7 @@ import {
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
-import {
-  coveredRevisions,
-  signReadToken,
-  type Coverage,
-  type ReadTokenContext,
-} from './read-token.js';
+import { signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
@@ -255,24 +250,6 @@ export function goalSnapshot(db: GoalsDatabase, goalId: number): { revision: num
   return (
     db.select({ revision: goals.revision }).from(goals).where(eq(goals.id, goalId)).get() ?? null
   );
-}
-
-export function checkGoalFreshness(
-  coverage: Coverage,
-  goalId: number,
-  revision: number,
-  index: number,
-): WriteError | undefined {
-  const covered = coveredRevisions(coverage, 'goal', formatRecordId('goal', goalId));
-  if (!covered) return writeError(index, 'READ_REQUIRED', 'Read the goal before changing it.');
-  if (!covered.has(revision)) {
-    return writeError(
-      index,
-      'STALE_READ',
-      'The goal changed since it was read. Read it again before retrying.',
-    );
-  }
-  return undefined;
 }
 
 export function applyCreateGoal(

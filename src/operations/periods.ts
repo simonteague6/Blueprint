@@ -17,12 +17,7 @@ import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { calendarDate } from './dates.js';
 import { paginate } from './cursor.js';
 import { noticeOf } from './notices.js';
-import {
-  coveredRevisions,
-  signReadToken,
-  type Coverage,
-  type ReadTokenContext,
-} from './read-token.js';
+import { signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
@@ -372,24 +367,6 @@ export function periodSnapshot(db: PeriodsDatabase, periodId: number): { revisio
     db.select({ revision: periods.revision }).from(periods).where(eq(periods.id, periodId)).get() ??
     null
   );
-}
-
-export function checkPeriodFreshness(
-  coverage: Coverage,
-  periodId: number,
-  revision: number,
-  index: number,
-): WriteError | undefined {
-  const covered = coveredRevisions(coverage, 'period', formatRecordId('period', periodId));
-  if (!covered) return writeError(index, 'READ_REQUIRED', 'Read the period before changing it.');
-  if (!covered.has(revision)) {
-    return writeError(
-      index,
-      'STALE_READ',
-      'The period changed since it was read. Read it again before retrying.',
-    );
-  }
-  return undefined;
 }
 
 interface PeriodState {

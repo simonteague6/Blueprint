@@ -8,7 +8,6 @@ import {
   applyCreateCommitment,
   applyDeleteCommitment,
   applyUpdateCommitment,
-  checkCommitmentFreshness,
   checkCommitmentRules,
   commitmentCreateValues,
   commitmentSnapshot,
@@ -35,7 +34,6 @@ import {
   applyCreateGoal,
   applyDeleteGoal,
   applyUpdateGoal,
-  checkGoalFreshness,
   getGoal,
   goalSnapshot,
   isGoalOp,
@@ -50,7 +48,6 @@ import {
   applyCreatePeriod,
   applyDeletePeriod,
   applyUpdatePeriod,
-  checkPeriodFreshness,
   checkPeriodRules,
   getPeriod,
   isPeriodOp,
@@ -65,7 +62,6 @@ import {
   applyCreateResource,
   applyDeleteResource,
   applyUpdateResource,
-  checkResourceFreshness,
   getResource,
   isResourceOp,
   listResources,
@@ -76,13 +72,7 @@ import {
   type RawResourceChange,
   type ResourceSnapshot,
 } from './resources.js';
-import {
-  coveredRevisions,
-  readCoverage,
-  signReadToken,
-  type Coverage,
-  type ReadTokenContext,
-} from './read-token.js';
+import { readCoverage, signReadToken, type Coverage, type ReadTokenContext } from './read-token.js';
 import { getOverview } from './overview.js';
 import {
   applyCreateTopic,
@@ -110,6 +100,7 @@ import {
   type IdKind,
   type RefTable,
 } from './ids.js';
+import { checkRecordFreshness } from './freshness.js';
 import { createBumpedRevisions } from './revisions.js';
 import {
   writeError,
@@ -617,17 +608,14 @@ function checkFreshness(
   for (let index = 0; index < parsed.length; index += 1) {
     const change = parsed[index];
     if (change.op === 'set_career_direction') {
-      const covered = coveredRevisions(coverage, 'career_direction', CAREER_DIRECTION_ID);
-      if (!covered) {
-        return writeError(index, 'READ_REQUIRED', 'Read the career direction before changing it.');
-      }
-      if (!covered.has(careerRevision as number)) {
-        return writeError(
-          index,
-          'STALE_READ',
-          'The career direction changed since it was read. Read it again before retrying.',
-        );
-      }
+      const stale = checkRecordFreshness(
+        coverage,
+        'career_direction',
+        CAREER_DIRECTION_ID,
+        careerRevision as number,
+        index,
+      );
+      if (stale) return stale;
       continue;
     }
     if (isTopicChange(change)) {
@@ -681,7 +669,8 @@ function checkFreshness(
         notFound: 'This goal no longer exists.',
         snapshots: goalSnapshots,
         loadSnapshot: goalSnapshot,
-        checkFreshness: checkGoalFreshness,
+        checkFreshness: (coverage, id, revision, index) =>
+          checkRecordFreshness(coverage, 'goal', id, revision, index),
       });
       if (error) return error;
       continue;
@@ -694,7 +683,8 @@ function checkFreshness(
         notFound: 'This period no longer exists.',
         snapshots: periodSnapshots,
         loadSnapshot: periodSnapshot,
-        checkFreshness: checkPeriodFreshness,
+        checkFreshness: (coverage, id, revision, index) =>
+          checkRecordFreshness(coverage, 'period', id, revision, index),
       });
       if (error) return error;
       continue;
@@ -707,7 +697,8 @@ function checkFreshness(
         notFound: 'This commitment no longer exists.',
         snapshots: commitmentSnapshots,
         loadSnapshot: commitmentSnapshot,
-        checkFreshness: checkCommitmentFreshness,
+        checkFreshness: (coverage, id, revision, index) =>
+          checkRecordFreshness(coverage, 'commitment', id, revision, index),
       });
       if (error) return error;
       continue;
@@ -721,7 +712,8 @@ function checkFreshness(
         notFound: 'This commitment no longer exists.',
         snapshots: commitmentSnapshots,
         loadSnapshot: commitmentSnapshot,
-        checkFreshness: checkCommitmentFreshness,
+        checkFreshness: (coverage, id, revision, index) =>
+          checkRecordFreshness(coverage, 'commitment', id, revision, index),
         checkRequestLocal: () => {
           const current = effectiveCommitments.get(change.commitmentId);
           if (!current) return writeError(index, 'NOT_FOUND', 'This commitment no longer exists.');
@@ -765,7 +757,8 @@ function checkFreshness(
         notFound: 'This resource no longer exists.',
         snapshots: resourceSnapshots,
         loadSnapshot: resourceSnapshot,
-        checkFreshness: checkResourceFreshness,
+        checkFreshness: (coverage, id, revision, index) =>
+          checkRecordFreshness(coverage, 'resource', id, revision, index),
         checkRequestLocal: () => {
           const current = createdResourceValues.get(change.resourceId);
           if (!current) return writeError(index, 'NOT_FOUND', 'This resource no longer exists.');
@@ -795,7 +788,8 @@ function checkFreshness(
       notFound: 'This resource no longer exists.',
       snapshots: resourceSnapshots,
       loadSnapshot: resourceSnapshot,
-      checkFreshness: checkResourceFreshness,
+      checkFreshness: (coverage, id, revision, index) =>
+        checkRecordFreshness(coverage, 'resource', id, revision, index),
     });
     if (error) return error;
   }

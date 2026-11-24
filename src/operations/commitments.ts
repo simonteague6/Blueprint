@@ -35,12 +35,7 @@ import {
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { paginate } from './cursor.js';
 import { noticeOf } from './notices.js';
-import {
-  coveredRevisions,
-  signReadToken,
-  type Coverage,
-  type ReadTokenContext,
-} from './read-token.js';
+import { signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   COMMITMENT_STATES,
@@ -683,30 +678,6 @@ export function commitmentSnapshot(
     .from(commitments)
     .where(eq(commitments.id, commitmentId))
     .get() ?? null) as CommitmentSnapshot | null;
-}
-
-export function checkCommitmentFreshness(
-  coverage: Coverage,
-  commitmentId: number,
-  revision: number,
-  index: number,
-): WriteError | undefined {
-  const covered = coveredRevisions(
-    coverage,
-    'commitment',
-    formatRecordId('commitment', commitmentId),
-  );
-  if (!covered) {
-    return writeError(index, 'READ_REQUIRED', 'Read the commitment before changing it.');
-  }
-  if (!covered.has(revision)) {
-    return writeError(
-      index,
-      'STALE_READ',
-      'The commitment changed since it was read. Read it again before retrying.',
-    );
-  }
-  return undefined;
 }
 
 export function applyCreateCommitment(
