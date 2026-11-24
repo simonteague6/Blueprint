@@ -1,3 +1,9 @@
+.knowledge-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
 .knowledge-views {
   display: flex;
   gap: 2px;
@@ -54,6 +60,13 @@
 .graph-canvas {
   display: block;
   max-width: none;
+  margin: 0 auto;
+}
+
+/* Beats the UA `svg:not(:root)` rule so a node dragged past the viewBox is not
+   clipped mid-drag; the card still clips at its edges. */
+svg.graph-canvas {
+  overflow: visible;
 }
 
 .graph-edge {

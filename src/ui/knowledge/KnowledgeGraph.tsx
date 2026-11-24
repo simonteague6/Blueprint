@@ -14,6 +14,7 @@ import './graph.css';
 export interface KnowledgeGraphProps {
   client: KnowledgeClient;
   onChanged: (expandTopicId?: string) => Promise<void>;
+  hideUnreported: boolean;
 }
 
 interface PositionedTopic extends TopicTreeEntry {
@@ -31,6 +32,10 @@ const X_GAP = 120;
 const Y_GAP = 86;
 const LEFT = 60;
 const TOP = 40;
+const FRAME_MIN_HEIGHT = 520;
+const PAD_X = 56;
+const PAD_TOP = 34;
+const PAD_BOTTOM = 36;
 
 function byNameThenId(left: TopicTreeEntry, right: TopicTreeEntry): number {
   if (left.name !== right.name) return left.name < right.name ? -1 : 1;
@@ -129,15 +134,25 @@ function connectedIds(
   return connected;
 }
 
-export function KnowledgeGraph({ client, onChanged }: KnowledgeGraphProps) {
+export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeGraphProps) {
   const [topics, setTopics] = useState<TopicTreeEntry[]>();
   const [loadError, setLoadError] = useState<string>();
-  const [hideUnreported, setHideUnreported] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [editorTopic, setEditorTopic] = useState<TopicSummary>();
   const [moved, setMoved] = useState<Record<string, Point>>({});
+  const [drawn, setDrawn] = useState<Point[]>([]);
+  const canvas = useRef<SVGSVGElement>(null);
   const drag = useRef<
-    { id: string; startX: number; startY: number; x: number; y: number; moved: boolean } | undefined
+    | {
+        id: string;
+        startX: number;
+        startY: number;
+        x: number;
+        y: number;
+        scale: number;
+        moved: boolean;
+      }
+    | undefined
   >(undefined);
   const suppressClick = useRef<string | undefined>(undefined);
 
@@ -181,6 +196,14 @@ export function KnowledgeGraph({ client, onChanged }: KnowledgeGraphProps) {
     for (const node of layout) map.set(node.id, moved[node.id] ?? { x: node.x, y: node.y });
     return map;
   }, [layout, moved]);
+
+  // The frame fits the nodes where they actually are, but re-fits only when a drag
+  // ends: measuring mid-drag would rescale the graph under the pointer.
+  useEffect(() => {
+    if (drag.current) return;
+    setDrawn(layout.map((node) => moved[node.id] ?? { x: node.x, y: node.y }));
+  }, [layout, moved]);
+
   const connected = useMemo(
     () =>
       selectedId === undefined || !visibleById.has(selectedId)
@@ -229,14 +252,23 @@ export function KnowledgeGraph({ client, onChanged }: KnowledgeGraphProps) {
   function startDrag(event: ReactPointerEvent<SVGGElement>, node: PositionedTopic) {
     if (event.button !== 0) return;
     const origin = positions.get(node.id) ?? { x: node.x, y: node.y };
+    const rect = canvas.current?.getBoundingClientRect();
+    const scale =
+      rect && rect.width > 0 && rect.height > 0
+        ? Math.min(rect.width / bounds.width, rect.height / bounds.height)
+        : 1;
     drag.current = {
       id: node.id,
       startX: event.clientX || 0,
       startY: event.clientY || 0,
       x: origin.x,
       y: origin.y,
+      scale: scale > 0 ? scale : 1,
       moved: false,
     };
+    if (typeof event.pointerId === 'number') {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    }
     event.preventDefault();
   }
 
@@ -246,33 +278,40 @@ export function KnowledgeGraph({ client, onChanged }: KnowledgeGraphProps) {
     const dx = (event.clientX || 0) - active.startX;
     const dy = (event.clientY || 0) - active.startY;
     if (Math.abs(dx) + Math.abs(dy) > 3) active.moved = true;
-    setMoved((current) => ({ ...current, [active.id]: { x: active.x + dx, y: active.y + dy } }));
+    setMoved((current) => ({
+      ...current,
+      [active.id]: { x: active.x + dx / active.scale, y: active.y + dy / active.scale },
+    }));
     event.preventDefault();
   }
 
   function endDrag() {
     const active = drag.current;
     if (!active) return;
-    if (active.moved) suppressClick.current = active.id;
+    if (active.moved) {
+      suppressClick.current = active.id;
+      setDrawn(layout.map((node) => moved[node.id] ?? { x: node.x, y: node.y }));
+    }
     drag.current = undefined;
   }
 
-  const maxDepth = layout.reduce((deepest, node) => Math.max(deepest, node.depth), 0);
-  const svgWidth =
-    layout.length === 0 ? 240 : Math.max(240, Math.max(...layout.map((node) => node.x)) + LEFT);
-  const svgHeight = TOP * 2 + maxDepth * Y_GAP;
+  const bounds = useMemo(() => {
+    const points = drawn.length > 0 ? drawn : layout;
+    if (points.length === 0) return { x: 0, y: 0, width: 240, height: FRAME_MIN_HEIGHT };
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const minX = Math.min(...xs) - PAD_X;
+    const minY = Math.min(...ys) - PAD_TOP;
+    return {
+      x: minX,
+      y: minY,
+      width: Math.max(...xs) + PAD_X - minX,
+      height: Math.max(...ys) + PAD_BOTTOM - minY,
+    };
+  }, [drawn, layout]);
 
   return (
     <div className="knowledge-graph" role="group" aria-label="Topic graph">
-      <label className="graph-toggle">
-        <input
-          type="checkbox"
-          checked={hideUnreported}
-          onChange={(event) => setHideUnreported(event.target.checked)}
-        />
-        Hide unreported
-      </label>
-
       {loadError ? <p className="knowledge-error">Could not load the graph: {loadError}</p> : null}
       {topics === undefined ? <p className="knowledge-muted">Loading...</p> : null}
       {topics !== undefined && topics.length === 0 && !loadError ? (
@@ -282,10 +321,14 @@ export function KnowledgeGraph({ client, onChanged }: KnowledgeGraphProps) {
       {layout.length > 0 ? (
         <div className="graph-scroll">
           <svg
+            ref={canvas}
             className="graph-canvas"
-            width={svgWidth}
-            height={svgHeight}
-            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+            viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
+            preserveAspectRatio="xMidYMid meet"
+            style={{
+              width: `min(100%, ${bounds.width}px)`,
+              height: Math.max(bounds.height, FRAME_MIN_HEIGHT),
+            }}
             onPointerMove={moveDrag}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}

@@ -18,6 +18,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   const [expanded, setExpanded] = useState<Expanded>({});
   const [selected, setSelected] = useState<TopicSummary>();
   const [view, setView] = useState<'outline' | 'graph'>('outline');
+  const [hideUnreported, setHideUnreported] = useState(false);
   const [moveError, setMoveError] = useState<string>();
   const dragSource = useRef<string | undefined>(undefined);
 
@@ -121,27 +122,40 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
     <section className="knowledge" aria-label="Knowledge">
       <h1>Knowledge</h1>
 
-      <div className="knowledge-views" role="group" aria-label="View">
-        <button
-          type="button"
-          aria-pressed={view === 'outline'}
-          onClick={() => {
-            setView('outline');
-            setSelected(undefined);
-          }}
-        >
-          Outline
-        </button>
-        <button
-          type="button"
-          aria-pressed={view === 'graph'}
-          onClick={() => {
-            setView('graph');
-            setSelected(undefined);
-          }}
-        >
-          Graph
-        </button>
+      <div className="knowledge-toolbar">
+        <div className="knowledge-views" role="group" aria-label="View">
+          <button
+            type="button"
+            aria-pressed={view === 'outline'}
+            onClick={() => {
+              setView('outline');
+              setSelected(undefined);
+            }}
+          >
+            Outline
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === 'graph'}
+            onClick={() => {
+              setView('graph');
+              setSelected(undefined);
+            }}
+          >
+            Graph
+          </button>
+        </div>
+
+        {view === 'graph' ? (
+          <label className="graph-toggle">
+            <input
+              type="checkbox"
+              checked={hideUnreported}
+              onChange={(event) => setHideUnreported(event.target.checked)}
+            />
+            Hide unreported
+          </label>
+        ) : null}
       </div>
 
       {view === 'outline' ? (
@@ -193,7 +207,11 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
           )}
         </>
       ) : (
-        <KnowledgeGraph client={client} onChanged={refreshOutline} />
+        <KnowledgeGraph
+          client={client}
+          onChanged={refreshOutline}
+          hideUnreported={hideUnreported}
+        />
       )}
 
       {selected ? (

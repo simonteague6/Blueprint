@@ -308,15 +308,51 @@ describe('knowledge graph', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('grows the frame to fit a node dragged past its edge', async () => {
+    const client = createFakeKnowledgeClient(seed);
+    const { container } = await openGraph(client);
+    const canvas = container.querySelector('.graph-canvas') as SVGSVGElement;
+    const widthOf = () => Number((canvas.getAttribute('viewBox') ?? '').split(' ')[2]);
+    const before = widthOf();
+
+    const node = graphNode(container, 'topic_7');
+    fireEvent.pointerDown(node, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(node, { pointerId: 1, clientX: 610, clientY: 10 });
+    fireEvent.pointerUp(node, { pointerId: 1, clientX: 610, clientY: 10 });
+
+    expect(widthOf()).toBeGreaterThan(before);
+    expect(Number(pointOf(container, 'topic_7').x) + 56).toBeLessThanOrEqual(
+      Number((canvas.getAttribute('viewBox') ?? '').split(' ')[0]) + widthOf(),
+    );
+  });
+
   it('has no graph settings beyond the hide toggle', async () => {
     const client = createFakeKnowledgeClient(seed);
     await openGraph(client);
 
-    const graph = document.querySelector('.knowledge-graph') as HTMLElement;
-    expect(graph.querySelectorAll('input')).toHaveLength(1);
-    expect(graph.querySelectorAll('select')).toHaveLength(0);
-    expect(graph.querySelectorAll('input')[0]?.getAttribute('type')).toBe('checkbox');
+    const toolbar = document.querySelector('.knowledge-toolbar') as HTMLElement;
+    expect(toolbar.querySelectorAll('input')).toHaveLength(1);
+    expect(toolbar.querySelector('input')?.getAttribute('type')).toBe('checkbox');
+    expect(document.querySelectorAll('select')).toHaveLength(0);
     expect(screen.getByLabelText('Hide unreported')).toBeTruthy();
     expect(screen.queryByLabelText('New topic')).toBeNull();
+  });
+
+  it('puts the hide toggle beside the view buttons, only in the graph view', async () => {
+    const client = createFakeKnowledgeClient(seed);
+    render(<KnowledgeScreen client={client} />);
+
+    expect(await screen.findByRole('button', { name: 'Outline' })).toBeTruthy();
+    expect(screen.queryByLabelText('Hide unreported')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await screen.findByText('Python', { selector: 'text' });
+
+    const toolbar = document.querySelector('.knowledge-toolbar') as HTMLElement;
+    const views = toolbar.querySelector('.knowledge-views') as HTMLElement;
+    const toggle = toolbar.querySelector('.graph-toggle') as HTMLElement;
+    expect(views.contains(screen.getByRole('button', { name: 'Graph' }))).toBe(true);
+    expect(toggle.contains(screen.getByLabelText('Hide unreported'))).toBe(true);
+    expect(views.nextElementSibling).toBe(toggle);
   });
 });

@@ -90,6 +90,7 @@ button {
 .top {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 28px;
   max-width: 760px;
   margin: 0 auto 40px;
@@ -106,10 +107,13 @@ button {
 }
 
 .tab {
+  display: inline-flex;
+  align-items: center;
   height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-control);
   color: var(--muted);
+  text-decoration: none;
   white-space: nowrap;
 }
 
