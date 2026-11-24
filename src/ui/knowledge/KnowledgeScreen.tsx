@@ -119,100 +119,102 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   }
 
   return (
-    <section className="knowledge" aria-label="Knowledge">
-      <h1>Knowledge</h1>
+    <section className={`knowledge${selected ? ' editing' : ''}`} aria-label="Knowledge">
+      <div className="knowledge-main">
+        <h1>Knowledge</h1>
 
-      <div className="knowledge-toolbar">
-        <div className="knowledge-views" role="group" aria-label="View">
-          <button
-            type="button"
-            aria-pressed={view === 'outline'}
-            onClick={() => {
-              setView('outline');
-              setSelected(undefined);
-            }}
-          >
-            Outline
-          </button>
-          <button
-            type="button"
-            aria-pressed={view === 'graph'}
-            onClick={() => {
-              setView('graph');
-              setSelected(undefined);
-            }}
-          >
-            Graph
-          </button>
+        <div className="knowledge-toolbar">
+          <div className="knowledge-views" role="group" aria-label="View">
+            <button
+              type="button"
+              aria-pressed={view === 'outline'}
+              onClick={() => {
+                setView('outline');
+                setSelected(undefined);
+              }}
+            >
+              Outline
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === 'graph'}
+              onClick={() => {
+                setView('graph');
+                setSelected(undefined);
+              }}
+            >
+              Graph
+            </button>
+          </div>
+
+          {view === 'graph' ? (
+            <label className="graph-toggle">
+              <input
+                type="checkbox"
+                checked={hideUnreported}
+                onChange={(event) => setHideUnreported(event.target.checked)}
+              />
+              Hide unreported
+            </label>
+          ) : null}
         </div>
 
-        {view === 'graph' ? (
-          <label className="graph-toggle">
-            <input
-              type="checkbox"
-              checked={hideUnreported}
-              onChange={(event) => setHideUnreported(event.target.checked)}
-            />
-            Hide unreported
-          </label>
-        ) : null}
+        {view === 'outline' ? (
+          <>
+            <form className="field-row" onSubmit={submit}>
+              <label htmlFor="new-topic">New topic</label>
+              <input
+                id="new-topic"
+                value={newName}
+                onChange={(event) => setNewName(event.target.value)}
+              />
+              <button type="submit">Add topic</button>
+            </form>
+
+            {addError ? (
+              <p className="knowledge-error" role="alert">
+                {addError}
+              </p>
+            ) : null}
+            {loadError ? (
+              <p className="knowledge-error" role="alert">
+                Could not load topics: {loadError}
+              </p>
+            ) : null}
+            {moveError ? (
+              <p className="knowledge-error" role="alert">
+                Could not move the topic: {moveError}
+              </p>
+            ) : null}
+
+            {roots === undefined ? null : roots.length === 0 ? (
+              <p className="knowledge-empty">No topics yet.</p>
+            ) : (
+              <ul className="outline">
+                {roots.map((topic) => (
+                  <TopicLine
+                    key={topic.id}
+                    topic={topic}
+                    expanded={expanded}
+                    onToggle={toggle}
+                    onSelect={setSelected}
+                    onDragStart={(id) => {
+                      dragSource.current = id;
+                    }}
+                    onDrop={(targetId) => void moveTo(targetId)}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <KnowledgeGraph
+            client={client}
+            onChanged={refreshOutline}
+            hideUnreported={hideUnreported}
+          />
+        )}
       </div>
-
-      {view === 'outline' ? (
-        <>
-          <form className="field-row" onSubmit={submit}>
-            <label htmlFor="new-topic">New topic</label>
-            <input
-              id="new-topic"
-              value={newName}
-              onChange={(event) => setNewName(event.target.value)}
-            />
-            <button type="submit">Add topic</button>
-          </form>
-
-          {addError ? (
-            <p className="knowledge-error" role="alert">
-              {addError}
-            </p>
-          ) : null}
-          {loadError ? (
-            <p className="knowledge-error" role="alert">
-              Could not load topics: {loadError}
-            </p>
-          ) : null}
-          {moveError ? (
-            <p className="knowledge-error" role="alert">
-              Could not move the topic: {moveError}
-            </p>
-          ) : null}
-
-          {roots === undefined ? null : roots.length === 0 ? (
-            <p className="knowledge-empty">No topics yet.</p>
-          ) : (
-            <ul className="outline">
-              {roots.map((topic) => (
-                <TopicLine
-                  key={topic.id}
-                  topic={topic}
-                  expanded={expanded}
-                  onToggle={toggle}
-                  onSelect={setSelected}
-                  onDragStart={(id) => {
-                    dragSource.current = id;
-                  }}
-                  onDrop={(targetId) => void moveTo(targetId)}
-                />
-              ))}
-            </ul>
-          )}
-        </>
-      ) : (
-        <KnowledgeGraph
-          client={client}
-          onChanged={refreshOutline}
-          hideUnreported={hideUnreported}
-        />
-      )}
 
       {selected ? (
         <TopicEditor

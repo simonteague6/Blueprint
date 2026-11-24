@@ -22,7 +22,7 @@ export function ProficiencyControl({ value, busy, error, onChange }: Proficiency
         aria-busy={busy}
       >
         {PROFICIENCY_LEVELS.map((level) => (
-          <label key={level.value}>
+          <label key={level.value} className="proficiency-option">
             <input
               type="radio"
               name="proficiency"
@@ -31,7 +31,7 @@ export function ProficiencyControl({ value, busy, error, onChange }: Proficiency
               disabled={busy}
               onChange={() => onChange(level.value)}
             />
-            {level.label}
+            <span>{level.label}</span>
           </label>
         ))}
       </div>

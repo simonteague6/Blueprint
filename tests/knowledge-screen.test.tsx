@@ -37,7 +37,7 @@ describe('knowledge screen', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     expect(await screen.findByText('Decorators')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand Decorators' }));
     expect(await screen.findByText('lru_cache')).toBeTruthy();
@@ -129,17 +129,18 @@ describe('knowledge screen', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
 
-    expect(await screen.findByRole('dialog')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Edit Python' })).toBeTruthy();
+    expect(await screen.findByRole('complementary')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Python' })).toBeTruthy();
     expect(screen.getByLabelText('Name')).toBeTruthy();
     expect(screen.getByLabelText('New subtopic')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rename' })).toBeTruthy();
     expect(
       client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_1'),
     ).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
     expect(client.calls.every((call) => call.method !== 'applyChanges')).toBe(true);
   });
 
@@ -152,10 +153,10 @@ describe('knowledge screen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
     const input = await screen.findByLabelText('Name');
     fireEvent.change(input, { target: { value: 'Python 3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
-    expect(await screen.findByText('Python 3')).toBeTruthy();
-    expect(screen.queryByText('Python')).toBeNull();
+    expect(await screen.findByText('Python 3', { selector: '.tname' })).toBeTruthy();
+    expect(screen.queryByText('Python', { selector: '.tname' })).toBeNull();
     expect(client.topics).toEqual([
       { id: 'topic_1', name: 'Python 3', parentId: null, proficiency: 'advanced' },
     ]);
@@ -184,14 +185,14 @@ describe('knowledge screen', () => {
       message: 'A topic named "Generics" already exists at this level.',
     });
     fireEvent.change(input, { target: { value: 'Generics' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('A topic named "Generics" already exists at this level.');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Open Generics' }));
 
-    expect(await screen.findByRole('heading', { name: 'Edit Generics' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Generics' })).toBeTruthy();
     expect(
       client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_3'),
     ).toBe(true);
@@ -210,12 +211,10 @@ describe('knowledge screen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Java' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Interfaces' }));
 
-    expect(await screen.findByText('Under Java')).toBeTruthy();
     fireEvent.click(
       await screen.findByRole('button', { name: 'Interfaces also exists under Python' }),
     );
 
-    expect(await screen.findByText('Under Python')).toBeTruthy();
     expect(
       client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_4'),
     ).toBe(true);
@@ -237,10 +236,12 @@ describe('knowledge screen', () => {
       await screen.findByRole('button', { name: 'Interfaces also exists under Python' }),
     );
 
-    expect(await screen.findByText('Under Python')).toBeTruthy();
     expect(
       await screen.findByRole('button', { name: 'Interfaces also exists under Java' }),
     ).toBeTruthy();
+    expect(
+      client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_4'),
+    ).toBe(true);
   });
 
   it('adds a subtopic under the edited topic and expands it in the outline', async () => {
@@ -285,13 +286,13 @@ describe('knowledge screen', () => {
       message: 'name must be at most 100 characters',
     });
     fireEvent.change(input, { target: { value: tooLong } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'name must be at most 100 characters',
     );
     expect(input.value).toBe(tooLong);
-    expect(screen.getByRole('heading', { name: 'Edit Python' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Python' })).toBeTruthy();
 
     client.refuseNext({
       change_index: 0,
@@ -299,7 +300,7 @@ describe('knowledge screen', () => {
       message: 'name is required',
     });
     fireEvent.change(input, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('name is required');
     expect(input.value).toBe('');
@@ -317,7 +318,7 @@ describe('knowledge screen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Java' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Generics' }));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Interfaces' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
     expect(
       await screen.findByRole('button', { name: 'Interfaces also exists under Python' }),
@@ -349,8 +350,7 @@ describe('knowledge screen', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Open Decorators' }));
 
-    expect(await screen.findByRole('heading', { name: 'Edit Decorators' })).toBeTruthy();
-    expect(await screen.findByText('Under Python')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Decorators' })).toBeTruthy();
   });
 
   it('shows one quiet line when the dataset has no topics', async () => {

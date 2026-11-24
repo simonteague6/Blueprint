@@ -254,9 +254,8 @@ describe('knowledge graph', () => {
 
     fireEvent.click(graphNode(container, 'topic_2'));
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toContain('Edit Decorators');
-    expect(dialog.textContent).toContain('Under Python');
+    const dialog = await screen.findByRole('complementary');
+    expect(dialog.textContent).toContain('Decorators');
     expect(
       client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_2'),
     ).toBe(true);
@@ -268,8 +267,8 @@ describe('knowledge graph', () => {
 
     fireEvent.keyDown(graphNode(container, 'topic_5'), { key: 'Enter' });
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toContain('Edit Rust');
+    const dialog = await screen.findByRole('complementary');
+    expect(dialog.textContent).toContain('Rust');
   });
 
   it('lays out depth rows with leaves in name order and parents centred', async () => {
@@ -305,7 +304,7 @@ describe('knowledge graph', () => {
     expect(graphNode(container, 'topic_1').getAttribute('transform')).toBe(parentBefore);
     expect(client.calls.every((call) => call.method !== 'applyChanges')).toBe(true);
     expect(client.topics).toEqual(seed);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('grows the frame to fit a node dragged past its edge', async () => {

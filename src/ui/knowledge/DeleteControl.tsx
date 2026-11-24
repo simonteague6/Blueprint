@@ -57,17 +57,13 @@ export function DeleteControl({ client, topic, onDeleted }: DeleteControlProps) 
 
   return (
     <section className="editor-section" aria-label="Delete">
-      <h3>Delete</h3>
-      <p className="knowledge-muted">
-        Deleting removes this topic and its subtopics, along with their ratings.
-      </p>
       <button
         type="button"
         className="delete-topic"
         disabled={busy}
         onClick={() => void requestDelete()}
       >
-        Delete topic
+        Delete topic and subtopics
       </button>
       {refusal ? (
         <div className="knowledge-error" role="alert">
