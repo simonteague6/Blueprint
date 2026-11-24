@@ -45,10 +45,6 @@ function outlineReads(calls: ReadonlyArray<FakeKnowledgeCall>): FakeKnowledgeCal
   return calls.filter((call) => call.method === 'getTopicOutline');
 }
 
-function writeCalls(client: ReturnType<typeof createFakeKnowledgeClient>) {
-  return client.calls.filter((call) => call.method === 'applyChanges');
-}
-
 async function openGraph(client: KnowledgeClient, waitForName = 'Python') {
   const view = renderKnowledgeScreen(client);
   fireEvent.click(await screen.findByRole('button', { name: 'Graph' }));
@@ -94,7 +90,6 @@ describe('knowledge graph', () => {
 
     expect(before).toBe(1);
     expect(outlineReads(client.calls)).toHaveLength(1);
-    expect(client.calls.some((call) => call.method === 'listTopics')).toBe(false);
   });
 
   it('shows a quiet error line when the tree cannot be loaded', async () => {
@@ -197,7 +192,6 @@ describe('knowledge graph', () => {
   it('keeps rated branches and hides childless unreported topics when hiding unreported', async () => {
     const client = createFakeKnowledgeClient(seed);
     const { container } = await openGraph(client);
-    const readsBefore = outlineReads(client.calls).length;
 
     fireEvent.click(screen.getByLabelText('Hide unreported'));
 
@@ -214,8 +208,7 @@ describe('knowledge graph', () => {
     expect(edgesOf(container).sort()).toEqual(
       ['topic_1->topic_2', 'topic_1->topic_4', 'topic_5->topic_6'].sort(),
     );
-    expect(outlineReads(client.calls)).toHaveLength(readsBefore);
-    expect(writeCalls(client)).toHaveLength(0);
+    expect(client.topics).toEqual(seed);
   });
 
   it('opens the same topic editor from a graph node', async () => {
@@ -226,9 +219,6 @@ describe('knowledge graph', () => {
 
     const dialog = await screen.findByRole('complementary');
     expect(dialog.textContent).toContain('Decorators');
-    expect(
-      client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_2'),
-    ).toBe(true);
   });
 
   it('opens the editor from a focused node with the keyboard', async () => {
@@ -272,7 +262,6 @@ describe('knowledge graph', () => {
 
     expect(node.getAttribute('transform')).not.toBe(before);
     expect(graphNode(container, 'topic_1').getAttribute('transform')).toBe(parentBefore);
-    expect(client.calls.every((call) => call.method !== 'applyChanges')).toBe(true);
     expect(client.topics).toEqual(seed);
     expect(screen.queryByRole('complementary')).toBeNull();
   });

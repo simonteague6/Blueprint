@@ -42,7 +42,10 @@ export function DeleteControl({ store }: DeleteControlProps) {
     try {
       if (fresh) await store.load();
       const branch = store.branchOf(open.id);
-      if (branch === undefined) return;
+      if (branch === undefined) {
+        setRefusal('Could not read this branch. Read the topic tree again.');
+        return;
+      }
       const name =
         branch.topics.find((topic) => topic.id === open.id)?.name ?? open.read?.item.name ?? '';
       if (!window.confirm(confirmationOf(name, branch))) return;

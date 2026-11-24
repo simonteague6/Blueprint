@@ -384,7 +384,7 @@ export function createTopicStore(client: KnowledgeClient): TopicStore {
     async deleteBranch() {
       if (!state.open) throw new Error('The topic is not open.');
       const outline = state.outline;
-      if (!outline) throw new KnowledgeReadError('The topic tree is not loaded.', 'READ_REQUIRED');
+      if (!outline) throw new Error('The topic tree is not loaded.');
       const id = state.open.id;
       const result = await client.applyChanges({
         read_tokens: deleteEvidence(outline),

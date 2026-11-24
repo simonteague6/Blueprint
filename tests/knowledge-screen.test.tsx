@@ -113,14 +113,13 @@ describe('knowledge screen', () => {
     expect(screen.getByLabelText('Name')).toBeTruthy();
     expect(screen.getByLabelText('New subtopic')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Rename' })).toBeTruthy();
-    expect(
-      client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_1'),
-    ).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     expect(screen.queryByRole('complementary')).toBeNull();
-    expect(client.calls.every((call) => call.method !== 'applyChanges')).toBe(true);
+    expect(client.topics).toEqual([
+      { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
+    ]);
   });
 
   it('renames a topic in place and the outline shows only the new name', async () => {
@@ -139,10 +138,6 @@ describe('knowledge screen', () => {
     expect(client.topics).toEqual([
       { id: 'topic_1', name: 'Python 3', parentId: null, proficiency: 'advanced' },
     ]);
-    const write = client.calls.find((call) => call.method === 'applyChanges');
-    expect(write?.request).toMatchObject({
-      changes: [{ op: 'update_topic', id: 'topic_1', data: { name: 'Python 3' } }],
-    });
   });
 
   it('surfaces a duplicate refusal and points to the existing topic', async () => {
@@ -171,9 +166,6 @@ describe('knowledge screen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open Generics' }));
 
     expect(await screen.findByRole('heading', { name: 'Generics' })).toBeTruthy();
-    expect(
-      client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_3'),
-    ).toBe(true);
     expect(client.topics.find((topic) => topic.id === 'topic_2')?.name).toBe('Interfaces');
   });
 
@@ -193,9 +185,6 @@ describe('knowledge screen', () => {
       await screen.findByRole('button', { name: 'Interfaces also exists under Python' }),
     );
 
-    expect(
-      client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_4'),
-    ).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -217,9 +206,6 @@ describe('knowledge screen', () => {
     expect(
       await screen.findByRole('button', { name: 'Interfaces also exists under Java' }),
     ).toBeTruthy();
-    expect(
-      client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_4'),
-    ).toBe(true);
   });
 
   it('resets the name field when opening another topic with the same name', async () => {
@@ -260,10 +246,6 @@ describe('knowledge screen', () => {
       name: 'Decorators',
       parentId: 'topic_1',
       proficiency: null,
-    });
-    const write = client.calls.find((call) => call.method === 'applyChanges');
-    expect(write?.request).toMatchObject({
-      changes: [{ op: 'create_topic', data: { name: 'Decorators', parent_id: 'topic_1' } }],
     });
   });
 

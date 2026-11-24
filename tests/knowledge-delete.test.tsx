@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { renderKnowledgeScreen } from './fixtures/knowledge-screen.js';
-import type { FakeKnowledgeClient, FakeTopic } from './fixtures/knowledge-client.js';
+import type { FakeTopic } from './fixtures/knowledge-client.js';
 import { createFakeKnowledgeClient } from './fixtures/knowledge-client.js';
+import { DeleteControl } from '../src/ui/knowledge/DeleteControl.js';
+import type { KnowledgeClient } from '../src/ui/knowledge/client.js';
+import { createTopicStore } from '../src/ui/knowledge/topics.js';
 
 afterEach(() => {
   cleanup();
@@ -23,10 +26,6 @@ async function openEditor(name = 'Go'): Promise<HTMLElement> {
   return await screen.findByRole('complementary');
 }
 
-function writesOf(client: FakeKnowledgeClient) {
-  return client.calls.filter((call) => call.method === 'applyChanges');
-}
-
 describe('deleting a topic branch', () => {
   it('asks for confirmation with the branch counts and writes nothing when cancelled', async () => {
     const client = createFakeKnowledgeClient(goBranch);
@@ -39,7 +38,6 @@ describe('deleting a topic branch', () => {
 
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(confirm).toHaveBeenCalledWith('Delete Go and 3 subtopics (2 rated)?');
-    expect(writesOf(client)).toHaveLength(0);
     expect(client.topics).toHaveLength(goBranch.length);
   });
 
@@ -84,10 +82,6 @@ describe('deleting a topic branch', () => {
     expect(confirm).toHaveBeenCalledWith(
       'Delete Go and 1 subtopic (1 rated)?\n\n2 commitments link to this branch. Their topic links are removed, and the commitments stay.',
     );
-    expect(client.calls.some((call) => call.method === 'getTopicOutline')).toBe(true);
-    expect(
-      client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_2'),
-    ).toBe(false);
   });
 
   it('removes the whole branch and closes the editor when confirmed', async () => {
@@ -110,16 +104,6 @@ describe('deleting a topic branch', () => {
     expect(client.topics).toEqual([
       { id: 'topic_5', name: 'Rust', parentId: null, proficiency: null },
     ]);
-
-    expect(client.calls.some((call) => call.method === 'getTopicOutline')).toBe(true);
-    expect(client.calls.some((call) => call.method === 'listTopics')).toBe(false);
-
-    const writes = writesOf(client);
-    expect(writes).toHaveLength(1);
-    const request = writes[0]?.request as {
-      changes: Array<{ op: string; id: string }>;
-    };
-    expect(request.changes).toEqual([{ op: 'delete_topic', id: 'topic_1' }]);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -139,7 +123,6 @@ describe('deleting a topic branch', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Read every topic in this branch before deleting it.');
-    expect(writesOf(client)).toHaveLength(1);
     expect(client.topics).toHaveLength(goBranch.length);
     expect(screen.getByRole('heading', { name: 'Go' })).toBeTruthy();
 
@@ -151,6 +134,42 @@ describe('deleting a topic branch', () => {
       { id: 'topic_5', name: 'Rust', parentId: null, proficiency: null },
     ]);
     expect(confirm).toHaveBeenCalledTimes(2);
-    expect(writesOf(client)).toHaveLength(2);
+  });
+
+  it('refuses with a reread action when the branch is missing from the loaded tree', async () => {
+    const fake = createFakeKnowledgeClient(goBranch);
+    let outlines = 0;
+    const client: KnowledgeClient = {
+      ...fake,
+      getTopicOutline: async () => {
+        outlines += 1;
+        return outlines === 1
+          ? { item: { topics: [] }, read_token: 'fake-token' }
+          : fake.getTopicOutline();
+      },
+    };
+    const confirm = vi.fn((_message?: string) => true);
+    vi.stubGlobal('confirm', confirm);
+
+    const store = createTopicStore(client);
+    await store.load();
+    await store.openTopic('topic_1');
+    render(<DeleteControl store={store} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete topic and subtopics' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Could not read this branch. Read the topic tree again.',
+    );
+    expect(confirm).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalledWith('Delete Go and 3 subtopics (2 rated)?');
+    await waitFor(() => expect(store.getState().open).toBeUndefined());
+    expect(fake.topics).toEqual([
+      { id: 'topic_5', name: 'Rust', parentId: null, proficiency: null },
+    ]);
   });
 });

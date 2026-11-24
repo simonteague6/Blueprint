@@ -5,6 +5,9 @@ import { createHttpKnowledgeClient } from '../src/ui/knowledge/client.js';
 import { createTopicStore, type TopicStore } from '../src/ui/knowledge/topics.js';
 import { startServe, type ServeProcess } from './harness.js';
 
+// These scenarios and assertions are ticket B's verbatim. Only construction and
+// call syntax changed when the helpers became the store; the evidence seam is
+// unchanged.
 let serve: ServeProcess;
 let client: KnowledgeClient;
 let store: TopicStore;
