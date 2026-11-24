@@ -6,6 +6,7 @@ import type {
   WriteError,
 } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
+import { MoveControl } from './MoveControl.js';
 import { ProficiencyControl } from './ProficiencyControl.js';
 import {
   addSubtopic,
@@ -19,6 +20,8 @@ import './knowledge.css';
 export interface TopicEditorProps {
   client: KnowledgeClient;
   topic: TopicSummary;
+  /** Topics currently shown in the outline, offered as move targets. */
+  moveTopics: TopicSummary[];
   onClose: () => void;
   onChanged: (expandTopicId?: string) => Promise<void>;
   onOpenTopic: (topic: TopicSummary) => void;
@@ -45,7 +48,14 @@ function hintFor(topic: TopicSummary): string {
     : `${topic.name} also exists under ${parent}`;
 }
 
-export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: TopicEditorProps) {
+export function TopicEditor({
+  client,
+  topic,
+  moveTopics,
+  onClose,
+  onChanged,
+  onOpenTopic,
+}: TopicEditorProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [loaded, setLoaded] = useState<LoadedTopic>();
   const [loadError, setLoadError] = useState<string>();
@@ -54,10 +64,10 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
   const [elsewhere, setElsewhere] = useState<TopicSummary[]>([]);
   const [subtopicName, setSubtopicName] = useState('');
   const [subtopicError, setSubtopicError] = useState<WriteFailure>();
+  const [parentPath, setParentPath] = useState(parentPathOf(topic.path));
   const [proficiencyBusy, setProficiencyBusy] = useState(false);
   const [proficiencyError, setProficiencyError] = useState<string>();
 
-  const parentPath = parentPathOf(topic.path);
   const currentName = loaded?.item.name ?? topic.name;
   const currentPath = parentPath === '' ? currentName : `${parentPath}/${currentName}`;
 
@@ -77,6 +87,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
     setRenameError(undefined);
     setElsewhere([]);
     setName(topic.name);
+    setParentPath(parentPathOf(topic.path));
     setSubtopicName('');
     setSubtopicError(undefined);
     setProficiencyBusy(false);
@@ -312,7 +323,18 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
             onChange={(value) => void submitProficiency(value)}
           />
 
-          {/* Move (#57) and delete (#58) add further sections here. */}
+          <MoveControl
+            client={client}
+            topic={loaded.item}
+            candidates={moveTopics}
+            onMoved={async (parent) => {
+              setParentPath(parent?.path ?? '');
+              await onChanged(parent?.id);
+              await reloadTopic(loaded.item.id, false);
+            }}
+          />
+
+          {/* Delete (#58) adds a further section here. */}
         </>
       ) : loadError ? null : (
         <p className="knowledge-muted">Loading...</p>

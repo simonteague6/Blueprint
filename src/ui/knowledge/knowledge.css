@@ -271,3 +271,19 @@
   color: var(--muted);
   cursor: default;
 }
+
+/* Move (#57) */
+.field-row select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.trow[draggable='true'] {
+  cursor: grab;
+}

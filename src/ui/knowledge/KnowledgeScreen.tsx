@@ -3,7 +3,7 @@ import type { TopicSummary } from '../../operations/types.js';
 import { ProficiencyPill } from './ProficiencyPill.js';
 import { TopicEditor } from './TopicEditor.js';
 import type { KnowledgeClient } from './client.js';
-import { addRootTopic, readTopics } from './store.js';
+import { addRootTopic, moveTopic, readTopics } from './store.js';
 import './knowledge.css';
 
 type Expanded = 'loading' | TopicSummary[];
@@ -15,7 +15,9 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   const [newName, setNewName] = useState('');
   const [expanded, setExpanded] = useState<Record<string, Expanded>>({});
   const [selected, setSelected] = useState<TopicSummary>();
+  const [moveError, setMoveError] = useState<string>();
   const readTokens = useRef(new Set<string>());
+  const dragSource = useRef<string | undefined>(undefined);
 
   async function loadRoots() {
     try {
@@ -67,6 +69,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   }
 
   async function refreshOutline(expandTopicId?: string) {
+    setMoveError(undefined);
     const openIds = Object.entries(expanded)
       .filter(([, value]) => Array.isArray(value))
       .map(([id]) => id);
@@ -75,6 +78,23 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
     }
     await loadRoots();
     await Promise.all(openIds.map((id) => loadChildren(id)));
+  }
+
+  async function moveTo(targetId: string | null) {
+    const sourceId = dragSource.current;
+    dragSource.current = undefined;
+    if (sourceId === undefined || sourceId === targetId) return;
+    setMoveError(undefined);
+    try {
+      const result = await moveTopic(client, sourceId, targetId);
+      if (!result.applied) {
+        setMoveError(result.errors[0]?.message ?? 'Could not move the topic.');
+        return;
+      }
+      await refreshOutline(targetId ?? undefined);
+    } catch (cause) {
+      setMoveError(cause instanceof Error ? cause.message : String(cause));
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -119,6 +139,11 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
           Could not load topics: {loadError}
         </p>
       ) : null}
+      {moveError ? (
+        <p className="knowledge-error" role="alert">
+          Could not move the topic: {moveError}
+        </p>
+      ) : null}
 
       {roots === undefined ? null : roots.length === 0 ? (
         <p className="knowledge-empty">No topics yet.</p>
@@ -131,6 +156,10 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
               expanded={expanded}
               onToggle={toggle}
               onSelect={setSelected}
+              onDragStart={(id) => {
+                dragSource.current = id;
+              }}
+              onDrop={(targetId) => void moveTo(targetId)}
             />
           ))}
         </ul>
@@ -140,6 +169,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
         <TopicEditor
           client={client}
           topic={selected}
+          moveTopics={visibleTopics(roots, expanded)}
           onChanged={refreshOutline}
           onClose={() => setSelected(undefined)}
           onOpenTopic={setSelected}
@@ -149,20 +179,50 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   );
 }
 
+function visibleTopics(
+  roots: TopicSummary[] | undefined,
+  expanded: Record<string, Expanded>,
+): TopicSummary[] {
+  const topics: TopicSummary[] = [];
+  function visit(list: TopicSummary[]) {
+    for (const topic of list) {
+      topics.push(topic);
+      const children = expanded[topic.id];
+      if (Array.isArray(children)) visit(children);
+    }
+  }
+  if (roots) visit(roots);
+  return topics;
+}
+
 interface TopicLineProps {
   topic: TopicSummary;
   expanded: Record<string, Expanded>;
   onToggle: (topic: TopicSummary) => Promise<void>;
   onSelect: (topic: TopicSummary) => void;
+  onDragStart: (id: string) => void;
+  onDrop: (targetId: string) => void;
 }
 
-function TopicLine({ topic, expanded, onToggle, onSelect }: TopicLineProps) {
+function TopicLine({ topic, expanded, onToggle, onSelect, onDragStart, onDrop }: TopicLineProps) {
   const state = expanded[topic.id];
   const open = Array.isArray(state);
 
   return (
     <li>
-      <div className="trow">
+      <div
+        className="trow"
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer?.setData('text/plain', topic.id);
+          onDragStart(topic.id);
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          onDrop(topic.id);
+        }}
+      >
         <button
           type="button"
           className="caret"
@@ -189,6 +249,8 @@ function TopicLine({ topic, expanded, onToggle, onSelect }: TopicLineProps) {
               expanded={expanded}
               onToggle={onToggle}
               onSelect={onSelect}
+              onDragStart={onDragStart}
+              onDrop={onDrop}
             />
           ))}
         </ul>
