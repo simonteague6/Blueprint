@@ -1,9 +1,133 @@
-body {
-  font-family: system-ui, sans-serif;
-  margin: 2rem;
-  line-height: 1.5;
+:root {
+  color-scheme: dark;
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --ground: #0b2545;
+  --surface: #0f2e55;
+  --raised: #173b69;
+  --border: #2b4f7f;
+  --border-strong: #4a6f9f;
+  --rule: #1a3a63;
+  --text: #f3f7fd;
+  --muted: #a9c0de;
+  --accent: #7cc4ff;
+  --accent-ink: #062039;
+  --primary-bg: #f3f7fd;
+  --primary-ink: #0b2545;
+  --pill-bg: #1d4274;
+  --pill-ink: #dce8f8;
+  --warn-bg: #3a3a2a;
+  --warn-ink: #ffd88a;
+  --ok-bg: #16443f;
+  --ok-ink: #a6ecc6;
+  --grid-minor: rgba(150, 190, 255, 0.07);
+  --grid-major: rgba(150, 190, 255, 0.13);
+  font-family: 'Geist', Inter, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
 }
 
-h1 {
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  min-height: 100vh;
+  color: var(--text);
+  background-color: var(--ground);
+  background-image:
+    linear-gradient(var(--grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(var(--grid-minor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+  background-size:
+    120px 120px,
+    120px 120px,
+    24px 24px,
+    24px 24px;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.app {
+  padding: 28px 32px 88px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  max-width: 760px;
+  margin: 0 auto 40px;
+}
+
+.mark {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.tab {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-current='page'] {
+  background: var(--pill-bg);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.view {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.home h1 {
   margin-bottom: 0.25rem;
 }
