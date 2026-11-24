@@ -156,6 +156,7 @@ describe('moving topics in the knowledge screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move topic' }));
 
     expect(await screen.findByText('Top level', { selector: 'p' })).toBeTruthy();
+    expect((screen.getByLabelText('New parent') as HTMLSelectElement).value).toBe('');
     expect(topicsOf(client)).toContainEqual({
       id: 'topic_2',
       name: 'Decorators',

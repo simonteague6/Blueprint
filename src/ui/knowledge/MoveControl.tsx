@@ -34,6 +34,11 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
     };
   }, [client, topic.id]);
 
+  // The editor reloads the moved topic, so follow its new parent and refresh stale paths.
+  useEffect(() => {
+    setParentId(topic.parent?.id ?? '');
+  }, [topic.parent?.id]);
+
   const options = (candidates ?? []).filter((candidate) => candidate.id !== topic.id);
   const parent = topic.parent;
   if (parent && !options.some((option) => option.id === parent.id)) {
@@ -56,6 +61,7 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
         return;
       }
       await onMoved(target ?? null);
+      setCandidates(summariesOf(await readTopicTree(client)));
     } catch (cause) {
       setError(messageOf(cause));
     }
