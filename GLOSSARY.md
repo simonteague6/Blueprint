@@ -81,6 +81,9 @@ _Avoid_: Main topic as a separate category
 Topics are added only when needed to record the learner's proficiency or when the learner explicitly requests them. Adding a topic does not automatically add its possible subtopics.
 _Avoid_: Lazy loading
 
+**Topic outline**:
+The whole Topic tree in one read: every Topic with its parent link, proficiency, and Revision, plus the commitments linked to it, covered by a single Read token.
+
 **Proficiency**:
 Proficiency is an optional, self-reported rating of ability with a topic: none, beginner, intermediate, advanced, or expert. It does not describe active study, and ratings for related topics do not automatically determine it.
 _Avoid_: Broad level, mastery, different rating scales for broad and specific topics

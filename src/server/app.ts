@@ -34,6 +34,8 @@ export function createApp(status: Status, operations: Operations): Hono {
     c.json(operations.listTopics(listTopicsRequest(new URL(c.req.url)))),
   );
 
+  app.get('/api/topics/outline', (c) => c.json(operations.getTopicOutline()));
+
   app.get('/api/topics/:id', (c) => {
     const result = operations.getTopic(c.req.param('id'));
     if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
