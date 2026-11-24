@@ -1,12 +1,15 @@
 import type { ApplyChangesRequest } from '../../operations/operations.js';
-import type { ListTopicsRequest } from '../../operations/topics.js';
-import type { ApplyChangesResult, TopicProficiency, TopicSummary } from '../../operations/types.js';
+import type {
+  ApplyChangesResult,
+  TopicOutlineTopic,
+  TopicProficiency,
+  TopicSummary,
+} from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
 
-export interface TopicRead {
-  items: TopicSummary[];
+export interface TopicOutlineRead {
+  topics: TopicOutlineTopic[];
   read_token: string;
-  next_cursor: string | null;
 }
 
 /** A refused read, keeping the operations error code for callers that care why. */
@@ -20,39 +23,16 @@ export class KnowledgeReadError extends Error {
   }
 }
 
-/** Loads one topic scope and keeps the token for writes that need covering evidence. */
-export async function readTopics(
-  client: KnowledgeClient,
-  request: ListTopicsRequest = {},
-): Promise<TopicRead> {
-  const result = await client.listTopics(request);
+/** The whole tree and its covering token, in one read. */
+export async function readOutline(client: KnowledgeClient): Promise<TopicOutlineRead> {
+  const result = await client.getTopicOutline();
   if ('error' in result) throw new KnowledgeReadError(result.error.message, result.error.code);
-  return { items: result.items, read_token: result.read_token, next_cursor: result.next_cursor };
+  return { topics: result.item.topics, read_token: result.read_token };
 }
 
 /** One message for a shown error, whether it came from a refusal or a thrown cause. */
 export function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-/** Reads every page of one list request, returning the items and each page's token. */
-async function readEveryPage(
-  client: KnowledgeClient,
-  request: Omit<ListTopicsRequest, 'cursor'>,
-): Promise<{ items: TopicSummary[]; readTokens: string[] }> {
-  const items: TopicSummary[] = [];
-  const readTokens: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const read = await readTopics(client, {
-      ...request,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    items.push(...read.items);
-    readTokens.push(read.read_token);
-    cursor = read.next_cursor ?? undefined;
-  } while (cursor !== undefined);
-  return { items, readTokens };
 }
 
 export interface TopicTreeEntry {
@@ -62,30 +42,14 @@ export interface TopicTreeEntry {
   proficiency: TopicProficiency | null;
 }
 
-/**
- * Loads every topic by walking the tree breadth-first. No full-tree read exists,
- * so each topic's children are read by parent, following every page cursor.
- */
-export async function readTopicTree(client: KnowledgeClient): Promise<TopicTreeEntry[]> {
-  const topics: TopicTreeEntry[] = [];
-  const queue: Array<string | null> = [null];
-  for (let index = 0; index < queue.length; index += 1) {
-    const parentId = queue[index] as string | null;
-    const { items } = await readEveryPage(client, {
-      ...(parentId === null ? {} : { parent_id: parentId }),
-      limit: 100,
-    });
-    for (const item of items) {
-      topics.push({
-        id: item.id,
-        name: item.name,
-        parentId,
-        proficiency: item.proficiency,
-      });
-      queue.push(item.id);
-    }
-  }
-  return topics;
+/** The outline's parent links in the shape the tree and graph walk. */
+export function entriesOf(topics: readonly TopicOutlineTopic[]): TopicTreeEntry[] {
+  return topics.map((topic) => ({
+    id: topic.id,
+    name: topic.name,
+    parentId: topic.parent?.id ?? null,
+    proficiency: topic.proficiency,
+  }));
 }
 
 /** Turns tree entries into summaries that carry their full slash path, for pickers. */
@@ -202,35 +166,40 @@ export function parentPathOf(path: string): string {
 }
 
 export interface BranchEvidence {
-  /** Every topic in the branch, root first as the subtree read returns it. */
+  /** Every topic in the branch, in outline order. */
   topics: TopicSummary[];
   /** Commitments linked to any topic in the branch, one entry per commitment. */
   commitments: Array<{ id: string; title: string }>;
-  /** Tokens covering every topic and linked commitment read. */
+  /** The outline's single token, which covers every topic and linked commitment. */
   readTokens: string[];
 }
 
-/**
- * Reads a whole branch: every subtree page plus each topic's detail. A delete
- * needs evidence for every descendant and the get reads reveal linked commitments.
- */
-export async function readBranch(client: KnowledgeClient, rootId: string): Promise<BranchEvidence> {
-  const { items: topics, readTokens } = await readEveryPage(client, {
-    subtree_id: rootId,
-    limit: 100,
-  });
-
-  const commitments = new Map<string, { id: string; title: string }>();
-  for (const topic of topics) {
-    const read = await client.getTopic(topic.id);
-    if ('error' in read) throw new KnowledgeReadError(read.error.message, read.error.code);
-    readTokens.push(read.read_token);
-    for (const commitment of read.item.commitments) {
-      commitments.set(commitment.id, commitment);
+/** The branch's topics and linked commitments, derived from one loaded outline. */
+export function branchEvidenceOf(outline: TopicOutlineRead, rootId: string): BranchEvidence {
+  const branch = new Set<string>([rootId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const topic of outline.topics) {
+      const parentId = topic.parent?.id;
+      if (parentId !== undefined && branch.has(parentId) && !branch.has(topic.id)) {
+        branch.add(topic.id);
+        grew = true;
+      }
     }
   }
 
-  return { topics, commitments: [...commitments.values()], readTokens };
+  const commitments = new Map<string, { id: string; title: string }>();
+  for (const topic of outline.topics) {
+    if (!branch.has(topic.id)) continue;
+    for (const commitment of topic.commitments) commitments.set(commitment.id, commitment);
+  }
+
+  return {
+    topics: summariesOf(entriesOf(outline.topics)).filter((topic) => branch.has(topic.id)),
+    commitments: [...commitments.values()],
+    readTokens: [outline.read_token],
+  };
 }
 
 export function deleteBranch(
@@ -251,21 +220,20 @@ export interface SameNameTopics {
   elsewhere: TopicSummary[];
 }
 
-/** Searches names across the whole tree and classifies the exact matches by parent. */
-export async function findSameNameTopics(
-  client: KnowledgeClient,
+/** Classifies exact name matches from an already loaded outline by parent. */
+export function findSameNameTopics(
+  topics: readonly TopicSummary[],
   name: string,
   parentPath: string,
   excludeId: string,
-): Promise<SameNameTopics> {
+): SameNameTopics {
   const search = name.trim();
   const matches: SameNameTopics = { elsewhere: [] };
   if (search === '') return matches;
 
   const wanted = search.toLowerCase();
   const parent = parentPath.toLowerCase();
-  const { items } = await readEveryPage(client, { query: search, limit: 100 });
-  for (const topic of items) {
+  for (const topic of topics) {
     if (topic.id === excludeId || topic.name.toLowerCase() !== wanted) continue;
     if (parentPathOf(topic.path).toLowerCase() === parent) {
       matches.sameParent ??= topic;

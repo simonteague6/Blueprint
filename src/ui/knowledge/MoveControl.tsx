@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { TopicItem, TopicSummary } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
-import { messageOf, moveTopic, readTopicTree, summariesOf } from './store.js';
+import { entriesOf, messageOf, moveTopic, readOutline, summariesOf } from './store.js';
 import './knowledge.css';
 
 export interface MoveControlProps {
@@ -20,9 +20,9 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
     let active = true;
     setCandidates(undefined);
     setLoadError(undefined);
-    readTopicTree(client)
-      .then((entries) => {
-        if (active) setCandidates(summariesOf(entries));
+    readOutline(client)
+      .then((outline) => {
+        if (active) setCandidates(summariesOf(entriesOf(outline.topics)));
       })
       .catch((cause: unknown) => {
         if (!active) return;
@@ -67,7 +67,8 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
         return;
       }
       await onMoved(target ?? null);
-      setCandidates(summariesOf(await readTopicTree(client)));
+      const outline = await readOutline(client);
+      setCandidates(summariesOf(entriesOf(outline.topics)));
     } catch (cause) {
       setError(messageOf(cause));
     }

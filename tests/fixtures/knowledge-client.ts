@@ -5,6 +5,7 @@ import type {
   ListResult,
   ReadResult,
   TopicItem,
+  TopicOutlineItem,
   TopicProficiency,
   TopicSummary,
   WriteError,
@@ -21,7 +22,7 @@ export interface FakeTopic {
 }
 
 export interface FakeKnowledgeCall {
-  method: 'listTopics' | 'getTopic' | 'applyChanges';
+  method: 'listTopics' | 'getTopicOutline' | 'getTopic' | 'applyChanges';
   request?: unknown;
 }
 
@@ -134,6 +135,30 @@ export function createFakeKnowledgeClient(seed: readonly FakeTopic[] = []): Fake
         items: scoped.map((topic) => summaryOf(topics, topic)),
         read_token: token(),
         next_cursor: null,
+      };
+    },
+
+    async getTopicOutline(): Promise<ReadResult<TopicOutlineItem>> {
+      calls.push({ method: 'getTopicOutline' });
+      const ordered = [...topics].sort(
+        (left, right) =>
+          (Number(left.id.replace(/\D/g, '')) || 0) - (Number(right.id.replace(/\D/g, '')) || 0),
+      );
+      return {
+        item: {
+          topics: ordered.map((topic) => {
+            const parent = topics.find((item) => item.id === topic.parentId);
+            return {
+              id: topic.id,
+              name: topic.name,
+              parent: parent ? { id: parent.id, name: parent.name } : null,
+              proficiency: topic.proficiency,
+              revision: 1,
+              commitments: (topic.commitments ?? []).map((linked) => ({ ...linked })),
+            };
+          }),
+        },
+        read_token: token(),
       };
     },
 

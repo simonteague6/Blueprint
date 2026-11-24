@@ -8,7 +8,7 @@ import {
 import type { TopicSummary } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
 import { TopicEditor } from './TopicEditor.js';
-import { messageOf, readTopicTree, summariesOf, type TopicTreeEntry } from './store.js';
+import { entriesOf, messageOf, readOutline, summariesOf, type TopicTreeEntry } from './store.js';
 import './graph.css';
 
 export interface KnowledgeGraphProps {
@@ -160,9 +160,9 @@ export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeG
     let active = true;
     setTopics(undefined);
     setLoadError(undefined);
-    readTopicTree(client)
-      .then((loaded) => {
-        if (active) setTopics(loaded);
+    readOutline(client)
+      .then((outline) => {
+        if (active) setTopics(entriesOf(outline.topics));
       })
       .catch((cause: unknown) => {
         if (!active) return;
@@ -229,7 +229,7 @@ export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeG
 
   async function reload() {
     try {
-      setTopics(await readTopicTree(client));
+      setTopics(entriesOf((await readOutline(client)).topics));
       setLoadError(undefined);
     } catch (cause) {
       setTopics([]);

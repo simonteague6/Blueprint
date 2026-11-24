@@ -37,6 +37,17 @@ describe('http knowledge client', () => {
     expect(captured[1]?.url).toBe('/api/topics/topic_2');
   });
 
+  it('reads the whole outline from its own route', async () => {
+    const { captured, fetchImpl } = stubFetch({ item: { topics: [] }, read_token: 'token' });
+    const client = createHttpKnowledgeClient(fetchImpl);
+
+    await expect(client.getTopicOutline()).resolves.toEqual({
+      item: { topics: [] },
+      read_token: 'token',
+    });
+    expect(captured[0]?.url).toBe('/api/topics/outline');
+  });
+
   it('posts the apply request as json', async () => {
     const { captured, fetchImpl } = stubFetch({ applied: true, results: [] });
     const client = createHttpKnowledgeClient(fetchImpl);

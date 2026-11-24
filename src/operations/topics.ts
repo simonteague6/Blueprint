@@ -17,13 +17,20 @@ import {
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { paginateRequest } from './cursor.js';
-import { coverPage, signReadToken, type Coverage, type ReadTokenContext } from './read-token.js';
+import {
+  coverPage,
+  signReadToken,
+  type Coverage,
+  type CoveredRecord,
+  type ReadTokenContext,
+} from './read-token.js';
 import {
   writeError,
   type AppliedChange,
   type ListResult,
   type ReadResult,
   type TopicItem,
+  type TopicOutlineItem,
   type TopicProficiency,
   type TopicSummary,
   type WriteError,
@@ -350,6 +357,63 @@ export function getTopic(
   };
 }
 
+/** The whole tree flat in topic-id order, with one token covering every shown record. */
+export function getTopicOutline(
+  db: TopicsDatabase,
+  context: ReadTokenContext,
+): ReadResult<TopicOutlineItem> {
+  const rows = loadTopicRows(db);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const linked = db
+    .select({
+      topicId: commitmentTopics.topicId,
+      id: commitments.id,
+      title: commitments.title,
+      revision: commitments.revision,
+    })
+    .from(commitmentTopics)
+    .innerJoin(commitments, eq(commitmentTopics.commitmentId, commitments.id))
+    .orderBy(commitmentTopics.topicId, commitments.id)
+    .all();
+
+  const covers: CoveredRecord[] = rows.map((row) => ({
+    kind: 'topic',
+    id: formatRecordId('topic', row.id),
+    revision: row.revision,
+  }));
+  const coveredCommitments = new Set<number>();
+  const commitmentsByTopic = new Map<number, Array<{ id: string; title: string }>>();
+  for (const commitment of linked) {
+    const group = commitmentsByTopic.get(commitment.topicId) ?? [];
+    group.push({ id: formatRecordId('commitment', commitment.id), title: commitment.title });
+    commitmentsByTopic.set(commitment.topicId, group);
+    if (coveredCommitments.has(commitment.id)) continue;
+    coveredCommitments.add(commitment.id);
+    covers.push({
+      kind: 'commitment',
+      id: formatRecordId('commitment', commitment.id),
+      revision: commitment.revision,
+    });
+  }
+
+  return {
+    item: {
+      topics: rows.map((row) => {
+        const parent = row.parentId === null ? undefined : byId.get(row.parentId);
+        return {
+          id: formatRecordId('topic', row.id),
+          name: row.name,
+          parent: parent ? { id: formatRecordId('topic', parent.id), name: parent.name } : null,
+          proficiency: row.proficiency as TopicProficiency | null,
+          revision: row.revision,
+          commitments: commitmentsByTopic.get(row.id) ?? [],
+        };
+      }),
+    },
+    read_token: signReadToken(context, covers),
+  };
+}
+
 function loadTopicRows(db: TopicsDatabase): TopicRow[] {
   return db
     .select({
@@ -360,6 +424,7 @@ function loadTopicRows(db: TopicsDatabase): TopicRow[] {
       revision: topics.revision,
     })
     .from(topics)
+    .orderBy(topics.id)
     .all();
 }
 

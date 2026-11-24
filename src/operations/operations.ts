@@ -20,7 +20,13 @@ import {
 } from './resources.js';
 import { signReadToken } from './read-token.js';
 import { getOverview, type OverviewRequest } from './overview.js';
-import { getTopic, listTopics, type ListTopicsRequest, type TopicId } from './topics.js';
+import {
+  getTopic,
+  getTopicOutline,
+  listTopics,
+  type ListTopicsRequest,
+  type TopicId,
+} from './topics.js';
 import {
   type ApplyChangesResult,
   type CareerDirectionItem,
@@ -37,6 +43,7 @@ import {
   type ResourceItem,
   type ResourceSummary,
   type TopicItem,
+  type TopicOutlineItem,
   type TopicSummary,
 } from './types.js';
 import { createWritePipeline, type ApplyChangesRequest } from './write-pipeline.js';
@@ -115,6 +122,10 @@ export function createOperations(
 
     listTopics(request?: ListTopicsRequest): ListResult<TopicSummary> {
       return listTopics(db, context, request);
+    },
+
+    getTopicOutline(): ReadResult<TopicOutlineItem> {
+      return getTopicOutline(db, context);
     },
 
     getTopic(id: TopicId): ReadResult<TopicItem> {

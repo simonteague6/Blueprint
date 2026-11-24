@@ -5,11 +5,13 @@ import type {
   ListResult,
   ReadResult,
   TopicItem,
+  TopicOutlineItem,
   TopicSummary,
 } from '../../operations/types.js';
 
 export interface KnowledgeClient {
   listTopics(request?: ListTopicsRequest): Promise<ListResult<TopicSummary>>;
+  getTopicOutline(): Promise<ReadResult<TopicOutlineItem>>;
   getTopic(id: string): Promise<ReadResult<TopicItem>>;
   applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult>;
 }
@@ -48,6 +50,10 @@ export function createHttpKnowledgeClient(fetchImpl: typeof fetch = fetch): Know
       return readJson<ListResult<TopicSummary>>(
         await fetchImpl(`/api/topics${search === '' ? '' : `?${search}`}`),
       );
+    },
+
+    async getTopicOutline() {
+      return readJson<ReadResult<TopicOutlineItem>>(await fetchImpl('/api/topics/outline'));
     },
 
     async getTopic(id: string) {

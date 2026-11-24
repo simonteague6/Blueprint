@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import type { TopicItem } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
-import { deleteBranch, messageOf, readBranch, type BranchEvidence } from './store.js';
+import {
+  branchEvidenceOf,
+  deleteBranch,
+  messageOf,
+  readOutline,
+  type BranchEvidence,
+} from './store.js';
 import './knowledge.css';
 
 export interface DeleteControlProps {
@@ -38,7 +44,7 @@ export function DeleteControl({ client, topic, onDeleted }: DeleteControlProps) 
     setBusy(true);
     setRefusal(undefined);
     try {
-      const branch = await readBranch(client, topic.id);
+      const branch = branchEvidenceOf(await readOutline(client), topic.id);
       const name = branch.topics.find((item) => item.id === topic.id)?.name ?? topic.name;
       if (!window.confirm(confirmationOf(name, branch))) return;
 

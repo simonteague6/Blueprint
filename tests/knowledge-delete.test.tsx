@@ -84,9 +84,10 @@ describe('deleting a topic branch', () => {
     expect(confirm).toHaveBeenCalledWith(
       'Delete Go and 1 subtopic (1 rated)?\n\n2 commitments link to this branch. Their topic links are removed, and the commitments stay.',
     );
+    expect(client.calls.some((call) => call.method === 'getTopicOutline')).toBe(true);
     expect(
       client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_2'),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('removes the whole branch and closes the editor when confirmed', async () => {
@@ -110,15 +111,8 @@ describe('deleting a topic branch', () => {
       { id: 'topic_5', name: 'Rust', parentId: null, proficiency: null },
     ]);
 
-    expect(client.calls).toContainEqual({
-      method: 'listTopics',
-      request: { subtree_id: 'topic_1', limit: 100 },
-    });
-    for (const id of ['topic_1', 'topic_2', 'topic_3', 'topic_4']) {
-      expect(client.calls.some((call) => call.method === 'getTopic' && call.request === id)).toBe(
-        true,
-      );
-    }
+    expect(client.calls.some((call) => call.method === 'getTopicOutline')).toBe(true);
+    expect(client.calls.some((call) => call.method === 'listTopics')).toBe(false);
 
     const writes = writesOf(client);
     expect(writes).toHaveLength(1);
@@ -127,7 +121,7 @@ describe('deleting a topic branch', () => {
       changes: Array<{ op: string; id: string }>;
     };
     expect(request.changes).toEqual([{ op: 'delete_topic', id: 'topic_1' }]);
-    expect(request.read_tokens.length).toBeGreaterThanOrEqual(4);
+    expect(request.read_tokens).toHaveLength(1);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

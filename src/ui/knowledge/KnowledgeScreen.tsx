@@ -1,31 +1,52 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { TopicSummary } from '../../operations/types.js';
 import { KnowledgeGraph } from './KnowledgeGraph.js';
 import { ProficiencyPill } from './ProficiencyPill.js';
 import { TopicEditor } from './TopicEditor.js';
 import type { KnowledgeClient } from './client.js';
-import { addRootTopic, KnowledgeReadError, messageOf, moveTopic, readTopics } from './store.js';
+import {
+  addRootTopic,
+  entriesOf,
+  messageOf,
+  moveTopic,
+  readOutline,
+  summariesOf,
+  type TopicTreeEntry,
+} from './store.js';
 import './knowledge.css';
 
-type Branch = { status: 'loading' } | { status: 'loaded'; topics: TopicSummary[] };
-type Expanded = Record<string, Branch>;
-
 export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
-  const [roots, setRoots] = useState<TopicSummary[]>();
+  const [outline, setOutline] = useState<TopicTreeEntry[]>();
   const [loadError, setLoadError] = useState<string>();
   const [addError, setAddError] = useState<string>();
   const [newName, setNewName] = useState('');
-  const [expanded, setExpanded] = useState<Expanded>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<TopicSummary>();
   const [view, setView] = useState<'outline' | 'graph'>('outline');
   const [hideUnreported, setHideUnreported] = useState(false);
   const [moveError, setMoveError] = useState<string>();
   const dragSource = useRef<string | undefined>(undefined);
 
-  async function loadRoots() {
+  const summaries = useMemo(() => (outline === undefined ? [] : summariesOf(outline)), [outline]);
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string | null, TopicSummary[]>();
+    if (outline === undefined) return map;
+    const byId = new Map(summaries.map((topic) => [topic.id, topic]));
+    for (const entry of outline) {
+      const summary = byId.get(entry.id);
+      if (!summary) continue;
+      const siblings = map.get(entry.parentId) ?? [];
+      siblings.push(summary);
+      map.set(entry.parentId, siblings);
+    }
+    return map;
+  }, [outline, summaries]);
+  const roots = childrenByParent.get(null) ?? [];
+
+  async function loadOutline() {
     try {
-      const read = await readTopics(client);
-      setRoots(read.items);
+      const read = await readOutline(client);
+      setOutline(entriesOf(read.topics));
       setLoadError(undefined);
     } catch (cause) {
       setLoadError(messageOf(cause));
@@ -33,54 +54,24 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
   }
 
   useEffect(() => {
-    void loadRoots();
+    void loadOutline();
   }, [client]);
 
-  async function loadChildren(topicId: string) {
-    try {
-      const read = await readTopics(client, { parent_id: topicId });
-      setExpanded((current) => {
-        const next = { ...current };
-        if (read.items.length === 0) delete next[topicId];
-        else next[topicId] = { status: 'loaded', topics: read.items };
-        return next;
-      });
-    } catch (cause) {
-      setExpanded((current) => {
-        const next = { ...current };
-        delete next[topicId];
-        return next;
-      });
-      // A scope that no longer exists (for example after deleting its branch) is not an error.
-      if (cause instanceof KnowledgeReadError && cause.code === 'NOT_FOUND') return;
-      setLoadError(messageOf(cause));
-    }
-  }
-
-  async function toggle(topic: TopicSummary) {
-    if (expanded[topic.id] !== undefined) {
-      setExpanded((current) => {
-        const next = { ...current };
-        delete next[topic.id];
-        return next;
-      });
-      return;
-    }
-
-    setExpanded((current) => ({ ...current, [topic.id]: { status: 'loading' } }));
-    await loadChildren(topic.id);
+  function toggle(topic: TopicSummary) {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(topic.id)) next.delete(topic.id);
+      else next.add(topic.id);
+      return next;
+    });
   }
 
   async function refreshOutline(expandTopicId?: string) {
     setMoveError(undefined);
-    const openIds = Object.entries(expanded)
-      .filter(([, branch]) => branch.status === 'loaded')
-      .map(([id]) => id);
-    if (expandTopicId !== undefined && !openIds.includes(expandTopicId)) {
-      openIds.push(expandTopicId);
+    await loadOutline();
+    if (expandTopicId !== undefined) {
+      setExpanded((current) => new Set(current).add(expandTopicId));
     }
-    await loadRoots();
-    await Promise.all(openIds.map((id) => loadChildren(id)));
   }
 
   async function moveTo(targetId: string | null) {
@@ -112,7 +103,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
       }
       setNewName('');
       setAddError(undefined);
-      await loadRoots();
+      await refreshOutline();
     } catch (cause) {
       setAddError(messageOf(cause));
     }
@@ -187,7 +178,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
               </p>
             ) : null}
 
-            {roots === undefined ? null : roots.length === 0 ? (
+            {outline === undefined ? null : roots.length === 0 ? (
               <p className="knowledge-empty">No topics yet.</p>
             ) : (
               <ul className="outline">
@@ -196,6 +187,7 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
                     key={topic.id}
                     topic={topic}
                     expanded={expanded}
+                    childrenByParent={childrenByParent}
                     onToggle={toggle}
                     onSelect={setSelected}
                     onDragStart={(id) => {
@@ -231,16 +223,25 @@ export function KnowledgeScreen({ client }: { client: KnowledgeClient }) {
 
 interface TopicLineProps {
   topic: TopicSummary;
-  expanded: Expanded;
-  onToggle: (topic: TopicSummary) => Promise<void>;
+  expanded: ReadonlySet<string>;
+  childrenByParent: ReadonlyMap<string | null, TopicSummary[]>;
+  onToggle: (topic: TopicSummary) => void;
   onSelect: (topic: TopicSummary) => void;
   onDragStart: (id: string) => void;
   onDrop: (targetId: string) => void;
 }
 
-function TopicLine({ topic, expanded, onToggle, onSelect, onDragStart, onDrop }: TopicLineProps) {
-  const branch = expanded[topic.id];
-  const open = branch !== undefined;
+function TopicLine({
+  topic,
+  expanded,
+  childrenByParent,
+  onToggle,
+  onSelect,
+  onDragStart,
+  onDrop,
+}: TopicLineProps) {
+  const open = expanded.has(topic.id);
+  const children = childrenByParent.get(topic.id) ?? [];
 
   return (
     <li>
@@ -263,7 +264,7 @@ function TopicLine({ topic, expanded, onToggle, onSelect, onDragStart, onDrop }:
             className="caret"
             aria-expanded={open}
             aria-label={`${open ? 'Collapse' : 'Expand'} ${topic.name}`}
-            onClick={() => void onToggle(topic)}
+            onClick={() => onToggle(topic)}
           >
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
               <path d="M3 1.5 7 5 3 8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -278,13 +279,14 @@ function TopicLine({ topic, expanded, onToggle, onSelect, onDragStart, onDrop }:
         <ProficiencyPill proficiency={topic.proficiency} />
       </div>
 
-      {branch?.status === 'loaded' ? (
+      {open && children.length > 0 ? (
         <ul>
-          {branch.topics.map((child) => (
+          {children.map((child) => (
             <TopicLine
               key={child.id}
               topic={child}
               expanded={expanded}
+              childrenByParent={childrenByParent}
               onToggle={onToggle}
               onSelect={onSelect}
               onDragStart={onDragStart}

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { ListTopicsRequest } from '../src/operations/topics.js';
 import type { Operations } from '../src/operations/types.js';
 import { openTestDataset, type TestDataset } from './harness.js';
-import { ids, listTopics, readTopic } from './helpers.js';
+import { ids, listTopics, readTopic, readTopicOutline } from './helpers.js';
 
 function createTopic(
   operations: Operations,
@@ -36,6 +36,17 @@ function deleteTopic(operations: Operations, id: string, readTokens: string[] = 
 
 function paths(items: Array<{ path: string }>) {
   return items.map((item) => item.path);
+}
+
+function createCommitment(
+  operations: Operations,
+  data: Record<string, unknown>,
+  readTokens: string[] = [],
+) {
+  return operations.applyChanges({
+    read_tokens: readTokens,
+    changes: [{ op: 'create_commitment', data }],
+  });
 }
 
 describe('topics', () => {
@@ -962,5 +973,186 @@ describe('topics', () => {
       errors: [{ change_index: 1, code: 'VALIDATION_ERROR' }],
     });
     expect(listTopics(dataset.operations).items).toEqual([]);
+  });
+
+  it('returns an empty outline for an empty dataset', () => {
+    dataset = openTestDataset();
+
+    expect(readTopicOutline(dataset.operations)).toEqual({
+      item: { topics: [] },
+      read_token: expect.any(String),
+    });
+  });
+
+  it('returns the whole tree flat in topic-id order with parents, ratings, and revisions', () => {
+    dataset = openTestDataset();
+    createTopic(dataset.operations, { name: 'Programming', proficiency: 'advanced' });
+    createTopic(
+      dataset.operations,
+      { name: 'Python', parent_id: 'topic_1', proficiency: 'intermediate' },
+      { readTokens: [readTopic(dataset.operations, 'topic_1').read_token] },
+    );
+    createTopic(
+      dataset.operations,
+      { name: 'Decorators', parent_id: 'topic_2' },
+      { readTokens: [readTopic(dataset.operations, 'topic_2').read_token] },
+    );
+    createTopic(
+      dataset.operations,
+      { name: 'Databases', parent_id: 'topic_1' },
+      { readTokens: [readTopic(dataset.operations, 'topic_1').read_token] },
+    );
+    createTopic(dataset.operations, { name: 'Scripting', proficiency: 'none' });
+
+    expect(readTopicOutline(dataset.operations)).toEqual({
+      item: {
+        topics: [
+          {
+            id: 'topic_1',
+            name: 'Programming',
+            parent: null,
+            proficiency: 'advanced',
+            revision: 3,
+            commitments: [],
+          },
+          {
+            id: 'topic_2',
+            name: 'Python',
+            parent: { id: 'topic_1', name: 'Programming' },
+            proficiency: 'intermediate',
+            revision: 2,
+            commitments: [],
+          },
+          {
+            id: 'topic_3',
+            name: 'Decorators',
+            parent: { id: 'topic_2', name: 'Python' },
+            proficiency: null,
+            revision: 1,
+            commitments: [],
+          },
+          {
+            id: 'topic_4',
+            name: 'Databases',
+            parent: { id: 'topic_1', name: 'Programming' },
+            proficiency: null,
+            revision: 1,
+            commitments: [],
+          },
+          {
+            id: 'topic_5',
+            name: 'Scripting',
+            parent: null,
+            proficiency: 'none',
+            revision: 1,
+            commitments: [],
+          },
+        ],
+      },
+      read_token: expect.any(String),
+    });
+  });
+
+  it('links topics by parent id even when a name contains a slash', () => {
+    dataset = openTestDataset();
+    createTopic(dataset.operations, { name: 'CI/CD' });
+    createTopic(
+      dataset.operations,
+      { name: 'GitHub Actions', parent_id: 'topic_1' },
+      { readTokens: [readTopic(dataset.operations, 'topic_1').read_token] },
+    );
+    createTopic(
+      dataset.operations,
+      { name: 'workflows/lint', parent_id: 'topic_2' },
+      { readTokens: [readTopic(dataset.operations, 'topic_2').read_token] },
+    );
+
+    const outline = readTopicOutline(dataset.operations);
+    expect(outline.item.topics.map((topic) => [topic.name, topic.parent])).toEqual([
+      ['CI/CD', null],
+      ['GitHub Actions', { id: 'topic_1', name: 'CI/CD' }],
+      ['workflows/lint', { id: 'topic_2', name: 'GitHub Actions' }],
+    ]);
+  });
+
+  it('covers every shown topic and linked commitment with the outline token', () => {
+    dataset = openTestDataset();
+    createTopic(dataset.operations, { name: 'Go' });
+    createTopic(
+      dataset.operations,
+      { name: 'Syntax', parent_id: 'topic_1' },
+      { readTokens: [readTopic(dataset.operations, 'topic_1').read_token] },
+    );
+    createTopic(
+      dataset.operations,
+      { name: 'Generics', parent_id: 'topic_1' },
+      { readTokens: [readTopic(dataset.operations, 'topic_1').read_token] },
+    );
+
+    const beforeLinks = readTopicOutline(dataset.operations);
+    expect(
+      createCommitment(
+        dataset.operations,
+        { title: 'Learn Go', type: 'course', topic_ids: ['topic_1', 'topic_2'] },
+        [beforeLinks.read_token],
+      ),
+    ).toMatchObject({ applied: true });
+
+    const outline = readTopicOutline(dataset.operations);
+    expect(outline.item.topics[0]?.commitments).toEqual([
+      { id: 'commitment_1', title: 'Learn Go' },
+    ]);
+    expect(outline.item.topics[1]?.commitments).toEqual([
+      { id: 'commitment_1', title: 'Learn Go' },
+    ]);
+
+    expect(
+      dataset.operations.applyChanges({
+        read_tokens: [outline.read_token],
+        changes: [{ op: 'update_commitment', id: 'commitment_1', data: { title: 'Learn Go 2' } }],
+      }),
+    ).toMatchObject({ applied: true });
+
+    createTopic(dataset.operations, { name: 'Rust' });
+    expect(
+      updateTopic(dataset.operations, 'topic_4', { name: 'Rust 2' }, [outline.read_token]),
+    ).toMatchObject({
+      applied: false,
+      errors: [{ change_index: 0, code: 'READ_REQUIRED' }],
+    });
+
+    expect(deleteTopic(dataset.operations, 'topic_1', [outline.read_token])).toEqual({
+      applied: true,
+      results: [{ change_index: 0, id: 'topic_1' }],
+    });
+    expect(readTopicOutline(dataset.operations).item.topics.map((topic) => topic.name)).toEqual([
+      'Rust',
+    ]);
+  });
+
+  it('refuses an outline token captured before a later write with STALE_READ', () => {
+    dataset = openTestDataset();
+    createTopic(dataset.operations, { name: 'Programming' });
+    createTopic(
+      dataset.operations,
+      { name: 'Python', parent_id: 'topic_1' },
+      { readTokens: [readTopic(dataset.operations, 'topic_1').read_token] },
+    );
+    const outline = readTopicOutline(dataset.operations);
+
+    expect(
+      createTopic(
+        dataset.operations,
+        { name: 'Databases', parent_id: 'topic_1' },
+        { readTokens: [readTopic(dataset.operations, 'topic_1').read_token] },
+      ),
+    ).toMatchObject({ applied: true });
+
+    expect(
+      updateTopic(dataset.operations, 'topic_1', { name: 'Renamed' }, [outline.read_token]),
+    ).toMatchObject({
+      applied: false,
+      errors: [{ change_index: 0, code: 'STALE_READ' }],
+    });
   });
 });

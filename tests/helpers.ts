@@ -41,6 +41,12 @@ export function readTopic(operations: Operations, id: TopicId) {
   return result;
 }
 
+export function readTopicOutline(operations: Operations) {
+  const result = operations.getTopicOutline();
+  if ('error' in result) throw new Error(result.error.message);
+  return result;
+}
+
 export function readResource(operations: Operations, id: ResourceId) {
   const result = operations.getResource(id);
   if ('error' in result) throw new Error(result.error.message);

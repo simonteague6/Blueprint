@@ -11,11 +11,14 @@ import { MoveControl } from './MoveControl.js';
 import { ProficiencyControl } from './ProficiencyControl.js';
 import {
   addSubtopic,
+  entriesOf,
   findSameNameTopics,
   messageOf,
   parentPathOf,
+  readOutline,
   renameTopic,
   setProficiency,
+  summariesOf,
 } from './store.js';
 import './knowledge.css';
 
@@ -51,6 +54,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
   const [name, setName] = useState(topic.name);
   const [renameError, setRenameError] = useState<WriteFailure>();
   const [elsewhere, setElsewhere] = useState<TopicSummary[]>([]);
+  const [treeTopics, setTreeTopics] = useState<TopicSummary[]>([]);
   const [subtopicName, setSubtopicName] = useState('');
   const [subtopicError, setSubtopicError] = useState<WriteFailure>();
   const [parentPath, setParentPath] = useState(parentPathOf(topic.path));
@@ -73,45 +77,35 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
     setElsewhere([]);
     setName(topic.name);
     setParentPath(openedParentPath);
+    setTreeTopics([]);
     setSubtopicName('');
     setSubtopicError(undefined);
     setProficiencyBusy(false);
     setProficiencyError(undefined);
-    client
-      .getTopic(topic.id)
-      .then((result) => {
-        if (!active) return;
-        if ('error' in result) {
-          setLoadError(result.error.message);
-          return;
-        }
-        setLoaded({ item: result.item, token: result.read_token });
-        setName(result.item.name);
-        suggestElsewhere(result.item.id, result.item.name, openedParentPath)
-          .then((matches) => {
-            if (active) setElsewhere(matches);
-          })
-          .catch(() => {
-            if (active) setElsewhere([]);
-          });
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        setLoadError(messageOf(cause));
-      });
+    void (async () => {
+      const [result, outline] = await Promise.all([
+        client.getTopic(topic.id),
+        readOutline(client).catch(() => undefined),
+      ]);
+      if (!active) return;
+      if ('error' in result) {
+        setLoadError(result.error.message);
+        return;
+      }
+      const topics = outline === undefined ? [] : summariesOf(entriesOf(outline.topics));
+      setTreeTopics(topics);
+      setLoaded({ item: result.item, token: result.read_token });
+      setName(result.item.name);
+      setElsewhere(
+        findSameNameTopics(topics, result.item.name, openedParentPath, result.item.id).elsewhere,
+      );
+    })().catch((cause: unknown) => {
+      if (active) setLoadError(messageOf(cause));
+    });
     return () => {
       active = false;
     };
   }, [client, topic.id]);
-
-  async function suggestElsewhere(
-    id: string,
-    topicName: string,
-    parentPath: string,
-  ): Promise<TopicSummary[]> {
-    const matches = await findSameNameTopics(client, topicName, parentPath, id);
-    return matches.elsewhere;
-  }
 
   async function reloadTopic(id: string, syncName: boolean) {
     const result = await client.getTopic(id);
@@ -122,28 +116,22 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
     setLoaded({ item: result.item, token: result.read_token });
     if (!syncName) return;
     setName(result.item.name);
-    try {
-      setElsewhere(await suggestElsewhere(result.item.id, result.item.name, parentPath));
-    } catch {
-      setElsewhere([]);
-    }
+    setElsewhere(
+      findSameNameTopics(treeTopics, result.item.name, parentPath, result.item.id).elsewhere,
+    );
   }
 
-  async function failureOf(
+  function failureOf(
     failure: WriteError | undefined,
     attemptedName: string,
     parentPath: string,
     excludeId: string,
     fallback: string,
-  ): Promise<WriteFailure> {
+  ): WriteFailure {
     const message = failure?.message ?? fallback;
     if (failure?.code !== 'CONFLICT' || attemptedName.trim() === '') return { message };
-    try {
-      const matches = await findSameNameTopics(client, attemptedName, parentPath, excludeId);
-      return { message, existing: matches.sameParent };
-    } catch {
-      return { message };
-    }
+    const matches = findSameNameTopics(treeTopics, attemptedName, parentPath, excludeId);
+    return { message, existing: matches.sameParent };
   }
 
   async function submitRename(event: FormEvent<HTMLFormElement>) {
@@ -154,7 +142,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
       const result = await renameTopic(client, loaded.item.id, name, [loaded.token]);
       if (!result.applied) {
         setRenameError(
-          await failureOf(
+          failureOf(
             result.errors[0],
             name,
             parentPath,
@@ -179,7 +167,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
       const result = await addSubtopic(client, loaded.item.id, subtopicName, [loaded.token]);
       if (!result.applied) {
         setSubtopicError(
-          await failureOf(
+          failureOf(
             result.errors[0],
             subtopicName,
             currentPath,
