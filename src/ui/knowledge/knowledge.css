@@ -72,6 +72,10 @@
   border-color: var(--accent);
 }
 
+.editor-action {
+  flex: 0 0 120px;
+}
+
 .knowledge-empty {
   color: var(--muted);
   font-size: 13px;

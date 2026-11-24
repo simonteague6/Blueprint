@@ -247,7 +247,9 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
-              <button type="submit">Rename</button>
+              <button type="submit" className="editor-action">
+                Rename
+              </button>
             </form>
             {renameError ? (
               <div className="knowledge-error" role="alert">
@@ -287,7 +289,9 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
                 value={subtopicName}
                 onChange={(event) => setSubtopicName(event.target.value)}
               />
-              <button type="submit">Add subtopic</button>
+              <button type="submit" className="editor-action">
+                Add subtopic
+              </button>
             </form>
             {subtopicError ? (
               <div className="knowledge-error" role="alert">
