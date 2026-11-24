@@ -227,3 +227,47 @@
   background: var(--raised);
   color: var(--text);
 }
+
+/* Proficiency control (#56) */
+.proficiency-current {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.proficiency-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.proficiency-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.proficiency-options input {
+  accent-color: var(--accent);
+}
+
+.proficiency-clear {
+  justify-self: start;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.proficiency-clear:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.proficiency-clear:disabled {
+  color: var(--muted);
+  cursor: default;
+}
