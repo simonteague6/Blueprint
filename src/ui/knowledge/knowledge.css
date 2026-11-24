@@ -1,0 +1,153 @@
+.knowledge {
+  display: grid;
+  gap: 18px;
+  max-width: 480px;
+}
+
+.knowledge h1 {
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.add-topic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.add-topic label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.add-topic input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.add-topic button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.add-topic button:hover {
+  border-color: var(--accent);
+}
+
+.knowledge-empty {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.knowledge-error {
+  color: var(--warn-ink);
+  font-size: 13px;
+}
+
+.outline {
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.outline ul {
+  margin-left: 15px;
+  border-left: 1px solid var(--border);
+}
+
+.trow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+}
+
+.trow:hover {
+  background: var(--raised);
+}
+
+.caret {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.caret svg {
+  transition: transform 120ms;
+}
+
+.caret[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.tname {
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.outline ul .tname {
+  font-weight: 400;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pill-unreported {
+  padding: 0 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  color: var(--muted);
+  font-style: italic;
+  line-height: 20px;
+}
+
+.pill-none {
+  padding: 0 8px;
+  border-radius: 9px;
+  background: var(--muted);
+  color: var(--ground);
+  line-height: 20px;
+}
+
+.pill-meter {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.pill-meter i {
+  width: 12px;
+  height: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+}
+
+.pill-meter i.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
