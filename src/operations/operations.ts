@@ -134,7 +134,7 @@ import {
   type WriteError,
 } from './types.js';
 
-export const setCareerDirectionSchema = z
+const setCareerDirectionSchema = z
   .object({
     op: z.literal('set_career_direction'),
     data: z
@@ -144,8 +144,6 @@ export const setCareerDirectionSchema = z
       .strict(),
   })
   .strict();
-
-export type SetCareerDirectionChange = z.infer<typeof setCareerDirectionSchema>;
 
 /**
  * Declares the writer envelope for every surface. The checks below stay hand-written

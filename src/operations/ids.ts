@@ -50,10 +50,6 @@ export function idInputSchema(kind: IdKind, message?: string) {
   return z.union([recordIdSchema(kind, message), refInputSchema]);
 }
 
-export function recordIdPattern(kind: IdKind): RegExp {
-  return ID_PATTERNS[kind];
-}
-
 export function parseRecordId(kind: IdKind, text: string): number | undefined {
   const match = ID_PATTERNS[kind].exec(text);
   return match ? Number(match[1]) : undefined;
