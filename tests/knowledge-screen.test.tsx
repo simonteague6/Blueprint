@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
+import { renderKnowledgeScreen } from './fixtures/knowledge-screen.js';
 import { createFakeKnowledgeClient } from './fixtures/knowledge-client.js';
 
 afterEach(cleanup);
@@ -17,7 +17,7 @@ describe('knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'none' },
       { id: 'topic_3', name: 'Rust', parentId: null, proficiency: null },
     ]);
-    const { container } = render(<KnowledgeScreen client={client} />);
+    const { container } = renderKnowledgeScreen(client);
 
     expect(await screen.findByText('Python')).toBeTruthy();
     expect(screen.queryByText('Decorators')).toBeNull();
@@ -33,7 +33,7 @@ describe('knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
       { id: 'topic_3', name: 'lru_cache', parentId: 'topic_2', proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     expect(await screen.findByText('Decorators')).toBeTruthy();
@@ -51,7 +51,7 @@ describe('knowledge screen', () => {
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     expect(await screen.findByText('Decorators')).toBeTruthy();
@@ -65,7 +65,7 @@ describe('knowledge screen', () => {
       { id: 'topic_2', name: 'C', parentId: null, proficiency: 'none' },
       { id: 'topic_3', name: 'Go', parentId: null, proficiency: 'beginner' },
     ]);
-    const { container } = render(<KnowledgeScreen client={client} />);
+    const { container } = renderKnowledgeScreen(client);
 
     await screen.findByText('Rust');
 
@@ -84,7 +84,7 @@ describe('knowledge screen', () => {
 
   it('adds a top-level topic and keeps it after the tab is reopened', async () => {
     const client = createFakeKnowledgeClient([]);
-    const first = render(<KnowledgeScreen client={client} />);
+    const first = renderKnowledgeScreen(client);
 
     await screen.findByText('No topics yet.');
     fireEvent.change(screen.getByLabelText('New topic'), { target: { value: 'Rust' } });
@@ -96,7 +96,7 @@ describe('knowledge screen', () => {
     ]);
 
     first.unmount();
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
     expect(await screen.findByText('Rust')).toBeTruthy();
   });
 
@@ -104,7 +104,7 @@ describe('knowledge screen', () => {
     const client = createFakeKnowledgeClient([
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
 
@@ -127,7 +127,7 @@ describe('knowledge screen', () => {
     const client = createFakeKnowledgeClient([
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
     const input = await screen.findByLabelText('Name');
@@ -151,7 +151,7 @@ describe('knowledge screen', () => {
       { id: 'topic_2', name: 'Interfaces', parentId: 'topic_1', proficiency: null },
       { id: 'topic_3', name: 'Generics', parentId: 'topic_1', proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Java' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Interfaces' }));
@@ -184,7 +184,7 @@ describe('knowledge screen', () => {
       { id: 'topic_3', name: 'Python', parentId: null, proficiency: null },
       { id: 'topic_4', name: 'Interfaces', parentId: 'topic_3', proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Java' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Interfaces' }));
@@ -206,7 +206,7 @@ describe('knowledge screen', () => {
       { id: 'topic_3', name: 'Python', parentId: null, proficiency: null },
       { id: 'topic_4', name: 'Interfaces', parentId: 'topic_3', proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Java' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Interfaces' }));
@@ -222,11 +222,31 @@ describe('knowledge screen', () => {
     ).toBe(true);
   });
 
+  it('resets the name field when opening another topic with the same name', async () => {
+    const client = createFakeKnowledgeClient([
+      { id: 'topic_1', name: 'Java', parentId: null, proficiency: null },
+      { id: 'topic_2', name: 'Interfaces', parentId: 'topic_1', proficiency: null },
+      { id: 'topic_3', name: 'Python', parentId: null, proficiency: null },
+      { id: 'topic_4', name: 'Interfaces', parentId: 'topic_3', proficiency: null },
+    ]);
+    renderKnowledgeScreen(client);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Java' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Interfaces' }));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Scratch' } });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Interfaces also exists under Python' }),
+    );
+
+    await screen.findByRole('heading', { name: 'Interfaces' });
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Interfaces');
+  });
+
   it('adds a subtopic under the edited topic and expands it in the outline', async () => {
     const client = createFakeKnowledgeClient([
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
     fireEvent.change(await screen.findByLabelText('New subtopic'), {
@@ -251,7 +271,7 @@ describe('knowledge screen', () => {
     const client = createFakeKnowledgeClient([
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
     const input = (await screen.findByLabelText('Name')) as HTMLInputElement;
@@ -290,7 +310,7 @@ describe('knowledge screen', () => {
       { id: 'topic_3', name: 'Python', parentId: null, proficiency: null },
       { id: 'topic_4', name: 'Interfaces', parentId: 'topic_3', proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Java' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Generics' }));
@@ -309,7 +329,7 @@ describe('knowledge screen', () => {
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: null },
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
     client.refuseNext({
@@ -332,7 +352,7 @@ describe('knowledge screen', () => {
 
   it('shows one quiet line when the dataset has no topics', async () => {
     const client = createFakeKnowledgeClient([]);
-    const { container } = render(<KnowledgeScreen client={client} />);
+    const { container } = renderKnowledgeScreen(client);
 
     expect(await screen.findByText('No topics yet.')).toBeTruthy();
     expect(container.querySelector('ul.outline')).toBeNull();

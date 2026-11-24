@@ -1,46 +1,31 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { TopicItem, TopicSummary } from '../../operations/types.js';
-import type { KnowledgeClient } from './client.js';
-import { entriesOf, messageOf, moveTopic, readOutline, summariesOf } from './store.js';
+import { messageOf, type TopicStore } from './topics.js';
+import { useTopics } from './useTopics.js';
 import './knowledge.css';
 
 export interface MoveControlProps {
-  client: KnowledgeClient;
-  topic: TopicItem;
-  onMoved: (parent: TopicSummary | null) => Promise<void>;
+  store: TopicStore;
 }
 
-export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
-  const [parentId, setParentId] = useState(topic.parent?.id ?? '');
-  const [candidates, setCandidates] = useState<TopicSummary[]>();
-  const [loadError, setLoadError] = useState<string>();
+export function MoveControl({ store }: MoveControlProps) {
+  const state = useTopics(store);
+  const open = state.open;
+  const read = open?.read;
+  const currentParentId = read?.item.parent?.id ?? '';
+  const [parentId, setParentId] = useState(currentParentId);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    let active = true;
-    setCandidates(undefined);
-    setLoadError(undefined);
-    readOutline(client)
-      .then((outline) => {
-        if (active) setCandidates(summariesOf(entriesOf(outline.topics)));
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        setCandidates([]);
-        setLoadError(messageOf(cause));
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, topic.id]);
+    setParentId(currentParentId);
+  }, [currentParentId]);
 
-  // The editor reloads the moved topic, so follow its new parent and refresh stale paths.
-  useEffect(() => {
-    setParentId(topic.parent?.id ?? '');
-  }, [topic.parent?.id]);
+  if (open === undefined || read === undefined) return null;
 
-  const options = (candidates ?? []).filter((candidate) => candidate.id !== topic.id);
-  const parent = topic.parent;
+  const topicId = open.id;
+  const candidates =
+    state.tree === undefined ? (state.error === undefined ? undefined : []) : store.allSummaries();
+  const options = (candidates ?? []).filter((candidate) => candidate.id !== open.id);
+  const parent = read.item.parent;
   if (parent && !options.some((option) => option.id === parent.id)) {
     options.push({
       id: parent.id,
@@ -61,14 +46,10 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
     }
     setError(undefined);
     try {
-      const result = await moveTopic(client, topic.id, target?.id ?? null);
+      const result = await store.move(topicId, target?.id ?? null);
       if (!result.applied) {
         setError(result.errors[0]?.message ?? 'Could not move the topic.');
-        return;
       }
-      await onMoved(target ?? null);
-      const outline = await readOutline(client);
-      setCandidates(summariesOf(entriesOf(outline.topics)));
     } catch (cause) {
       setError(messageOf(cause));
     }
@@ -77,9 +58,9 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
   return (
     <section className="editor-section" aria-label="Parent topic">
       <h3>Parent topic</h3>
-      {loadError ? (
+      {state.tree === undefined && state.error ? (
         <p className="knowledge-error" role="alert">
-          Could not load parent topics: {loadError}
+          Could not load parent topics: {state.error}
         </p>
       ) : null}
       {candidates === undefined ? (

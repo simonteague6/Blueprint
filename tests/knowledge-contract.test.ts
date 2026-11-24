@@ -2,23 +2,18 @@ import { rm } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import type { KnowledgeClient } from '../src/ui/knowledge/client.js';
 import { createHttpKnowledgeClient } from '../src/ui/knowledge/client.js';
-import {
-  addRootTopic,
-  addSubtopic,
-  deleteBranch,
-  moveTopic,
-  readOutline,
-  renameTopic,
-  setProficiency,
-} from '../src/ui/knowledge/store.js';
+import { createTopicStore, type TopicStore } from '../src/ui/knowledge/topics.js';
 import { startServe, type ServeProcess } from './harness.js';
 
 let serve: ServeProcess;
 let client: KnowledgeClient;
+let store: TopicStore;
 
 beforeAll(async () => {
   serve = await startServe();
   client = createHttpKnowledgeClient((input, init) => serve.fetch(String(input), init));
+  store = createTopicStore(client);
+  await store.load();
 });
 
 afterAll(async () => {
@@ -39,20 +34,21 @@ async function outlineOf() {
 }
 
 async function rootTopic(name: string): Promise<string> {
-  const result = await addRootTopic(client, name);
+  const result = await store.addRoot(name);
   if (!result.applied) throw new Error(`Could not create ${name}`);
   return result.results[0]?.id ?? '';
 }
 
 async function subtopic(parentId: string, name: string): Promise<string> {
-  const result = await addSubtopic(client, parentId, name, await coveringRead(parentId));
+  await store.openTopic(parentId);
+  const result = await store.addSubtopic(name);
   if (!result.applied) throw new Error(`Could not create ${name}`);
   return result.results[0]?.id ?? '';
 }
 
 describe('knowledge writes against the real app', () => {
   it('accepts a new root topic and shows it in the outline', async () => {
-    const result = await addRootTopic(client, 'Contract root');
+    const result = await store.addRoot('Contract root');
     expect(result.applied).toBe(true);
     if (!result.applied) return;
 
@@ -66,12 +62,8 @@ describe('knowledge writes against the real app', () => {
 
   it('accepts a subtopic using the editor covering read', async () => {
     const parentId = await rootTopic('Contract subtopic parent');
-    const result = await addSubtopic(
-      client,
-      parentId,
-      'Contract subtopic child',
-      await coveringRead(parentId),
-    );
+    await store.openTopic(parentId);
+    const result = await store.addSubtopic('Contract subtopic child');
     expect(result.applied).toBe(true);
 
     expect(
@@ -81,7 +73,8 @@ describe('knowledge writes against the real app', () => {
 
   it('accepts a rename using the editor covering read', async () => {
     const id = await rootTopic('Contract rename before');
-    const result = await renameTopic(client, id, 'Contract rename after', await coveringRead(id));
+    await store.openTopic(id);
+    const result = await store.rename('Contract rename after');
     expect(result.applied).toBe(true);
 
     expect((await coveringRead(id)).item.name).toBe('Contract rename after');
@@ -89,11 +82,12 @@ describe('knowledge writes against the real app', () => {
 
   it('accepts ratings including clearing', async () => {
     const id = await rootTopic('Contract rating');
-    const rated = await setProficiency(client, id, 'advanced', await coveringRead(id));
+    await store.openTopic(id);
+    const rated = await store.rate('advanced');
     expect(rated.applied).toBe(true);
     expect((await coveringRead(id)).item.proficiency).toBe('advanced');
 
-    const cleared = await setProficiency(client, id, null, await coveringRead(id));
+    const cleared = await store.rate(null);
     expect(cleared.applied).toBe(true);
     expect((await coveringRead(id)).item.proficiency).toBeNull();
   });
@@ -101,14 +95,14 @@ describe('knowledge writes against the real app', () => {
   it('moves under a parent and back to top level', async () => {
     const parentId = await rootTopic('Contract move parent');
     const movingId = await rootTopic('Contract move child');
-    const moved = await moveTopic(client, movingId, parentId);
+    const moved = await store.move(movingId, parentId);
     expect(moved.applied).toBe(true);
     expect((await outlineOf()).find((topic) => topic.id === movingId)?.parent).toEqual({
       id: parentId,
       name: 'Contract move parent',
     });
 
-    const promoted = await moveTopic(client, movingId, null);
+    const promoted = await store.move(movingId, null);
     expect(promoted.applied).toBe(true);
     expect((await outlineOf()).find((topic) => topic.id === movingId)?.parent).toBeNull();
   });
@@ -119,7 +113,8 @@ describe('knowledge writes against the real app', () => {
     const grandchildId = await subtopic(childId, 'Contract delete grandchild');
     const keptId = await rootTopic('Contract delete kept');
 
-    const result = await deleteBranch(client, rootId, await readOutline(client));
+    await store.openTopic(rootId);
+    const result = await store.deleteBranch();
     expect(result.applied).toBe(true);
 
     const ids = (await outlineOf()).map((topic) => topic.id);
@@ -245,7 +240,8 @@ describe('knowledge writes against the real app', () => {
     expect(before).toContain(childId);
     expect(before).toContain(grandchildId);
 
-    const accepted = await deleteBranch(client, rootId, await readOutline(client));
+    await store.openTopic(rootId);
+    const accepted = await store.deleteBranch();
     expect(accepted.applied).toBe(true);
     const after = (await outlineOf()).map((topic) => topic.id);
     expect(after).not.toContain(rootId);
@@ -256,7 +252,10 @@ describe('knowledge writes against the real app', () => {
   it('refuses stale evidence with the server message', async () => {
     const id = await rootTopic('Contract stale before');
     const stale = await coveringRead(id);
-    const changed = await renameTopic(client, id, 'Contract stale after', await coveringRead(id));
+    const changed = await client.applyChanges({
+      read_tokens: [(await coveringRead(id)).read_token],
+      changes: [{ op: 'update_topic', id, data: { name: 'Contract stale after' } }],
+    });
     expect(changed.applied).toBe(true);
 
     const result = await client.applyChanges({
@@ -279,7 +278,6 @@ describe('knowledge writes against the real app', () => {
 
   it('surfaces a genuine race as the server message through a store action, without retrying', async () => {
     const id = await rootTopic('Contract race before');
-    const stale = await coveringRead(id);
     const second = createHttpKnowledgeClient((input, init) => serve.fetch(String(input), init));
     let raced = false;
     let writes = 0;
@@ -289,19 +287,21 @@ describe('knowledge writes against the real app', () => {
         writes += 1;
         if (!raced) {
           raced = true;
-          const winner = await renameTopic(
-            second,
-            id,
-            'Contract race winner',
-            await coveringRead(id, second),
-          );
+          const read = await coveringRead(id, second);
+          const winner = await second.applyChanges({
+            read_tokens: [read.read_token],
+            changes: [{ op: 'update_topic', id, data: { name: 'Contract race winner' } }],
+          });
           expect(winner.applied).toBe(true);
         }
         return client.applyChanges(request);
       },
     };
+    const racingStore = createTopicStore(racing);
+    await racingStore.load();
+    await racingStore.openTopic(id);
 
-    const result = await renameTopic(racing, id, 'Contract race loser', stale);
+    const result = await racingStore.rename('Contract race loser');
 
     expect(writes).toBe(1);
     expect(result).toEqual({

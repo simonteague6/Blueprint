@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { KnowledgeClient } from '../src/ui/knowledge/client.js';
-import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
+import { renderKnowledgeScreen } from './fixtures/knowledge-screen.js';
 import type { FakeKnowledgeCall, FakeTopic } from './fixtures/knowledge-client.js';
 import { createFakeKnowledgeClient } from './fixtures/knowledge-client.js';
 
@@ -50,7 +50,7 @@ function writeCalls(client: ReturnType<typeof createFakeKnowledgeClient>) {
 }
 
 async function openGraph(client: KnowledgeClient, waitForName = 'Python') {
-  const view = render(<KnowledgeScreen client={client} />);
+  const view = renderKnowledgeScreen(client);
   fireEvent.click(await screen.findByRole('button', { name: 'Graph' }));
   await screen.findByText(waitForName, { selector: 'text' });
   return view;
@@ -59,7 +59,7 @@ async function openGraph(client: KnowledgeClient, waitForName = 'Python') {
 describe('knowledge graph', () => {
   it('lands on the outline and offers the graph as a second view', async () => {
     const client = createFakeKnowledgeClient(seed);
-    const { container } = render(<KnowledgeScreen client={client} />);
+    const { container } = renderKnowledgeScreen(client);
 
     expect(await screen.findByText('Python', { selector: '.tname' })).toBeTruthy();
     expect(container.querySelector('ul.outline')).toBeTruthy();
@@ -85,14 +85,15 @@ describe('knowledge graph', () => {
 
   it('loads the whole tree from one outline read instead of a parent-by-parent crawl', async () => {
     const client = createFakeKnowledgeClient(seed);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
     await screen.findByText('Python', { selector: '.tname' });
     const before = outlineReads(client.calls).length;
 
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
     await screen.findByText('Python', { selector: 'text' });
 
-    expect(outlineReads(client.calls)).toHaveLength(before + 1);
+    expect(before).toBe(1);
+    expect(outlineReads(client.calls)).toHaveLength(1);
     expect(client.calls.some((call) => call.method === 'listTopics')).toBe(false);
   });
 
@@ -106,7 +107,7 @@ describe('knowledge graph', () => {
       getTopic: (id) => client.getTopic(id),
       applyChanges: (request) => client.applyChanges(request),
     };
-    const { container } = render(<KnowledgeScreen client={failing} />);
+    const { container } = renderKnowledgeScreen(failing);
     fireEvent.click(await screen.findByRole('button', { name: 'Graph' }));
 
     expect(await screen.findByText(/Could not load the graph/)).toBeTruthy();
@@ -308,7 +309,7 @@ describe('knowledge graph', () => {
 
   it('puts the hide toggle beside the view buttons, only in the graph view', async () => {
     const client = createFakeKnowledgeClient(seed);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     expect(await screen.findByRole('button', { name: 'Outline' })).toBeTruthy();
     expect(screen.queryByLabelText('Hide unreported')).toBeNull();

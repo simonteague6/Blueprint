@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
+import { renderKnowledgeScreen } from './fixtures/knowledge-screen.js';
 import {
   createFakeKnowledgeClient,
   type FakeKnowledgeClient,
@@ -15,7 +15,7 @@ const python = (proficiency: FakeTopic['proficiency']): FakeTopic[] => [
 ];
 
 async function openEditor(client: FakeKnowledgeClient) {
-  const view = render(<KnowledgeScreen client={client} />);
+  const view = renderKnowledgeScreen(client);
   fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
   const dialog = await screen.findByRole('complementary');
   return { ...view, dialog };
