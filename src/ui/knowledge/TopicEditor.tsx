@@ -45,7 +45,7 @@ function hintFor(topic: TopicSummary): string {
 }
 
 export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: TopicEditorProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const [loaded, setLoaded] = useState<LoadedTopic>();
   const [loadError, setLoadError] = useState<string>();
   const [name, setName] = useState(topic.name);
@@ -61,12 +61,7 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
   const currentPath = parentPath === '' ? currentName : `${parentPath}/${currentName}`;
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (!dialog.open) dialog.showModal();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
+    panelRef.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -225,14 +220,16 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
   const duplicate = subtopicError?.existing;
 
   return (
-    <dialog
-      ref={dialogRef}
+    <aside
+      ref={panelRef}
       className="topic-editor"
       aria-labelledby="topic-editor-title"
-      onCancel={onClose}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onClose();
+      }}
     >
-      <h2 id="topic-editor-title">Edit {currentName}</h2>
-      <p className="knowledge-muted">{parentPath === '' ? 'Top level' : `Under ${parentPath}`}</p>
+      <h2 id="topic-editor-title">{currentName}</h2>
 
       {loadError ? (
         <p className="knowledge-error" role="alert">
@@ -243,15 +240,16 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
       {loaded ? (
         <>
           <section className="editor-section" aria-label="Rename">
-            <h3>Rename</h3>
             <form className="field-row" onSubmit={submitRename}>
-              <label htmlFor="topic-name">Name</label>
               <input
                 id="topic-name"
+                aria-label="Name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
-              <button type="submit">Save name</button>
+              <button type="submit" className="editor-action">
+                Rename
+              </button>
             </form>
             {renameError ? (
               <div className="knowledge-error" role="alert">
@@ -284,15 +282,16 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
           </section>
 
           <section className="editor-section" aria-label="Add subtopic">
-            <h3>Add subtopic</h3>
             <form className="field-row" onSubmit={submitSubtopic}>
-              <label htmlFor="new-subtopic">New subtopic</label>
               <input
                 id="new-subtopic"
+                aria-label="New subtopic"
                 value={subtopicName}
                 onChange={(event) => setSubtopicName(event.target.value)}
               />
-              <button type="submit">Add subtopic</button>
+              <button type="submit" className="editor-action">
+                Add subtopic
+              </button>
             </form>
             {subtopicError ? (
               <div className="knowledge-error" role="alert">
@@ -345,6 +344,6 @@ export function TopicEditor({ client, topic, onClose, onChanged, onOpenTopic }: 
           Close
         </button>
       </footer>
-    </dialog>
+    </aside>
   );
 }

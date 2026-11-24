@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
 import type { KnowledgeClient } from '../src/ui/knowledge/client.js';
@@ -73,16 +73,18 @@ describe('moving topics in the knowledge screen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Decorators' }));
 
-    fireEvent.change(await screen.findByLabelText('New parent'), { target: { value: 'topic_2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Move topic' }));
+    fireEvent.change(await screen.findByLabelText('Parent'), { target: { value: 'topic_2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
 
-    expect(await screen.findByText('Under Java')).toBeTruthy();
-    expect(topicsOf(client)).toContainEqual({
-      id: 'topic_3',
-      name: 'Decorators',
-      parentId: 'topic_2',
-      proficiency: 'intermediate',
-    });
+    expect((screen.getByLabelText('Parent') as HTMLSelectElement).value).toBe('topic_2');
+    await waitFor(() =>
+      expect(topicsOf(client)).toContainEqual({
+        id: 'topic_3',
+        name: 'Decorators',
+        parentId: 'topic_2',
+        proficiency: 'intermediate',
+      }),
+    );
 
     const write = writes(client);
     expect(write).toHaveLength(1);
@@ -108,16 +110,18 @@ describe('moving topics in the knowledge screen', () => {
     expect(screen.queryByText('Decorators')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'asyncio' }));
 
-    fireEvent.change(await screen.findByLabelText('New parent'), { target: { value: 'topic_2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Move topic' }));
+    fireEvent.change(await screen.findByLabelText('Parent'), { target: { value: 'topic_2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
 
-    expect(await screen.findByText('Under Python/Decorators')).toBeTruthy();
-    expect(topicsOf(client)).toContainEqual({
-      id: 'topic_3',
-      name: 'asyncio',
-      parentId: 'topic_2',
-      proficiency: null,
-    });
+    expect((screen.getByLabelText('Parent') as HTMLSelectElement).value).toBe('topic_2');
+    await waitFor(() =>
+      expect(topicsOf(client)).toContainEqual({
+        id: 'topic_3',
+        name: 'asyncio',
+        parentId: 'topic_2',
+        proficiency: null,
+      }),
+    );
   });
 
   it('keeps the current parent and says so when the move targets cannot load', async () => {
@@ -138,7 +142,7 @@ describe('moving topics in the knowledge screen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Decorators' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('The tree is unavailable.');
-    expect((screen.getByLabelText('New parent') as HTMLSelectElement).value).toBe('topic_1');
+    expect((screen.getByLabelText('Parent') as HTMLSelectElement).value).toBe('topic_1');
     expect(screen.getByRole('option', { name: 'Python' })).toBeTruthy();
   });
 
@@ -152,17 +156,18 @@ describe('moving topics in the knowledge screen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Decorators' }));
 
-    fireEvent.change(await screen.findByLabelText('New parent'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Move topic' }));
+    fireEvent.change(await screen.findByLabelText('Parent'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
 
-    expect(await screen.findByText('Top level', { selector: 'p' })).toBeTruthy();
-    expect((screen.getByLabelText('New parent') as HTMLSelectElement).value).toBe('');
-    expect(topicsOf(client)).toContainEqual({
-      id: 'topic_2',
-      name: 'Decorators',
-      parentId: null,
-      proficiency: 'intermediate',
-    });
+    expect((screen.getByLabelText('Parent') as HTMLSelectElement).value).toBe('');
+    await waitFor(() =>
+      expect(topicsOf(client)).toContainEqual({
+        id: 'topic_2',
+        name: 'Decorators',
+        parentId: null,
+        proficiency: 'intermediate',
+      }),
+    );
 
     const write = writes(client);
     expect(write).toHaveLength(1);
@@ -193,10 +198,10 @@ describe('moving topics in the knowledge screen', () => {
     expect(await screen.findByText('lru_cache', { selector: '.tname' })).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
 
-    fireEvent.change(await screen.findByLabelText('New parent'), { target: { value: 'topic_3' } });
+    fireEvent.change(await screen.findByLabelText('Parent'), { target: { value: 'topic_3' } });
     const cycleMessage = 'A topic cannot be moved under itself or one of its descendants.';
     client.refuseNext({ change_index: 0, code: 'CONFLICT', message: cycleMessage });
-    fireEvent.click(screen.getByRole('button', { name: 'Move topic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(cycleMessage);
     expect(topicsOf(client)).toEqual([
@@ -208,8 +213,7 @@ describe('moving topics in the knowledge screen', () => {
     expect(parentNameOf('Python')).toBeUndefined();
     expect(parentNameOf('Decorators')).toBe('Python');
     expect(parentNameOf('lru_cache')).toBe('Decorators');
-    expect(screen.getByRole('heading', { name: 'Edit Python' })).toBeTruthy();
-    expect(screen.getByText('Top level', { selector: 'p' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Python' })).toBeTruthy();
   });
 
   it('shows the refusal from a drag and leaves everything as it was', async () => {

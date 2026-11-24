@@ -20,7 +20,7 @@ const goBranch: FakeTopic[] = [
 
 async function openEditor(name = 'Go'): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole('button', { name }));
-  return await screen.findByRole('dialog');
+  return await screen.findByRole('complementary');
 }
 
 function writesOf(client: FakeKnowledgeClient) {
@@ -35,7 +35,7 @@ describe('deleting a topic branch', () => {
     render(<KnowledgeScreen client={client} />);
 
     await openEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic and subtopics' }));
 
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(confirm).toHaveBeenCalledWith('Delete Go and 3 subtopics (2 rated)?');
@@ -53,7 +53,7 @@ describe('deleting a topic branch', () => {
     render(<KnowledgeScreen client={client} />);
 
     await openEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic and subtopics' }));
 
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(confirm).toHaveBeenCalledWith('Delete Go and 1 subtopic (0 rated)?');
@@ -78,7 +78,7 @@ describe('deleting a topic branch', () => {
     render(<KnowledgeScreen client={client} />);
 
     await openEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic and subtopics' }));
 
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(confirm).toHaveBeenCalledWith(
@@ -98,11 +98,11 @@ describe('deleting a topic branch', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Go' }));
     expect(await screen.findByText('Syntax')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Go' }));
-    await screen.findByRole('dialog');
+    await screen.findByRole('complementary');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic and subtopics' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
     await waitFor(() => expect(screen.queryByText('Go', { selector: '.tname' })).toBeNull());
     expect(screen.queryByText('Syntax')).toBeNull();
     expect(screen.getByText('Rust', { selector: '.tname' })).toBeTruthy();
@@ -143,17 +143,17 @@ describe('deleting a topic branch', () => {
       code: 'READ_REQUIRED',
       message: 'Read every topic in this branch before deleting it.',
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete topic and subtopics' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Read every topic in this branch before deleting it.');
     expect(writesOf(client)).toHaveLength(1);
     expect(client.topics).toHaveLength(goBranch.length);
-    expect(screen.getByRole('heading', { name: 'Edit Go' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Go' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
     await waitFor(() => expect(screen.queryByText('Go', { selector: '.tname' })).toBeNull());
     expect(client.topics).toEqual([
       { id: 'topic_5', name: 'Rust', parentId: null, proficiency: null },

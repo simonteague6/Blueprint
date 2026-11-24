@@ -17,7 +17,7 @@ const python = (proficiency: FakeTopic['proficiency']): FakeTopic[] => [
 async function openEditor(client: FakeKnowledgeClient) {
   const view = render(<KnowledgeScreen client={client} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('complementary');
   return { ...view, dialog };
 }
 
@@ -71,7 +71,7 @@ describe('knowledge proficiency', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Python' }));
 
-    const reopened = await screen.findByRole('dialog');
+    const reopened = await screen.findByRole('complementary');
     await waitFor(() => {
       expect(
         (within(reopened).getByRole('radio', { name: 'Intermediate' }) as HTMLInputElement).checked,
@@ -96,7 +96,7 @@ describe('knowledge proficiency', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Python' }));
-    const reopened = await screen.findByRole('dialog');
+    const reopened = await screen.findByRole('complementary');
     await waitFor(() => {
       expect(reopened.querySelector('[data-proficiency="none"]')?.textContent).toBe('None');
     });
@@ -122,7 +122,7 @@ describe('knowledge proficiency', () => {
     const { dialog } = await openEditor(client);
 
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Python 3' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save name' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
 
     await waitFor(() => expect(client.topics[0]?.name).toBe('Python 3'));
     expect(client.topics[0]?.proficiency).toBe('advanced');

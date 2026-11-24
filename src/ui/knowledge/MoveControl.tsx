@@ -74,20 +74,20 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
   }
 
   return (
-    <section className="editor-section" aria-label="Move">
-      <h3>Move</h3>
+    <section className="editor-section" aria-label="Parent topic">
+      <h3>Parent topic</h3>
       {loadError ? (
         <p className="knowledge-error" role="alert">
-          Could not load move targets: {loadError}
+          Could not load parent topics: {loadError}
         </p>
       ) : null}
       {candidates === undefined ? (
-        <p className="knowledge-muted">Loading move targets...</p>
+        <p className="knowledge-muted">Loading parent topics...</p>
       ) : (
-        <form className="field-row" onSubmit={submit}>
-          <label htmlFor="topic-parent">New parent</label>
+        <form className="field-row parent-row" onSubmit={submit}>
           <select
             id="topic-parent"
+            aria-label="Parent"
             value={parentId}
             onChange={(event) => setParentId(event.target.value)}
           >
@@ -98,7 +98,7 @@ export function MoveControl({ client, topic, onMoved }: MoveControlProps) {
               </option>
             ))}
           </select>
-          <button type="submit">Move topic</button>
+          <button type="submit">Change</button>
         </form>
       )}
       {error ? (
