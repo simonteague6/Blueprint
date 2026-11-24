@@ -1,6 +1,6 @@
 import type { ApplyChangesRequest } from '../../operations/operations.js';
 import type { ListTopicsRequest } from '../../operations/topics.js';
-import type { ApplyChangesResult, TopicSummary } from '../../operations/types.js';
+import type { ApplyChangesResult, TopicProficiency, TopicSummary } from '../../operations/types.js';
 import type { KnowledgeClient } from './client.js';
 
 export interface TopicRead {
@@ -63,6 +63,19 @@ export function renameTopic(
   return client.applyChanges({
     read_tokens: readTokens,
     changes: [{ op: 'update_topic', id, data: { name } }],
+  });
+}
+
+/** null clears to Unreported; 'none' is an explicit report of no proficiency. */
+export function setProficiency(
+  client: KnowledgeClient,
+  id: string,
+  proficiency: TopicProficiency | null,
+  readTokens: string[],
+): Promise<ApplyChangesResult> {
+  return client.applyChanges({
+    read_tokens: readTokens,
+    changes: [{ op: 'update_topic', id, data: { proficiency } }],
   });
 }
 
