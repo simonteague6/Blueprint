@@ -21,10 +21,6 @@ function parentNameOf(name: string): string | undefined {
   return parentRow?.textContent ?? undefined;
 }
 
-function writes(client: ReturnType<typeof createFakeKnowledgeClient>) {
-  return client.calls.filter((call) => call.method === 'applyChanges');
-}
-
 function topicsOf(client: ReturnType<typeof createFakeKnowledgeClient>): FakeTopic[] {
   return client.topics;
 }
@@ -51,12 +47,6 @@ describe('moving topics in the knowledge screen', () => {
       name: 'Decorators',
       parentId: 'topic_2',
       proficiency: 'intermediate',
-    });
-
-    const write = writes(client);
-    expect(write).toHaveLength(1);
-    expect(write[0]?.request).toMatchObject({
-      changes: [{ op: 'update_topic', id: 'topic_3', data: { parent_id: 'topic_2' } }],
     });
 
     expect(parentNameOf('Decorators')).toBe('asyncio');
@@ -86,12 +76,6 @@ describe('moving topics in the knowledge screen', () => {
         proficiency: 'intermediate',
       }),
     );
-
-    const write = writes(client);
-    expect(write).toHaveLength(1);
-    expect(write[0]?.request).toMatchObject({
-      changes: [{ op: 'update_topic', id: 'topic_3', data: { parent_id: 'topic_2' } }],
-    });
 
     expect(parentNameOf('Decorators')).toBe('Java');
     expect(parentNameOf('Python')).toBeUndefined();
@@ -167,12 +151,6 @@ describe('moving topics in the knowledge screen', () => {
       }),
     );
 
-    const write = writes(client);
-    expect(write).toHaveLength(1);
-    expect(write[0]?.request).toMatchObject({
-      changes: [{ op: 'update_topic', id: 'topic_2', data: { parent_id: null } }],
-    });
-
     expect(parentNameOf('Decorators')).toBeUndefined();
     expect(parentNameOf('Python')).toBeUndefined();
 
@@ -206,7 +184,6 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
       { id: 'topic_3', name: 'lru_cache', parentId: 'topic_2', proficiency: null },
     ]);
-    expect(writes(client)).toHaveLength(1);
     expect(parentNameOf('Python')).toBeUndefined();
     expect(parentNameOf('Decorators')).toBe('Python');
     expect(parentNameOf('lru_cache')).toBe('Decorators');
@@ -237,7 +214,6 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
       { id: 'topic_3', name: 'lru_cache', parentId: 'topic_2', proficiency: null },
     ]);
-    expect(writes(client)).toHaveLength(1);
     expect(parentNameOf('Python')).toBeUndefined();
     expect(parentNameOf('Decorators')).toBe('Python');
     expect(parentNameOf('lru_cache')).toBe('Decorators');

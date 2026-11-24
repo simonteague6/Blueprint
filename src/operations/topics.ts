@@ -362,7 +362,7 @@ export function getTopicOutline(
   db: TopicsDatabase,
   context: ReadTokenContext,
 ): ReadResult<TopicOutlineItem> {
-  const rows = loadTopicRows(db);
+  const rows = loadOutlineRows(db);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const linked = db
     .select({
@@ -415,6 +415,19 @@ export function getTopicOutline(
 }
 
 function loadTopicRows(db: TopicsDatabase): TopicRow[] {
+  return db
+    .select({
+      id: topics.id,
+      parentId: topics.parentId,
+      name: topics.name,
+      proficiency: topics.proficiency,
+      revision: topics.revision,
+    })
+    .from(topics)
+    .all();
+}
+
+function loadOutlineRows(db: TopicsDatabase): TopicRow[] {
   return db
     .select({
       id: topics.id,
