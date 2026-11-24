@@ -9,18 +9,18 @@
   font-weight: 600;
 }
 
-.add-topic {
+.field-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.add-topic label {
+.field-row label {
   color: var(--muted);
   font-size: 13px;
 }
 
-.add-topic input {
+.field-row input {
   flex: 1;
   min-width: 0;
   height: 32px;
@@ -31,7 +31,7 @@
   color: var(--text);
 }
 
-.add-topic button {
+.field-row button {
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
@@ -40,7 +40,7 @@
   color: var(--text);
 }
 
-.add-topic button:hover {
+.field-row button:hover {
   border-color: var(--accent);
 }
 
@@ -101,9 +101,18 @@
 
 .tname {
   overflow: hidden;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
   font-weight: 500;
+  text-align: left;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.tname:hover {
+  color: var(--accent);
 }
 
 .outline ul .tname {
@@ -150,4 +159,71 @@
 .pill-meter i.on {
   border-color: var(--accent);
   background: var(--accent);
+}
+
+.knowledge-muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.topic-editor {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.topic-editor::backdrop {
+  background: rgb(4 16 32 / 65%);
+}
+
+.topic-editor h2 {
+  margin-bottom: 18px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.editor-section {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.editor-section h3 {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.editor-hints {
+  display: grid;
+  gap: 4px;
+}
+
+.editor-link {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  text-align: left;
+  text-decoration: underline;
+}
+
+.editor-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.editor-footer button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
 }
