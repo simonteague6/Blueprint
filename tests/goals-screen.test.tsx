@@ -1,11 +1,29 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import type { GoalItem } from '../src/operations/types.js';
+import type { GoalFields, GoalItem } from '../src/operations/types.js';
 import { GoalsScreen } from '../src/ui/goals/GoalsScreen.js';
 import { createFakeGoalsClient } from './fixtures/goals-client.js';
 
 afterEach(cleanup);
+
+const FIELD_LABELS: Record<keyof GoalFields, string> = {
+  title: 'Title',
+  specific: 'Specific outcome',
+  measurable: 'Measurable success',
+  achievable: 'Achievable scope',
+  relevant: 'Relevance',
+  target_timeframe: 'Target timeframe',
+};
+
+const newGoal: GoalFields = {
+  title: 'Build a production backend',
+  specific: 'Ship a REST API with auth and a database',
+  measurable: 'It serves a deployed app I built end to end',
+  achievable: 'Evenings and weekends this term',
+  relevant: 'Backend roles are the direction I am testing',
+  target_timeframe: 'By the end of spring term',
+};
 
 const backendGoal: GoalItem = {
   id: 'goal_1',
@@ -38,7 +56,23 @@ const readingGoal: GoalItem = {
 };
 
 function goalToggle(title: string) {
-  return screen.getByRole('button', { name: new RegExp(title) });
+  return screen.getByRole('button', { name: new RegExp(`^${title}`) });
+}
+
+function editButton(title: string) {
+  return screen.getByRole('button', { name: `Edit ${title}` });
+}
+
+function fillFields(values: Partial<GoalFields>) {
+  for (const [field, value] of Object.entries(values) as Array<[keyof GoalFields, string]>) {
+    fireEvent.change(screen.getByLabelText(FIELD_LABELS[field]), { target: { value } });
+  }
+}
+
+function savedWrite(client: ReturnType<typeof createFakeGoalsClient>) {
+  const write = client.calls.find((call) => call.method === 'applyChanges');
+  if (write?.method !== 'applyChanges') throw new Error('No write was made.');
+  return write.request;
 }
 
 describe('goals screen', () => {
@@ -272,10 +306,208 @@ describe('goals screen', () => {
 
   it('shows one quiet line when the dataset has no goals', async () => {
     const client = createFakeGoalsClient([]);
-    const { container } = render(<GoalsScreen client={client} />);
+    render(<GoalsScreen client={client} />);
 
     expect(await screen.findByText('No goals yet')).toBeTruthy();
-    expect(container.querySelector('.goal-sheet-list')).toBeNull();
+    expect(screen.getByRole('button', { name: '+ New goal' })).toBeTruthy();
     expect(client.calls[0]).toEqual({ method: 'listGoals', request: {} });
+  });
+
+  it('opens a blank create form from + New goal with labels and bounds', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+
+    for (const label of Object.values(FIELD_LABELS)) {
+      const input = screen.getByLabelText(label) as HTMLInputElement;
+      expect(input.value).toBe('');
+    }
+    expect(screen.getByText('140')).toBeTruthy();
+    expect(screen.getAllByText('280')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  });
+
+  it('opens the shared edit form prefilled from the expanded sheet', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(editButton('Ship the backend'));
+
+    for (const [field, label] of Object.entries(FIELD_LABELS) as Array<
+      [keyof GoalFields, string]
+    >) {
+      expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe(backendGoal[field]);
+    }
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  });
+
+  it('creates a goal through one shared write and adds it as a sheet', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    fillFields({
+      ...newGoal,
+      title: '  Build a production backend  ',
+      specific: '  Ship a REST API with auth and a database  ',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Build a production backend')).toBeTruthy();
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(savedWrite(client)).toEqual({
+      read_tokens: [],
+      changes: [{ op: 'create_goal', data: newGoal }],
+    });
+    expect(client.goals).toHaveLength(2);
+    expect(client.goals[1]?.title).toBe('Build a production backend');
+  });
+
+  it('edits through the read token and sends only the changed fields', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(editButton('Ship the backend'));
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Ship the backend v2' },
+    });
+    fireEvent.change(screen.getByLabelText('Specific outcome'), {
+      target: { value: 'Ship the API and the database.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Ship the backend v2')).toBeTruthy();
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(savedWrite(client)).toEqual({
+      read_tokens: [expect.any(String)],
+      changes: [
+        {
+          op: 'update_goal',
+          id: 'goal_1',
+          data: {
+            title: 'Ship the backend v2',
+            specific: 'Ship the API and the database.',
+          },
+        },
+      ],
+    });
+    expect(screen.queryByText('Build and deploy the persistence layer.')).toBeNull();
+    expect(screen.getByText('Ship the API and the database.')).toBeTruthy();
+  });
+
+  it('refuses an incomplete save with errors on exactly the failing fields', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    fillFields({ title: 'Only a title' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    for (const field of [
+      'specific',
+      'measurable',
+      'achievable',
+      'relevant',
+      'target_timeframe',
+    ] as const) {
+      expect(screen.getByText(`${FIELD_LABELS[field]} is required.`)).toBeTruthy();
+    }
+    expect(screen.queryByText('Title is required.')).toBeNull();
+    expect(client.calls.some((call) => call.method === 'applyChanges')).toBe(false);
+    expect(screen.getByLabelText('Title')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByText('Title is required.')).toBeTruthy();
+    expect(client.calls.some((call) => call.method === 'applyChanges')).toBe(false);
+  });
+
+  it('shows counters only within 20 characters of each bound', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'x'.repeat(119) } });
+    expect(screen.queryByText('119/140')).toBeNull();
+    fireEvent.change(title, { target: { value: 'x'.repeat(120) } });
+    expect(screen.getByText('120/140')).toBeTruthy();
+    fireEvent.change(title, { target: { value: 'x'.repeat(140) } });
+    expect(screen.getByText('140/140')).toBeTruthy();
+
+    const specific = screen.getByLabelText('Specific outcome');
+    fireEvent.change(specific, { target: { value: 'y'.repeat(259) } });
+    expect(screen.queryByText('259/280')).toBeNull();
+    fireEvent.change(specific, { target: { value: 'y'.repeat(260) } });
+    expect(screen.getByText('260/280')).toBeTruthy();
+    fireEvent.change(specific, { target: { value: 'y'.repeat(280) } });
+    expect(screen.getByText('280/280')).toBeTruthy();
+  });
+
+  it('surfaces a write refusal and leaves the form open with the old goal', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    client.refuseNextWrite({
+      code: 'STALE_READ',
+      message: 'This goal changed since you read it. Read it again before retrying.',
+    });
+    fireEvent.click(editButton('Ship the backend'));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Stale edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('This goal changed since you read it.');
+    expect(screen.getByLabelText('Title')).toBeTruthy();
+    expect(screen.getByText('Ship the backend')).toBeTruthy();
+    expect(screen.queryByText('Stale edit')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(editButton('Ship the backend'));
+
+    expect(client.calls.filter((call) => call.method === 'getGoal')).toHaveLength(2);
+    expect(((await screen.findByLabelText('Title')) as HTMLInputElement).value).toBe(
+      'Ship the backend',
+    );
+  });
+
+  it('discards edit and create drafts completely on Cancel', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(editButton('Ship the backend'));
+    fireEvent.click(goalToggle('Ship the backend'));
+    expect(screen.getByLabelText('Title')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Discarded edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(screen.getByText('Ship the backend')).toBeTruthy();
+    expect(screen.queryByText('Discarded edit')).toBeNull();
+
+    fireEvent.click(editButton('Ship the backend'));
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Ship the backend');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Discarded create' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByText('Discarded create')).toBeNull();
+    expect(screen.getByRole('button', { name: '+ New goal' })).toBeTruthy();
+    expect(client.calls.some((call) => call.method === 'applyChanges')).toBe(false);
   });
 });

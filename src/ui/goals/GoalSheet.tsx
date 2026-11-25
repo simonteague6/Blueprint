@@ -5,6 +5,7 @@ import type {
   GoalFields,
   GoalItem,
 } from '../../operations/types.js';
+import { GoalForm } from './GoalForm.js';
 
 const SMART_COMPONENTS: Array<[keyof GoalFields, string]> = [
   ['specific', 'Specific outcome'],
@@ -36,7 +37,12 @@ interface GoalSheetProps {
   goal: GoalItem;
   expanded: boolean;
   selectedCommitmentId?: string;
+  editing: boolean;
+  canEdit: boolean;
   onToggle: () => void;
+  onEdit: () => void;
+  onSave: (values: GoalFields) => Promise<string | undefined>;
+  onCancel: () => void;
   onSelectCommitment: (commitment: GoalCommitmentReference) => void;
 }
 
@@ -44,7 +50,12 @@ export function GoalSheet({
   goal,
   expanded,
   selectedCommitmentId,
+  editing,
+  canEdit,
   onToggle,
+  onEdit,
+  onSave,
+  onCancel,
   onSelectCommitment,
 }: GoalSheetProps) {
   const bodyId = `goal-body-${goal.id}`;
@@ -74,14 +85,32 @@ export function GoalSheet({
 
         <div id={bodyId}>
           {expanded ? (
-            <dl className="smart">
-              {SMART_COMPONENTS.map(([field, label]) => (
-                <div className="smart-row" key={field}>
-                  <dt>{label}</dt>
-                  <dd>{goal[field]}</dd>
-                </div>
-              ))}
-            </dl>
+            editing ? (
+              <GoalForm initial={goal} onSave={onSave} onCancel={onCancel} />
+            ) : (
+              <>
+                {canEdit ? (
+                  <div className="goal-sheet-tools">
+                    <button
+                      type="button"
+                      className="goal-edit"
+                      aria-label={`Edit ${goal.title}`}
+                      onClick={onEdit}
+                    >
+                      ✎
+                    </button>
+                  </div>
+                ) : null}
+                <dl className="smart">
+                  {SMART_COMPONENTS.map(([field, label]) => (
+                    <div className="smart-row" key={field}>
+                      <dt>{label}</dt>
+                      <dd>{goal[field]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            )
           ) : (
             <p className="goal-success">
               <span>Success</span> {goal.measurable}
