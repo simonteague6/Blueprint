@@ -23,6 +23,17 @@ function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
+/** The one confirmation, with the count following the goal's actual links. */
+function deleteConfirmation(goal: GoalItem): string {
+  const links = goal.commitments.length;
+  if (links === 0) return `Delete "${goal.title}"? It has no commitment links.`;
+  const effect =
+    links === 1
+      ? 'Its 1 commitment link is removed.'
+      : `Its ${links} commitment links are removed.`;
+  return `Delete "${goal.title}"? ${effect} The commitments themselves are kept.`;
+}
+
 export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
   const [state, setState] = useState<GoalsState>({ status: 'loading' });
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -131,6 +142,54 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
     return undefined;
   }
 
+  async function deleteGoal(goal: GoalItem) {
+    if (!window.confirm(deleteConfirmation(goal))) return;
+    setActionError(undefined);
+
+    try {
+      let token = tokens.get(goal.id);
+      if (token === undefined) {
+        const read = await client.getGoal(goal.id);
+        if ('error' in read) throw new Error(read.error.message);
+        token = read.read_token;
+        setTokens((current) => new Map(current).set(goal.id, read.read_token));
+      }
+
+      const result = await client.applyChanges({
+        read_tokens: [token],
+        changes: [{ op: 'delete_goal', id: goal.id }],
+      });
+      if (!result.applied) {
+        // The evidence may no longer match; a retry rereads the goal first.
+        setTokens((current) => {
+          const next = new Map(current);
+          next.delete(goal.id);
+          return next;
+        });
+        setActionError(result.errors[0]?.message ?? 'Could not delete the goal.');
+        return;
+      }
+
+      setState((current) =>
+        current.status === 'ready'
+          ? { ...current, goals: current.goals.filter((item) => item.id !== goal.id) }
+          : current,
+      );
+      setTokens((current) => {
+        const next = new Map(current);
+        next.delete(goal.id);
+        return next;
+      });
+      setExpanded((current) => {
+        const next = new Set(current);
+        next.delete(goal.id);
+        return next;
+      });
+    } catch (cause) {
+      setActionError(messageOf(cause));
+    }
+  }
+
   async function updateGoal(id: string, values: GoalFields): Promise<string | undefined> {
     if (state.status !== 'ready') return 'The goals are not loaded.';
     const current = state.goals.find((goal) => goal.id === id);
@@ -220,6 +279,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
                   onEdit={() => void startEdit(goal)}
                   onSave={save}
                   onCancel={() => setForm(undefined)}
+                  onDelete={() => void deleteGoal(goal)}
                   onSelectCommitment={select}
                 />
               );

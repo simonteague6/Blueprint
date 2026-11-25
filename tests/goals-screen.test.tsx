@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { GoalFields, GoalItem } from '../src/operations/types.js';
 import { GoalsScreen } from '../src/ui/goals/GoalsScreen.js';
 import { createFakeGoalsClient } from './fixtures/goals-client.js';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const FIELD_LABELS: Record<keyof GoalFields, string> = {
   title: 'Title',
@@ -481,6 +484,154 @@ describe('goals screen', () => {
     expect(((await screen.findByLabelText('Title')) as HTMLInputElement).value).toBe(
       'Ship the backend',
     );
+  });
+
+  it('deletes an unlinked goal after one native confirm and without a reload', async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    const client = createFakeGoalsClient([readingGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Read deeply');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith('Delete "Read deeply"? It has no commitment links.');
+    expect(await screen.findByText('No goals yet')).toBeTruthy();
+    expect(screen.queryByText('Read deeply')).toBeNull();
+    expect(client.goals).toEqual([]);
+    expect(savedWrite(client)).toEqual({
+      read_tokens: [expect.any(String)],
+      changes: [{ op: 'delete_goal', id: 'goal_2' }],
+    });
+  });
+
+  it('states the singular link effect and keeps the linked commitment', async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }));
+
+    expect(confirm).toHaveBeenCalledWith(
+      'Delete "Ship the backend"? Its 1 commitment link is removed. The commitments themselves are kept.',
+    );
+    expect(await screen.findByText('No goals yet')).toBeTruthy();
+    expect(screen.queryByText('Ship the backend')).toBeNull();
+    expect(client.goals).toEqual([]);
+    expect(client.commitments).toEqual([
+      {
+        id: 'commitment_1',
+        title: 'Data Structures',
+        type: 'university_course',
+        course_code: 'CS 2124',
+        state: 'active',
+        goal_ids: [],
+        revision: 1,
+      },
+    ]);
+  });
+
+  it('states the plural link effect and keeps every linked commitment', async () => {
+    const sharedReading = {
+      id: 'commitment_2',
+      title: 'Read SICP',
+      type: 'reading' as const,
+      course_code: null,
+      state: 'planned' as const,
+    };
+    const backendRecord: GoalItem = {
+      ...backendGoal,
+      title: 'Build a production-ready backend',
+      commitments: [backendGoal.commitments[0]!, sharedReading],
+    };
+    const readingRecord: GoalItem = {
+      ...readingGoal,
+      commitments: [sharedReading],
+    };
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    const client = createFakeGoalsClient([backendRecord, readingRecord]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Build a production-ready backend');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }));
+
+    const expected =
+      'Delete "Build a production-ready backend"? Its 2 commitment links are removed. The commitments themselves are kept.';
+    expect(confirm).toHaveBeenCalledWith(expected);
+    await waitFor(() => expect(screen.queryByText('Build a production-ready backend')).toBeNull());
+    expect(screen.getByText('Read deeply')).toBeTruthy();
+    expect(client.goals.map((goal) => goal.id)).toEqual(['goal_2']);
+    expect(client.commitments).toEqual([
+      {
+        id: 'commitment_1',
+        title: 'Data Structures',
+        type: 'university_course',
+        course_code: 'CS 2124',
+        state: 'active',
+        goal_ids: [],
+        revision: 1,
+      },
+      { ...sharedReading, goal_ids: ['goal_2'], revision: 1 },
+    ]);
+  });
+
+  it('writes nothing when the delete confirm is cancelled', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Ship the backend')).toBeTruthy();
+    expect(screen.getByText('Build and deploy the persistence layer.')).toBeTruthy();
+    expect(client.calls.some((call) => call.method === 'applyChanges')).toBe(false);
+    expect(client.goals).toHaveLength(1);
+    expect(client.commitments[0]?.goal_ids).toEqual(['goal_1']);
+  });
+
+  it('hides the delete link while the sheet is in edit mode', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(editButton('Ship the backend'));
+
+    expect(screen.queryByRole('button', { name: 'Delete goal' })).toBeNull();
+  });
+
+  it('keeps the sheet and rereads before retrying a refused delete', async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    client.refuseNextWrite({
+      code: 'STALE_READ',
+      message: 'This goal changed since you read it. Read it again before retrying.',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'This goal changed since you read it.',
+    );
+    expect(screen.getByText('Ship the backend')).toBeTruthy();
+    expect(client.goals).toHaveLength(1);
+    expect(client.calls.filter((call) => call.method === 'getGoal')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }));
+
+    expect(await screen.findByText('No goals yet')).toBeTruthy();
+    expect(client.goals).toEqual([]);
+    expect(client.calls.filter((call) => call.method === 'getGoal')).toHaveLength(2);
+    expect(client.calls.filter((call) => call.method === 'applyChanges')).toHaveLength(2);
   });
 
   it('discards edit and create drafts completely on Cancel', async () => {
