@@ -8,6 +8,7 @@ import type {
   GoalFields,
   GoalItem,
   GoalSummary,
+  GoalCommitmentReference,
   ListResult,
   ReadResult,
   WriteError,
@@ -22,16 +23,26 @@ export interface FakeGoalsCall {
 type FakeChange =
   | { op: 'create_goal'; ref?: string; data: GoalFields }
   | { op: 'update_goal'; id: string; data: Partial<GoalFields> }
+  | { op: 'delete_goal'; id: string }
   | { op: 'set_career_direction'; data: { text: string | null } };
+
+/** One commitment row as the fake keeps it, with the goal links around it. */
+export interface FakeCommitment extends GoalCommitmentReference {
+  goal_ids: string[];
+  revision: number;
+}
 
 /**
  * A stand-in for the goals client built for rendering tests. Reads issue tokens
  * that its writer checks, so edit freshness and refusals behave like the server.
- * It does not page, validate field bounds, or run the delete cascade.
+ * Deleting a goal removes its links from the commitment state and bumps those
+ * commitments' revisions. It does not page or validate field bounds.
  */
 export interface FakeGoalsClient extends GoalsClient {
   /** The live seed. Assertions may read it; tests should not mutate it. */
   readonly goals: GoalItem[];
+  /** Commitments derived from the seed, kept across goal deletion. */
+  readonly commitments: FakeCommitment[];
   /** The live direction text, which writes replace and clearing nulls. */
   readonly direction: string | null;
   readonly calls: FakeGoalsCall[];
@@ -50,11 +61,29 @@ function copyGoal(goal: GoalItem): GoalItem {
   };
 }
 
+/** One commitment per ID, with every goal the seed links it to. */
+function seedCommitments(goals: readonly GoalItem[]): FakeCommitment[] {
+  const byId = new Map<string, FakeCommitment>();
+  for (const goal of goals) {
+    for (const reference of goal.commitments) {
+      const commitment = byId.get(reference.id) ?? {
+        ...reference,
+        goal_ids: [],
+        revision: 0,
+      };
+      commitment.goal_ids.push(goal.id);
+      byId.set(reference.id, commitment);
+    }
+  }
+  return [...byId.values()];
+}
+
 export function createFakeGoalsClient(
   seed: readonly GoalItem[] = [],
   initialDirection: string | null = null,
 ): FakeGoalsClient {
   let goals = seed.map(copyGoal);
+  let commitments = seedCommitments(seed);
   let direction = initialDirection;
   let calls: FakeGoalsCall[] = [];
   let tokenCounter = 0;
@@ -103,6 +132,10 @@ export function createFakeGoalsClient(
       return goals;
     },
 
+    get commitments() {
+      return commitments;
+    },
+
     get direction() {
       return direction;
     },
@@ -117,6 +150,7 @@ export function createFakeGoalsClient(
 
     reset() {
       goals = seed.map(copyGoal);
+      commitments = seedCommitments(seed);
       direction = initialDirection;
       calls = [];
       tokenCounter = 0;
@@ -187,7 +221,7 @@ export function createFakeGoalsClient(
           }
           continue;
         }
-        if (change.op !== 'update_goal') continue;
+        if (change.op !== 'update_goal' && change.op !== 'delete_goal') continue;
         const goal = goals.find((item) => item.id === change.id);
         if (!goal) {
           errors.push({
@@ -228,6 +262,18 @@ export function createFakeGoalsClient(
           goals.push({ ...change.data, id, commitments: [] });
           revisions.set(id, 0);
           results.push({ change_index: index, ...(change.ref ? { ref: change.ref } : {}), id });
+          continue;
+        }
+        if (change.op === 'delete_goal') {
+          const removed = goals.find((item) => item.id === change.id) as GoalItem;
+          goals = goals.filter((item) => item.id !== change.id);
+          for (const reference of removed.commitments) {
+            const commitment = commitments.find((item) => item.id === reference.id);
+            if (commitment === undefined) continue;
+            commitment.goal_ids = commitment.goal_ids.filter((id) => id !== change.id);
+            commitment.revision += 1;
+          }
+          results.push({ change_index: index, id: change.id });
           continue;
         }
         const goal = goals.find((item) => item.id === change.id) as GoalItem;

@@ -240,6 +240,21 @@
   font-size: 12.5px;
 }
 
+.goal-delete {
+  display: block;
+  margin: 0 18px 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.goal-delete:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
 .goal-empty-stack {
   color: var(--muted);
   font-size: 13px;
