@@ -1,14 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { GoalFields } from '../../operations/types.js';
-
-const FIELDS: ReadonlyArray<{ key: keyof GoalFields; label: string; max: number }> = [
-  { key: 'title', label: 'Title', max: 140 },
-  { key: 'specific', label: 'Specific outcome', max: 280 },
-  { key: 'measurable', label: 'Measurable success', max: 280 },
-  { key: 'achievable', label: 'Achievable scope', max: 280 },
-  { key: 'relevant', label: 'Relevance', max: 280 },
-  { key: 'target_timeframe', label: 'Target timeframe', max: 280 },
-];
+import { messageOf } from '../message.js';
+import { GOAL_FIELDS } from './fields.js';
 
 const EMPTY_FIELDS: GoalFields = {
   title: '',
@@ -48,7 +41,7 @@ export function GoalForm({ initial, onSave, onCancel }: GoalFormProps) {
       target_timeframe: values.target_timeframe.trim(),
     };
     const nextErrors: Partial<Record<keyof GoalFields, string>> = {};
-    for (const { key, label } of FIELDS) {
+    for (const { key, label } of GOAL_FIELDS) {
       if (trimmed[key] === '') nextErrors[key] = `${label} is required.`;
     }
     setErrors(nextErrors);
@@ -60,7 +53,7 @@ export function GoalForm({ initial, onSave, onCancel }: GoalFormProps) {
       const message = await onSave(trimmed);
       if (message !== undefined) setRefusal(message);
     } catch (cause) {
-      setRefusal(cause instanceof Error ? cause.message : String(cause));
+      setRefusal(messageOf(cause));
     } finally {
       setBusy(false);
     }
@@ -68,7 +61,7 @@ export function GoalForm({ initial, onSave, onCancel }: GoalFormProps) {
 
   return (
     <form className="goal-form" onSubmit={submit} noValidate>
-      {FIELDS.map(({ key, label, max }) => {
+      {GOAL_FIELDS.map(({ key, label, max }) => {
         const id = `${prefix}-${key}`;
         const error = errors[key];
         const length = values[key].length;

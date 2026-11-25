@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { CAREER_DIRECTION_MAX } from '../../operations/limits.js';
+import { messageOf } from '../message.js';
 import type { GoalsClient } from './client.js';
 
-const LIMIT = 1000;
+const LIMIT = CAREER_DIRECTION_MAX;
 const COUNTER_THRESHOLD = LIMIT - 20;
 
 interface CareerDirectionBlockProps {
@@ -48,7 +50,7 @@ export function CareerDirectionBlock({ client, initialText }: CareerDirectionBlo
       setDraft(next ?? '');
       setEditing(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(messageOf(cause));
     } finally {
       setSaving(false);
     }

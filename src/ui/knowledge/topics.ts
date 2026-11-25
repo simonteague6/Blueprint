@@ -5,6 +5,7 @@ import type {
   TopicProficiency,
   TopicSummary,
 } from '../../operations/types.js';
+import { messageOf } from '../message.js';
 import type { KnowledgeClient } from './client.js';
 import {
   deleteEvidence,
@@ -71,10 +72,7 @@ export interface TopicStore {
   deleteBranch(): Promise<ApplyChangesResult>;
 }
 
-/** One message for a shown error, whether it came from a refusal or a thrown cause. */
-export function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
+export { messageOf };
 
 export function parentPathOf(path: string): string {
   const index = path.lastIndexOf('/');

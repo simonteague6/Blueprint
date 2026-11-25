@@ -496,7 +496,9 @@ describe('goals screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }));
 
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(confirm).toHaveBeenCalledWith('Delete "Read deeply"? It has no commitment links.');
+    expect(confirm).toHaveBeenCalledWith(
+      'Delete "Read deeply"? Its 0 commitment links are removed. The commitments themselves are kept.',
+    );
     expect(await screen.findByText('No goals yet')).toBeTruthy();
     expect(screen.queryByText('Read deeply')).toBeNull();
     expect(client.goals).toEqual([]);
