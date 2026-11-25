@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GoalCommitmentReference, GoalItem } from '../../operations/types.js';
+import { CareerDirectionBlock } from './CareerDirectionBlock.js';
 import { GoalSheet } from './GoalSheet.js';
 import type { GoalsClient } from './client.js';
 import './goals.css';
@@ -13,7 +14,7 @@ interface GoalsScreenProps {
 type GoalsState =
   | { status: 'loading' }
   | { status: 'error'; error: string }
-  | { status: 'ready'; goals: GoalItem[] };
+  | { status: 'ready'; goals: GoalItem[]; direction: string | null };
 
 export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
   const [state, setState] = useState<GoalsState>({ status: 'loading' });
@@ -26,8 +27,12 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
 
     void (async () => {
       try {
-        const page = await client.listGoals();
+        const [page, direction] = await Promise.all([
+          client.listGoals(),
+          client.getCareerDirection(),
+        ]);
         if ('error' in page) throw new Error(page.error.message);
+        if ('error' in direction) throw new Error(direction.error.message);
         const reads = await Promise.all(page.items.map((summary) => client.getGoal(summary.id)));
         const goals: GoalItem[] = [];
         for (const read of reads) {
@@ -35,7 +40,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
           goals.push(read.item);
         }
         if (cancelled) return;
-        setState({ status: 'ready', goals });
+        setState({ status: 'ready', goals, direction: direction.item.text });
         setExpanded(new Set(goals.length === 0 ? [] : [goals[0].id]));
       } catch (cause) {
         if (cancelled) return;
@@ -71,6 +76,10 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
         <p className="goal-error" role="alert">
           Could not load goals: {state.error}
         </p>
+      ) : null}
+
+      {state.status === 'ready' ? (
+        <CareerDirectionBlock client={client} initialText={state.direction} />
       ) : null}
 
       {state.status === 'ready' && state.goals.length === 0 ? (
