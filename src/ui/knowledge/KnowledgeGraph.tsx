@@ -5,19 +5,24 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { TopicSummary } from '../../operations/types.js';
-import type { KnowledgeClient } from './client.js';
-import { TopicEditor } from './TopicEditor.js';
-import { messageOf, readTopicTree, summariesOf, type TopicTreeEntry } from './store.js';
+import type { TopicProficiency } from '../../operations/types.js';
+import type { TopicStore } from './topics.js';
+import { useTopics } from './useTopics.js';
 import './graph.css';
 
 export interface KnowledgeGraphProps {
-  client: KnowledgeClient;
-  onChanged: (expandTopicId?: string) => Promise<void>;
+  store: TopicStore;
   hideUnreported: boolean;
 }
 
-interface PositionedTopic extends TopicTreeEntry {
+interface GraphTopic {
+  id: string;
+  name: string;
+  parentId: string | null;
+  proficiency: TopicProficiency | null;
+}
+
+interface PositionedTopic extends GraphTopic {
   depth: number;
   x: number;
   y: number;
@@ -37,16 +42,16 @@ const PAD_X = 56;
 const PAD_TOP = 34;
 const PAD_BOTTOM = 36;
 
-function byNameThenId(left: TopicTreeEntry, right: TopicTreeEntry): number {
+function byNameThenId(left: GraphTopic, right: GraphTopic): number {
   if (left.name !== right.name) return left.name < right.name ? -1 : 1;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
 function childrenOf(
-  topics: readonly TopicTreeEntry[],
-  byId: ReadonlyMap<string, TopicTreeEntry>,
-): Map<string, TopicTreeEntry[]> {
-  const children = new Map<string, TopicTreeEntry[]>();
+  topics: readonly GraphTopic[],
+  byId: ReadonlyMap<string, GraphTopic>,
+): Map<string, GraphTopic[]> {
+  const children = new Map<string, GraphTopic[]>();
   for (const topic of topics) {
     if (topic.parentId === null || !byId.has(topic.parentId)) continue;
     const siblings = children.get(topic.parentId) ?? [];
@@ -59,10 +64,10 @@ function childrenOf(
 
 /** Unreported topics stay while they or a descendant are rated; the rest go whole. */
 function visibleTopics(
-  topics: readonly TopicTreeEntry[],
+  topics: readonly GraphTopic[],
   hideUnreported: boolean,
-  byId: ReadonlyMap<string, TopicTreeEntry>,
-): TopicTreeEntry[] {
+  byId: ReadonlyMap<string, GraphTopic>,
+): GraphTopic[] {
   if (!hideUnreported) return [...topics];
   const visible = new Set(
     topics.filter((topic) => topic.proficiency !== null).map((topic) => topic.id),
@@ -80,8 +85,8 @@ function visibleTopics(
 
 /** Depth rows, leaves in name and ID order, each parent centred over its children. */
 function layoutTopics(
-  topics: readonly TopicTreeEntry[],
-  byId: ReadonlyMap<string, TopicTreeEntry>,
+  topics: readonly GraphTopic[],
+  byId: ReadonlyMap<string, GraphTopic>,
 ): PositionedTopic[] {
   const children = childrenOf(topics, byId);
   const roots = topics
@@ -90,7 +95,7 @@ function layoutTopics(
 
   const positioned: PositionedTopic[] = [];
   let nextLeaf = 0;
-  function place(topic: TopicTreeEntry, depth: number): number {
+  function place(topic: GraphTopic, depth: number): number {
     const subtopics = children.get(topic.id) ?? [];
     let x: number;
     if (subtopics.length === 0) {
@@ -108,16 +113,16 @@ function layoutTopics(
 }
 
 function connectedIds(
-  topics: readonly TopicTreeEntry[],
+  topics: readonly GraphTopic[],
   selectedId: string,
-  byId: ReadonlyMap<string, TopicTreeEntry>,
+  byId: ReadonlyMap<string, GraphTopic>,
 ): Set<string> {
   const children = childrenOf(topics, byId);
   const connected = new Set<string>();
   const selected = byId.get(selectedId);
   if (!selected) return connected;
 
-  let ancestor: TopicTreeEntry | undefined = selected;
+  let ancestor: GraphTopic | undefined = selected;
   while (ancestor) {
     connected.add(ancestor.id);
     ancestor = ancestor.parentId === null ? undefined : byId.get(ancestor.parentId);
@@ -134,11 +139,9 @@ function connectedIds(
   return connected;
 }
 
-export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeGraphProps) {
-  const [topics, setTopics] = useState<TopicTreeEntry[]>();
-  const [loadError, setLoadError] = useState<string>();
+export function KnowledgeGraph({ store, hideUnreported }: KnowledgeGraphProps) {
+  const state = useTopics(store);
   const [selectedId, setSelectedId] = useState<string>();
-  const [editorTopic, setEditorTopic] = useState<TopicSummary>();
   const [moved, setMoved] = useState<Record<string, Point>>({});
   const [drawn, setDrawn] = useState<Point[]>([]);
   const canvas = useRef<SVGSVGElement>(null);
@@ -156,23 +159,15 @@ export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeG
   >(undefined);
   const suppressClick = useRef<string | undefined>(undefined);
 
-  useEffect(() => {
-    let active = true;
-    setTopics(undefined);
-    setLoadError(undefined);
-    readTopicTree(client)
-      .then((loaded) => {
-        if (active) setTopics(loaded);
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        setTopics([]);
-        setLoadError(messageOf(cause));
-      });
-    return () => {
-      active = false;
-    };
-  }, [client]);
+  const topics = useMemo<GraphTopic[] | undefined>(() => {
+    if (state.tree === undefined) return undefined;
+    return [...state.tree.byId.values()].map((topic) => ({
+      id: topic.id,
+      name: topic.name,
+      parentId: topic.parent?.id ?? null,
+      proficiency: topic.proficiency,
+    }));
+  }, [state.tree]);
 
   useEffect(() => {
     setMoved({});
@@ -181,7 +176,7 @@ export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeG
   const allById = useMemo(
     () =>
       topics === undefined
-        ? new Map<string, TopicTreeEntry>()
+        ? new Map<string, GraphTopic>()
         : new Map(topics.map((topic) => [topic.id, topic])),
     [topics],
   );
@@ -216,37 +211,20 @@ export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeG
       visible
         .filter((topic) => topic.parentId !== null && visibleById.has(topic.parentId))
         .map((topic) => ({
-          parent: visibleById.get(topic.parentId as string) as TopicTreeEntry,
+          parent: visibleById.get(topic.parentId as string) as GraphTopic,
           child: topic,
         })),
     [visible, visibleById],
   );
 
-  const summaries = useMemo(
-    () => (topics === undefined ? [] : summariesOf(topics, allById)),
-    [topics, allById],
-  );
-
-  async function reload() {
-    try {
-      setTopics(await readTopicTree(client));
-      setLoadError(undefined);
-    } catch (cause) {
-      setTopics([]);
-      setLoadError(messageOf(cause));
-    }
-  }
-
-  function openTopic(node: TopicTreeEntry) {
+  function openTopic(node: GraphTopic) {
     if (suppressClick.current !== undefined) {
       const draggedId = suppressClick.current;
       suppressClick.current = undefined;
       if (draggedId === node.id) return;
     }
-    const summary = summaries.find((candidate) => candidate.id === node.id);
-    if (!summary) return;
     setSelectedId(node.id);
-    setEditorTopic(summary);
+    void store.openTopic(node.id);
   }
 
   function startDrag(event: ReactPointerEvent<SVGGElement>, node: PositionedTopic) {
@@ -310,10 +288,12 @@ export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeG
     };
   }, [drawn, layout]);
 
+  const loadError = state.tree === undefined ? state.error : undefined;
+
   return (
     <div className="knowledge-graph" role="group" aria-label="Topic graph">
       {loadError ? <p className="knowledge-error">Could not load the graph: {loadError}</p> : null}
-      {topics === undefined ? <p className="knowledge-muted">Loading...</p> : null}
+      {topics === undefined && !loadError ? <p className="knowledge-muted">Loading...</p> : null}
       {topics !== undefined && topics.length === 0 && !loadError ? (
         <p className="knowledge-empty">No topics yet.</p>
       ) : null}
@@ -390,22 +370,6 @@ export function KnowledgeGraph({ client, onChanged, hideUnreported }: KnowledgeG
             })}
           </svg>
         </div>
-      ) : null}
-
-      {editorTopic ? (
-        <TopicEditor
-          client={client}
-          topic={editorTopic}
-          onClose={() => setEditorTopic(undefined)}
-          onChanged={async (expandTopicId) => {
-            await onChanged(expandTopicId);
-            await reload();
-          }}
-          onOpenTopic={(topic) => {
-            setSelectedId(topic.id);
-            setEditorTopic(topic);
-          }}
-        />
       ) : null}
     </div>
   );

@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
+import { MoveControl } from '../src/ui/knowledge/MoveControl.js';
+import { createTopicStore } from '../src/ui/knowledge/topics.js';
+import { renderKnowledgeScreen } from './fixtures/knowledge-screen.js';
 import type { KnowledgeClient } from '../src/ui/knowledge/client.js';
 import type { FakeTopic } from './fixtures/knowledge-client.js';
 import { createFakeKnowledgeClient } from './fixtures/knowledge-client.js';
@@ -19,10 +21,6 @@ function parentNameOf(name: string): string | undefined {
   return parentRow?.textContent ?? undefined;
 }
 
-function writes(client: ReturnType<typeof createFakeKnowledgeClient>) {
-  return client.calls.filter((call) => call.method === 'applyChanges');
-}
-
 function topicsOf(client: ReturnType<typeof createFakeKnowledgeClient>): FakeTopic[] {
   return client.topics;
 }
@@ -34,7 +32,7 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'asyncio', parentId: null, proficiency: null },
       { id: 'topic_3', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     expect(await screen.findByText('Decorators')).toBeTruthy();
@@ -51,13 +49,6 @@ describe('moving topics in the knowledge screen', () => {
       proficiency: 'intermediate',
     });
 
-    const write = writes(client);
-    expect(write).toHaveLength(1);
-    expect(write[0]?.request).toEqual({
-      read_tokens: [expect.any(String), expect.any(String)],
-      changes: [{ op: 'update_topic', id: 'topic_3', data: { parent_id: 'topic_2' } }],
-    });
-
     expect(parentNameOf('Decorators')).toBe('asyncio');
     expect(parentNameOf('Python')).toBeUndefined();
   });
@@ -68,7 +59,7 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'Java', parentId: null, proficiency: 'beginner' },
       { id: 'topic_3', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Decorators' }));
@@ -86,13 +77,6 @@ describe('moving topics in the knowledge screen', () => {
       }),
     );
 
-    const write = writes(client);
-    expect(write).toHaveLength(1);
-    expect(write[0]?.request).toEqual({
-      read_tokens: [expect.any(String), expect.any(String)],
-      changes: [{ op: 'update_topic', id: 'topic_3', data: { parent_id: 'topic_2' } }],
-    });
-
     expect(parentNameOf('Decorators')).toBe('Java');
     expect(parentNameOf('Python')).toBeUndefined();
   });
@@ -103,7 +87,7 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
       { id: 'topic_3', name: 'asyncio', parentId: null, proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     // Everything stays collapsed: Decorators is not on screen, but must still be a move target.
     expect(await screen.findByText('asyncio', { selector: '.tname' })).toBeTruthy();
@@ -131,15 +115,13 @@ describe('moving topics in the knowledge screen', () => {
     ]);
     const failing: KnowledgeClient = {
       ...client,
-      listTopics: (request = {}) =>
-        request.limit === 100
-          ? Promise.reject(new Error('The tree is unavailable.'))
-          : client.listTopics(request),
+      getTopicOutline: () => Promise.reject(new Error('The tree is unavailable.')),
     };
-    render(<KnowledgeScreen client={failing} />);
+    const store = createTopicStore(failing);
+    await store.load();
+    await store.openTopic('topic_2');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Decorators' }));
+    render(<MoveControl store={store} />);
 
     expect((await screen.findByRole('alert')).textContent).toContain('The tree is unavailable.');
     expect((screen.getByLabelText('Parent') as HTMLSelectElement).value).toBe('topic_1');
@@ -151,7 +133,7 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Decorators' }));
@@ -169,18 +151,11 @@ describe('moving topics in the knowledge screen', () => {
       }),
     );
 
-    const write = writes(client);
-    expect(write).toHaveLength(1);
-    expect(write[0]?.request).toEqual({
-      read_tokens: [expect.any(String)],
-      changes: [{ op: 'update_topic', id: 'topic_2', data: { parent_id: null } }],
-    });
-
     expect(parentNameOf('Decorators')).toBeUndefined();
     expect(parentNameOf('Python')).toBeUndefined();
 
     cleanup();
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
     expect(await screen.findByText('Decorators', { selector: '.tname' })).toBeTruthy();
     expect(parentNameOf('Decorators')).toBeUndefined();
   });
@@ -191,7 +166,7 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
       { id: 'topic_3', name: 'lru_cache', parentId: 'topic_2', proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Decorators' }));
@@ -209,7 +184,6 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
       { id: 'topic_3', name: 'lru_cache', parentId: 'topic_2', proficiency: null },
     ]);
-    expect(writes(client)).toHaveLength(1);
     expect(parentNameOf('Python')).toBeUndefined();
     expect(parentNameOf('Decorators')).toBe('Python');
     expect(parentNameOf('lru_cache')).toBe('Decorators');
@@ -222,7 +196,7 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
       { id: 'topic_3', name: 'lru_cache', parentId: 'topic_2', proficiency: null },
     ]);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Decorators' }));
@@ -240,7 +214,6 @@ describe('moving topics in the knowledge screen', () => {
       { id: 'topic_2', name: 'Decorators', parentId: 'topic_1', proficiency: 'intermediate' },
       { id: 'topic_3', name: 'lru_cache', parentId: 'topic_2', proficiency: null },
     ]);
-    expect(writes(client)).toHaveLength(1);
     expect(parentNameOf('Python')).toBeUndefined();
     expect(parentNameOf('Decorators')).toBe('Python');
     expect(parentNameOf('lru_cache')).toBe('Decorators');

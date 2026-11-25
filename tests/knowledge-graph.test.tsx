@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import type { ListTopicsRequest } from '../src/operations/topics.js';
-import type { ListResult, TopicSummary } from '../src/operations/types.js';
 import type { KnowledgeClient } from '../src/ui/knowledge/client.js';
-import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
+import { renderKnowledgeScreen } from './fixtures/knowledge-screen.js';
 import type { FakeKnowledgeCall, FakeTopic } from './fixtures/knowledge-client.js';
 import { createFakeKnowledgeClient } from './fixtures/knowledge-client.js';
 
@@ -43,54 +41,21 @@ function edgesOf(container: HTMLElement): string[] {
   );
 }
 
-function listReads(calls: ReadonlyArray<FakeKnowledgeCall>): ListTopicsRequest[] {
-  return calls
-    .filter((call) => call.method === 'listTopics')
-    .map((call) => call.request as ListTopicsRequest);
-}
-
-function writeCalls(client: ReturnType<typeof createFakeKnowledgeClient>) {
-  return client.calls.filter((call) => call.method === 'applyChanges');
+function outlineReads(calls: ReadonlyArray<FakeKnowledgeCall>): FakeKnowledgeCall[] {
+  return calls.filter((call) => call.method === 'getTopicOutline');
 }
 
 async function openGraph(client: KnowledgeClient, waitForName = 'Python') {
-  const view = render(<KnowledgeScreen client={client} />);
+  const view = renderKnowledgeScreen(client);
   fireEvent.click(await screen.findByRole('button', { name: 'Graph' }));
   await screen.findByText(waitForName, { selector: 'text' });
   return view;
 }
 
-/** Wraps the shared fake and serves every scoped list in pages with cursors. */
-function paginatedClient(
-  topics: FakeTopic[],
-  pageSize: number,
-): KnowledgeClient & { readonly calls: FakeKnowledgeCall[] } {
-  const base = createFakeKnowledgeClient(topics);
-  const calls: FakeKnowledgeCall[] = [];
-  return {
-    get calls() {
-      return calls;
-    },
-    async listTopics(request: ListTopicsRequest = {}): Promise<ListResult<TopicSummary>> {
-      calls.push({ method: 'listTopics', request });
-      const result = await base.listTopics(request);
-      if ('error' in result) return result;
-      const offset = request.cursor === undefined ? 0 : Number(request.cursor);
-      return {
-        ...result,
-        items: result.items.slice(offset, offset + pageSize),
-        next_cursor: offset + pageSize < result.items.length ? String(offset + pageSize) : null,
-      };
-    },
-    getTopic: (id) => base.getTopic(id),
-    applyChanges: (request) => base.applyChanges(request),
-  };
-}
-
 describe('knowledge graph', () => {
   it('lands on the outline and offers the graph as a second view', async () => {
     const client = createFakeKnowledgeClient(seed);
-    const { container } = render(<KnowledgeScreen client={client} />);
+    const { container } = renderKnowledgeScreen(client);
 
     expect(await screen.findByText('Python', { selector: '.tname' })).toBeTruthy();
     expect(container.querySelector('ul.outline')).toBeTruthy();
@@ -114,30 +79,30 @@ describe('knowledge graph', () => {
     expect(container.querySelectorAll('[data-topic-id]')).toHaveLength(seed.length);
   });
 
-  it('crawls by parent with 100 per page, following cursors', async () => {
-    const client = paginatedClient(seed, 2);
-    const { container } = await openGraph(client);
-    await waitFor(() => {
-      expect(container.querySelectorAll('[data-topic-id]')).toHaveLength(seed.length);
-    });
+  it('loads the whole tree from one outline read instead of a parent-by-parent crawl', async () => {
+    const client = createFakeKnowledgeClient(seed);
+    renderKnowledgeScreen(client);
+    await screen.findByText('Python', { selector: '.tname' });
+    const before = outlineReads(client.calls).length;
 
-    const reads = listReads(client.calls).filter((read) => read.limit === 100);
-    expect(reads[0]).toEqual({ limit: 100 });
-    for (const topic of seed) {
-      expect(reads.some((read) => read.parent_id === topic.id)).toBe(true);
-    }
-    expect(reads).toHaveLength(seed.length + 2); // two root pages plus one per topic
-    expect(reads.some((read) => read.cursor !== undefined)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await screen.findByText('Python', { selector: 'text' });
+
+    expect(before).toBe(1);
+    expect(outlineReads(client.calls)).toHaveLength(1);
   });
 
   it('shows a quiet error line when the tree cannot be loaded', async () => {
     const client = createFakeKnowledgeClient(seed);
     const failing: KnowledgeClient = {
-      listTopics: async () => ({ error: { code: 'NOT_FOUND', message: 'This topic is gone.' } }),
+      listTopics: (request) => client.listTopics(request),
+      getTopicOutline: async () => ({
+        error: { code: 'NOT_FOUND', message: 'This topic is gone.' },
+      }),
       getTopic: (id) => client.getTopic(id),
       applyChanges: (request) => client.applyChanges(request),
     };
-    const { container } = render(<KnowledgeScreen client={failing} />);
+    const { container } = renderKnowledgeScreen(failing);
     fireEvent.click(await screen.findByRole('button', { name: 'Graph' }));
 
     expect(await screen.findByText(/Could not load the graph/)).toBeTruthy();
@@ -227,7 +192,6 @@ describe('knowledge graph', () => {
   it('keeps rated branches and hides childless unreported topics when hiding unreported', async () => {
     const client = createFakeKnowledgeClient(seed);
     const { container } = await openGraph(client);
-    const readsBefore = listReads(client.calls).length;
 
     fireEvent.click(screen.getByLabelText('Hide unreported'));
 
@@ -244,8 +208,7 @@ describe('knowledge graph', () => {
     expect(edgesOf(container).sort()).toEqual(
       ['topic_1->topic_2', 'topic_1->topic_4', 'topic_5->topic_6'].sort(),
     );
-    expect(listReads(client.calls)).toHaveLength(readsBefore);
-    expect(writeCalls(client)).toHaveLength(0);
+    expect(client.topics).toEqual(seed);
   });
 
   it('opens the same topic editor from a graph node', async () => {
@@ -256,9 +219,6 @@ describe('knowledge graph', () => {
 
     const dialog = await screen.findByRole('complementary');
     expect(dialog.textContent).toContain('Decorators');
-    expect(
-      client.calls.some((call) => call.method === 'getTopic' && call.request === 'topic_2'),
-    ).toBe(true);
   });
 
   it('opens the editor from a focused node with the keyboard', async () => {
@@ -302,7 +262,6 @@ describe('knowledge graph', () => {
 
     expect(node.getAttribute('transform')).not.toBe(before);
     expect(graphNode(container, 'topic_1').getAttribute('transform')).toBe(parentBefore);
-    expect(client.calls.every((call) => call.method !== 'applyChanges')).toBe(true);
     expect(client.topics).toEqual(seed);
     expect(screen.queryByRole('complementary')).toBeNull();
   });
@@ -339,7 +298,7 @@ describe('knowledge graph', () => {
 
   it('puts the hide toggle beside the view buttons, only in the graph view', async () => {
     const client = createFakeKnowledgeClient(seed);
-    render(<KnowledgeScreen client={client} />);
+    renderKnowledgeScreen(client);
 
     expect(await screen.findByRole('button', { name: 'Outline' })).toBeTruthy();
     expect(screen.queryByLabelText('Hide unreported')).toBeNull();

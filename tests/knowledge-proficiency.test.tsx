@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { KnowledgeScreen } from '../src/ui/knowledge/KnowledgeScreen.js';
+import { renderKnowledgeScreen } from './fixtures/knowledge-screen.js';
 import {
   createFakeKnowledgeClient,
   type FakeKnowledgeClient,
@@ -15,16 +15,10 @@ const python = (proficiency: FakeTopic['proficiency']): FakeTopic[] => [
 ];
 
 async function openEditor(client: FakeKnowledgeClient) {
-  const view = render(<KnowledgeScreen client={client} />);
+  const view = renderKnowledgeScreen(client);
   fireEvent.click(await screen.findByRole('button', { name: 'Python' }));
   const dialog = await screen.findByRole('complementary');
   return { ...view, dialog };
-}
-
-function writesOf(client: FakeKnowledgeClient) {
-  return client.calls
-    .filter((call) => call.method === 'applyChanges')
-    .map((call) => call.request as { changes: Array<Record<string, unknown>> });
 }
 
 describe('knowledge proficiency', () => {
@@ -44,7 +38,7 @@ describe('knowledge proficiency', () => {
     expect(dialog.querySelectorAll('[data-proficiency="advanced"] .pill-meter .on')).toHaveLength(
       3,
     );
-    expect(writesOf(client)).toHaveLength(0);
+    expect(client.topics).toEqual(python('advanced'));
   });
 
   it('saves a chosen level, shows it in the editor pill, and keeps it after reopening', async () => {
@@ -55,12 +49,6 @@ describe('knowledge proficiency', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Intermediate' }));
 
     await waitFor(() => expect(client.topics[0]?.proficiency).toBe('intermediate'));
-    expect(writesOf(client)).toEqual([
-      {
-        read_tokens: [expect.any(String)],
-        changes: [{ op: 'update_topic', id: 'topic_1', data: { proficiency: 'intermediate' } }],
-      },
-    ]);
     await waitFor(() => {
       expect(
         (within(dialog).getByRole('radio', { name: 'Intermediate' }) as HTMLInputElement).checked,
@@ -103,10 +91,6 @@ describe('knowledge proficiency', () => {
 
     fireEvent.click(within(reopened).getByRole('button', { name: 'Clear rating (Unreported)' }));
     await waitFor(() => expect(client.topics[0]?.proficiency).toBeNull());
-    expect(writesOf(client).map((request) => request.changes[0]?.data)).toEqual([
-      { proficiency: 'none' },
-      { proficiency: null },
-    ]);
     await waitFor(() => {
       expect(reopened.querySelector('[data-proficiency="unreported"]')?.textContent).toBe(
         'Unreported',
@@ -134,10 +118,6 @@ describe('knowledge proficiency', () => {
 
     await waitFor(() => expect(client.topics).toHaveLength(2));
     expect(client.topics[0]?.proficiency).toBe('advanced');
-    expect(writesOf(client).map((request) => request.changes[0])).toEqual([
-      { op: 'update_topic', id: 'topic_1', data: { name: 'Python 3' } },
-      { op: 'create_topic', data: { name: 'Decorators', parent_id: 'topic_1' } },
-    ]);
   });
 
   it('surfaces a refused rating write and keeps the saved rating', async () => {

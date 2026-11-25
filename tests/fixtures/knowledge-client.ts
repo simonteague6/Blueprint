@@ -5,6 +5,7 @@ import type {
   ListResult,
   ReadResult,
   TopicItem,
+  TopicOutlineItem,
   TopicProficiency,
   TopicSummary,
   WriteError,
@@ -21,10 +22,16 @@ export interface FakeTopic {
 }
 
 export interface FakeKnowledgeCall {
-  method: 'listTopics' | 'getTopic' | 'applyChanges';
+  method: 'listTopics' | 'getTopicOutline' | 'getTopic' | 'applyChanges';
   request?: unknown;
 }
 
+/**
+ * A token-ignoring stand-in for the knowledge client. It exists only for pure
+ * rendering tests: it never verifies Read tokens and its tokens and revisions
+ * are fabricated, so it must not be trusted for evidence or freshness
+ * assertions. Those live in the real-app contract suite.
+ */
 export interface FakeKnowledgeClient extends KnowledgeClient {
   /** The live seed. Assertions may read it; tests should not mutate it. */
   readonly topics: FakeTopic[];
@@ -77,6 +84,11 @@ function branchIds(topics: readonly FakeTopic[], rootId: string): Set<string> {
   return ids;
 }
 
+/**
+ * The fake's Read tokens are fabricated and it ignores every token a write
+ * presents. Pure rendering tests may inspect requests for their shape; they
+ * cannot prove freshness. The real-app contract suite owns that proof.
+ */
 export function createFakeKnowledgeClient(seed: readonly FakeTopic[] = []): FakeKnowledgeClient {
   let topics = copySeed(seed);
   let calls: FakeKnowledgeCall[] = [];
@@ -134,6 +146,30 @@ export function createFakeKnowledgeClient(seed: readonly FakeTopic[] = []): Fake
         items: scoped.map((topic) => summaryOf(topics, topic)),
         read_token: token(),
         next_cursor: null,
+      };
+    },
+
+    async getTopicOutline(): Promise<ReadResult<TopicOutlineItem>> {
+      calls.push({ method: 'getTopicOutline' });
+      const ordered = [...topics].sort(
+        (left, right) =>
+          (Number(left.id.replace(/\D/g, '')) || 0) - (Number(right.id.replace(/\D/g, '')) || 0),
+      );
+      return {
+        item: {
+          topics: ordered.map((topic) => {
+            const parent = topics.find((item) => item.id === topic.parentId);
+            return {
+              id: topic.id,
+              name: topic.name,
+              parent: parent ? { id: parent.id, name: parent.name } : null,
+              proficiency: topic.proficiency,
+              revision: 1,
+              commitments: (topic.commitments ?? []).map((linked) => ({ ...linked })),
+            };
+          }),
+        },
+        read_token: token(),
       };
     },
 

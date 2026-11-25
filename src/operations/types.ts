@@ -173,6 +173,19 @@ export interface TopicItem {
   commitments: Array<{ id: string; title: string }>;
 }
 
+export interface TopicOutlineTopic {
+  id: string;
+  name: string;
+  parent: TopicReference | null;
+  proficiency: TopicProficiency | null;
+  revision: number;
+  commitments: Array<{ id: string; title: string }>;
+}
+
+export interface TopicOutlineItem {
+  topics: TopicOutlineTopic[];
+}
+
 export interface ResourceEvaluation {
   review_date: string;
   verdict: string;
@@ -265,6 +278,7 @@ export interface Operations {
   listPeriods(request?: ListPeriodsRequest): PeriodListResult;
   getPeriod(id: PeriodId): ReadResult<PeriodItem>;
   listTopics(request?: ListTopicsRequest): ListResult<TopicSummary>;
+  getTopicOutline(): ReadResult<TopicOutlineItem>;
   getTopic(id: TopicId): ReadResult<TopicItem>;
   listResources(request?: ListResourcesRequest): ListResult<ResourceSummary>;
   getResource(id: ResourceId): ReadResult<ResourceItem>;

@@ -120,6 +120,57 @@ describe('knowledge api', () => {
     ]);
   });
 
+  it('serves the whole topic outline without shadowing detail reads', async () => {
+    const server = app();
+    await server.request(
+      '/api/apply',
+      postJson({
+        read_tokens: [],
+        changes: [{ op: 'create_topic', data: { name: 'Python' } }],
+      }),
+    );
+    const read = (await (await server.request('/api/topics/topic_1')).json()) as {
+      read_token: string;
+    };
+    await server.request(
+      '/api/apply',
+      postJson({
+        read_tokens: [read.read_token],
+        changes: [{ op: 'create_topic', data: { name: 'Decorators', parent_id: 'topic_1' } }],
+      }),
+    );
+
+    const outline = await server.request('/api/topics/outline');
+    expect(outline.status).toBe(200);
+    expect(await outline.json()).toEqual({
+      item: {
+        topics: [
+          {
+            id: 'topic_1',
+            name: 'Python',
+            parent: null,
+            proficiency: null,
+            revision: 2,
+            commitments: [],
+          },
+          {
+            id: 'topic_2',
+            name: 'Decorators',
+            parent: { id: 'topic_1', name: 'Python' },
+            proficiency: null,
+            revision: 1,
+            commitments: [],
+          },
+        ],
+      },
+      read_token: expect.any(String),
+    });
+
+    const detail = await server.request('/api/topics/topic_1');
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ item: { id: 'topic_1', name: 'Python' } });
+  });
+
   it('returns 404 for a missing topic read', async () => {
     const server = app();
 
