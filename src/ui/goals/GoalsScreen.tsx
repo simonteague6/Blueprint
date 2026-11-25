@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GoalCommitmentReference, GoalFields, GoalItem } from '../../operations/types.js';
+import { CareerDirectionBlock } from './CareerDirectionBlock.js';
 import { GoalForm } from './GoalForm.js';
 import { GoalSheet } from './GoalSheet.js';
 import type { GoalsClient } from './client.js';
@@ -14,7 +15,7 @@ interface GoalsScreenProps {
 type GoalsState =
   | { status: 'loading' }
   | { status: 'error'; error: string }
-  | { status: 'ready'; goals: GoalItem[] };
+  | { status: 'ready'; goals: GoalItem[]; direction: string | null };
 
 type FormTarget = { kind: 'create' } | { kind: 'edit'; id: string };
 
@@ -39,8 +40,12 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
 
     void (async () => {
       try {
-        const page = await client.listGoals();
+        const [page, direction] = await Promise.all([
+          client.listGoals(),
+          client.getCareerDirection(),
+        ]);
         if ('error' in page) throw new Error(page.error.message);
+        if ('error' in direction) throw new Error(direction.error.message);
         const reads = await Promise.all(page.items.map((summary) => client.getGoal(summary.id)));
         const goals: GoalItem[] = [];
         const readTokens = new Map<string, string>();
@@ -50,7 +55,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
           readTokens.set(read.item.id, read.read_token);
         }
         if (cancelled) return;
-        setState({ status: 'ready', goals });
+        setState({ status: 'ready', goals, direction: direction.item.text });
         setTokens(readTokens);
         setExpanded(new Set(goals.length === 0 ? [] : [goals[0].id]));
       } catch (cause) {
@@ -189,9 +194,15 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
       )}
 
       {state.status === 'ready' ? (
-        <>
-          {state.goals.length === 0 ? <p className="goal-empty-stack">No goals yet</p> : null}
+        <CareerDirectionBlock client={client} initialText={state.direction} />
+      ) : null}
 
+      {state.status === 'ready' && state.goals.length === 0 ? (
+        <p className="goal-empty-stack">No goals yet</p>
+      ) : null}
+
+      {state.status === 'ready' ? (
+        <>
           <ol className="goal-sheet-list">
             {state.goals.map((goal) => {
               const editing = form?.kind === 'edit' && form.id === goal.id;

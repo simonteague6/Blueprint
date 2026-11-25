@@ -2,6 +2,7 @@ import type { ListGoalsRequest } from '../../operations/goals.js';
 import type { ApplyChangesRequest } from '../../operations/operations.js';
 import type {
   ApplyChangesResult,
+  CareerDirectionItem,
   GoalItem,
   GoalSummary,
   ListResult,
@@ -11,6 +12,7 @@ import type {
 export interface GoalsClient {
   listGoals(request?: ListGoalsRequest): Promise<ListResult<GoalSummary>>;
   getGoal(id: string): Promise<ReadResult<GoalItem>>;
+  getCareerDirection(): Promise<ReadResult<CareerDirectionItem>>;
   applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult>;
 }
 
@@ -52,6 +54,10 @@ export function createHttpGoalsClient(fetchImpl: typeof fetch = fetch): GoalsCli
       return readJson<ReadResult<GoalItem>>(
         await fetchImpl(`/api/goals/${encodeURIComponent(id)}`),
       );
+    },
+
+    async getCareerDirection() {
+      return readJson<ReadResult<CareerDirectionItem>>(await fetchImpl('/api/career-direction'));
     },
 
     async applyChanges(request: ApplyChangesRequest) {

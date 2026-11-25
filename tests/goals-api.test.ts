@@ -122,6 +122,40 @@ describe('goals api', () => {
     });
   });
 
+  it('serves the career direction with a read token and its saved text', async () => {
+    const server = app();
+
+    const empty = await server.request('/api/career-direction');
+    expect(empty.status).toBe(200);
+    const emptyBody = (await empty.json()) as { read_token: string };
+    expect(emptyBody).toMatchObject({
+      item: { id: 'career_direction', text: null },
+      read_token: expect.any(String),
+    });
+
+    await server.request(
+      '/api/apply',
+      postJson({
+        read_tokens: [emptyBody.read_token],
+        changes: [
+          {
+            op: 'set_career_direction',
+            data: { text: 'Backend and systems engineering.\nMaybe security.' },
+          },
+        ],
+      }),
+    );
+
+    const saved = await server.request('/api/career-direction');
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({
+      item: {
+        id: 'career_direction',
+        text: 'Backend and systems engineering.\nMaybe security.',
+      },
+    });
+  });
+
   it('returns 404 for a missing goal read', async () => {
     const server = app();
 

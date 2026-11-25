@@ -61,6 +61,12 @@ describe('app shell', () => {
           next_cursor: null,
         });
       }
+      if (url === '/api/career-direction') {
+        return jsonResponse({
+          item: { id: 'career_direction', text: null },
+          read_token: 'token',
+        });
+      }
       if (url === '/api/goals/goal_1') {
         return jsonResponse({
           item: {

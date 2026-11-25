@@ -162,6 +162,148 @@ describe('goals screen', () => {
     expect(chip.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('offers Add direction when unset and saves with current evidence', async () => {
+    const client = createFakeGoalsClient([backendGoal], null);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    expect(screen.getByRole('button', { name: 'Add direction' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Career direction' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add direction' }));
+    const textarea = screen.getByRole('textbox', {
+      name: 'Career direction',
+    }) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('');
+    expect(textarea.getAttribute('maxlength')).toBe('1000');
+
+    fireEvent.change(textarea, {
+      target: { value: '  Backend engineering.\nSystems too.  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save career direction' }));
+
+    expect(await screen.findByText('Backend engineering. Systems too.')).toBeTruthy();
+    expect(client.direction).toBe('Backend engineering.\nSystems too.');
+    expect(screen.queryByRole('textbox', { name: 'Career direction' })).toBeNull();
+
+    const write = client.calls.find((call) => call.method === 'applyChanges');
+    expect(write?.request).toMatchObject({
+      changes: [
+        {
+          op: 'set_career_direction',
+          data: { text: 'Backend engineering.\nSystems too.' },
+        },
+      ],
+    });
+    expect(write?.request).toHaveProperty('read_tokens', [expect.any(String)]);
+  });
+
+  it('shows the saved direction above the stack and edits it in place', async () => {
+    const client = createFakeGoalsClient([backendGoal], 'Backend engineering.\nSystems work too.');
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    const block = screen.getByRole('region', { name: 'Career direction' });
+    const list = screen
+      .getAllByRole('list')
+      .find((item) => item.textContent?.includes('Ship the backend'));
+    if (!list) throw new Error('The goal stack did not render.');
+    expect(block.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.textContent).toContain('Systems work too.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit career direction' }));
+    const textarea = screen.getByRole('textbox', {
+      name: 'Career direction',
+    }) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('Backend engineering.\nSystems work too.');
+    expect(textarea.tagName).toBe('TEXTAREA');
+
+    fireEvent.change(textarea, {
+      target: { value: 'Security Engineering.\nBackend internals.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save career direction' }));
+
+    expect(await screen.findByText('Security Engineering. Backend internals.')).toBeTruthy();
+    expect(client.direction).toBe('Security Engineering.\nBackend internals.');
+  });
+
+  it('clears the direction by saving text that trims to empty', async () => {
+    const client = createFakeGoalsClient([backendGoal], 'Backend engineering.');
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit career direction' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Career direction' }), {
+      target: { value: '  \n  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save career direction' }));
+
+    expect(await screen.findByRole('button', { name: 'Add direction' })).toBeTruthy();
+    expect(client.direction).toBeNull();
+    const write = client.calls.find((call) => call.method === 'applyChanges');
+    expect(write?.request).toMatchObject({
+      changes: [{ op: 'set_career_direction', data: { text: null } }],
+    });
+  });
+
+  it('shows the counter only within 20 characters of the limit', async () => {
+    const client = createFakeGoalsClient([], null);
+    render(<GoalsScreen client={client} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add direction' }));
+    const textarea = screen.getByRole('textbox', { name: 'Career direction' });
+
+    fireEvent.change(textarea, { target: { value: 'a'.repeat(979) } });
+    expect(screen.queryByText('979/1000')).toBeNull();
+
+    fireEvent.change(textarea, { target: { value: 'a'.repeat(980) } });
+    expect(screen.getByText('980/1000')).toBeTruthy();
+
+    fireEvent.change(textarea, { target: { value: 'a'.repeat(1000) } });
+    expect(screen.getByText('1000/1000')).toBeTruthy();
+  });
+
+  it('cancels without writing the edit', async () => {
+    const client = createFakeGoalsClient([], 'Backend engineering.');
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Backend engineering.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit career direction' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Career direction' }), {
+      target: { value: 'Discarded draft.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.getByText('Backend engineering.')).toBeTruthy();
+    expect(client.direction).toBe('Backend engineering.');
+    expect(client.calls.some((call) => call.method === 'applyChanges')).toBe(false);
+  });
+
+  it('keeps the draft open and shows a refused save', async () => {
+    const client = createFakeGoalsClient([], 'Backend engineering.');
+    client.refuseWrite = 'Read the career direction before changing it.';
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Backend engineering.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit career direction' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Career direction' }), {
+      target: { value: 'New direction.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save career direction' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Read the career direction before changing it.',
+    );
+    expect(
+      (screen.getByRole('textbox', { name: 'Career direction' }) as HTMLTextAreaElement).value,
+    ).toBe('New direction.');
+    expect(client.direction).toBe('Backend engineering.');
+
+    client.refuseWrite = undefined;
+    fireEvent.click(screen.getByRole('button', { name: 'Save career direction' }));
+    expect(await screen.findByText('New direction.')).toBeTruthy();
+    expect(client.direction).toBe('New direction.');
+  });
+
   it('shows one quiet line when the dataset has no goals', async () => {
     const client = createFakeGoalsClient([]);
     render(<GoalsScreen client={client} />);

@@ -3,6 +3,7 @@ import type { ApplyChangesRequest } from '../../src/operations/operations.js';
 import type {
   AppliedChange,
   ApplyChangesResult,
+  CareerDirectionItem,
   ErrorCode,
   GoalFields,
   GoalItem,
@@ -13,14 +14,15 @@ import type {
 } from '../../src/operations/types.js';
 import type { GoalsClient } from '../../src/ui/goals/client.js';
 
-export type FakeGoalsCall =
-  | { method: 'listGoals'; request?: unknown }
-  | { method: 'getGoal'; request: string }
-  | { method: 'applyChanges'; request: ApplyChangesRequest };
+export interface FakeGoalsCall {
+  method: 'listGoals' | 'getGoal' | 'getCareerDirection' | 'applyChanges';
+  request?: unknown;
+}
 
 type FakeChange =
   | { op: 'create_goal'; ref?: string; data: GoalFields }
-  | { op: 'update_goal'; id: string; data: Partial<GoalFields> };
+  | { op: 'update_goal'; id: string; data: Partial<GoalFields> }
+  | { op: 'set_career_direction'; data: { text: string | null } };
 
 /**
  * A stand-in for the goals client built for rendering tests. Reads issue tokens
@@ -30,8 +32,12 @@ type FakeChange =
 export interface FakeGoalsClient extends GoalsClient {
   /** The live seed. Assertions may read it; tests should not mutate it. */
   readonly goals: GoalItem[];
+  /** The live direction text, which writes replace and clearing nulls. */
+  readonly direction: string | null;
   readonly calls: FakeGoalsCall[];
-  /** Makes the next apply call fail without changing any goal. */
+  /** When set, applyChanges refuses with this message and writes nothing. */
+  refuseWrite?: string;
+  /** Makes the next apply call fail with this code and message, then clears. */
   refuseNextWrite(error: { code: ErrorCode; message: string }): void;
   /** Restores the original seed and clears calls and refusals. */
   reset(): void;
@@ -44,15 +50,24 @@ function copyGoal(goal: GoalItem): GoalItem {
   };
 }
 
-export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoalsClient {
+export function createFakeGoalsClient(
+  seed: readonly GoalItem[] = [],
+  initialDirection: string | null = null,
+): FakeGoalsClient {
   let goals = seed.map(copyGoal);
+  let direction = initialDirection;
   let calls: FakeGoalsCall[] = [];
   let tokenCounter = 0;
   let revisions = new Map<string, number>();
   let tokenRevisions = new Map<string, Map<string, number>>();
+  let issuedTokens = new Set<string>();
   let refusal: { code: ErrorCode; message: string } | undefined;
 
-  const token = () => `fake-token-${++tokenCounter}`;
+  const token = () => {
+    const next = `fake-token-${++tokenCounter}`;
+    issuedTokens.add(next);
+    return next;
+  };
 
   function issueToken(goalId: string): string {
     const readToken = token();
@@ -67,7 +82,10 @@ export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoals
   }
 
   /** Whether the request's tokens cover the goal at its current revision. */
-  function freshness(tokens: readonly string[], goalId: string): 'fresh' | 'stale' | 'uncovered' {
+  function goalFreshness(
+    tokens: readonly string[],
+    goalId: string,
+  ): 'fresh' | 'stale' | 'uncovered' {
     let covered = false;
     for (const readToken of tokens) {
       const revision = tokenRevisions.get(readToken)?.get(goalId);
@@ -78,9 +96,15 @@ export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoals
     return covered ? 'stale' : 'uncovered';
   }
 
-  return {
+  const client: FakeGoalsClient = {
+    refuseWrite: undefined,
+
     get goals() {
       return goals;
+    },
+
+    get direction() {
+      return direction;
     },
 
     get calls() {
@@ -93,11 +117,14 @@ export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoals
 
     reset() {
       goals = seed.map(copyGoal);
+      direction = initialDirection;
       calls = [];
       tokenCounter = 0;
       revisions = new Map();
       tokenRevisions = new Map();
+      issuedTokens = new Set();
       refusal = undefined;
+      client.refuseWrite = undefined;
     },
 
     async listGoals(request: ListGoalsRequest = {}): Promise<ListResult<GoalSummary>> {
@@ -123,8 +150,19 @@ export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoals
       return { item: copyGoal(goal), read_token: issueToken(id) };
     },
 
+    async getCareerDirection(): Promise<ReadResult<CareerDirectionItem>> {
+      calls.push({ method: 'getCareerDirection' });
+      return { item: { id: 'career_direction', text: direction }, read_token: token() };
+    },
+
     async applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult> {
       calls.push({ method: 'applyChanges', request });
+      if (client.refuseWrite !== undefined) {
+        return {
+          applied: false,
+          errors: [{ change_index: 0, code: 'READ_REQUIRED', message: client.refuseWrite }],
+        };
+      }
       if (refusal !== undefined) {
         const forced = refusal;
         refusal = undefined;
@@ -136,9 +174,20 @@ export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoals
 
       const changes = request.changes as FakeChange[];
       const errors: WriteError[] = [];
+
       for (let index = 0; index < changes.length; index += 1) {
         const change = changes[index];
-        if (change.op === 'create_goal') continue;
+        if (change.op === 'set_career_direction') {
+          if (!request.read_tokens.some((value) => issuedTokens.has(value))) {
+            errors.push({
+              change_index: index,
+              code: 'READ_REQUIRED',
+              message: 'Read the career direction before changing it.',
+            });
+          }
+          continue;
+        }
+        if (change.op !== 'update_goal') continue;
         const goal = goals.find((item) => item.id === change.id);
         if (!goal) {
           errors.push({
@@ -148,7 +197,7 @@ export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoals
           });
           continue;
         }
-        const status = freshness(request.read_tokens, change.id);
+        const status = goalFreshness(request.read_tokens, change.id);
         if (status === 'fresh') continue;
         errors.push(
           status === 'stale'
@@ -169,6 +218,11 @@ export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoals
       const results: AppliedChange[] = [];
       for (let index = 0; index < changes.length; index += 1) {
         const change = changes[index];
+        if (change.op === 'set_career_direction') {
+          direction = change.data.text;
+          results.push({ change_index: index, id: 'career_direction' });
+          continue;
+        }
         if (change.op === 'create_goal') {
           const id = nextGoalId();
           goals.push({ ...change.data, id, commitments: [] });
@@ -184,4 +238,6 @@ export function createFakeGoalsClient(seed: readonly GoalItem[] = []): FakeGoals
       return { applied: true, results };
     },
   };
+
+  return client;
 }

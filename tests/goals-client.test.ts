@@ -8,14 +8,15 @@ interface Captured {
 
 function stubFetch(
   payload: unknown,
-  response: { status?: number; body?: string; contentType?: string } = {},
+  response: { status?: number; body?: string; contentType?: string } | number = {},
 ) {
+  const options = typeof response === 'number' ? { status: response } : response;
   const captured: Captured[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     captured.push({ url: String(input), init });
-    return new Response(response.body ?? JSON.stringify(payload), {
-      status: response.status ?? 200,
-      headers: { 'content-type': response.contentType ?? 'application/json' },
+    return new Response(options.body ?? JSON.stringify(payload), {
+      status: options.status ?? 200,
+      headers: { 'content-type': options.contentType ?? 'application/json' },
     });
   }) as typeof fetch;
   return { captured, fetchImpl };
@@ -35,6 +36,40 @@ describe('http goals client', () => {
 
     expect(captured[0]?.url).toBe('/api/goals?query=back+end&limit=5&cursor=abc');
     expect(captured[1]?.url).toBe('/api/goals/goal_2');
+  });
+
+  it('reads the career direction and posts changes to the apply route', async () => {
+    const { captured, fetchImpl } = stubFetch({
+      applied: true,
+      results: [{ change_index: 0, id: 'career_direction' }],
+    });
+    const client = createHttpGoalsClient(fetchImpl);
+
+    await client.getCareerDirection();
+    await client.applyChanges({
+      read_tokens: ['token'],
+      changes: [{ op: 'set_career_direction', data: { text: 'Backend.\nSystems.' } }],
+    });
+
+    expect(captured.map((entry) => entry.url)).toEqual(['/api/career-direction', '/api/apply']);
+    expect(captured[1]?.init).toMatchObject({ method: 'POST' });
+    expect(JSON.parse(String(captured[1]?.init?.body))).toEqual({
+      read_tokens: ['token'],
+      changes: [{ op: 'set_career_direction', data: { text: 'Backend.\nSystems.' } }],
+    });
+  });
+
+  it('surfaces a refused apply request message', async () => {
+    const client = createHttpGoalsClient(
+      stubFetch(
+        { error: { code: 'VALIDATION_ERROR', message: 'The request body must be valid JSON.' } },
+        400,
+      ).fetchImpl,
+    );
+
+    await expect(
+      client.applyChanges({ read_tokens: [], changes: [{ op: 'set_career_direction' }] }),
+    ).rejects.toThrow('The request body must be valid JSON.');
   });
 
   it('passes refusals through unchanged', async () => {
@@ -81,17 +116,5 @@ describe('http goals client', () => {
     };
     const refusedClient = createHttpGoalsClient(stubFetch(refused).fetchImpl);
     await expect(refusedClient.applyChanges(request)).resolves.toEqual(refused);
-  });
-
-  it('surfaces the server message when apply is refused outside the envelope', async () => {
-    const { fetchImpl } = stubFetch(
-      { error: { code: 'VALIDATION_ERROR', message: 'The request body must be valid JSON.' } },
-      { status: 400 },
-    );
-    const client = createHttpGoalsClient(fetchImpl);
-
-    await expect(client.applyChanges({ read_tokens: [], changes: [] })).rejects.toThrow(
-      'The request body must be valid JSON.',
-    );
   });
 });
