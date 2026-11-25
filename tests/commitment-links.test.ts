@@ -159,7 +159,13 @@ describe('commitment links', () => {
     });
 
     expect(readGoal(operations, goalId).item.commitments).toEqual([
-      { id: 'commitment_1', title: 'Study databases' },
+      {
+        id: 'commitment_1',
+        title: 'Study databases',
+        type: 'course',
+        course_code: null,
+        state: 'planned',
+      },
     ]);
     expect(readPeriod(operations, periodId).item.commitments).toEqual([
       {
@@ -206,7 +212,13 @@ describe('commitment links', () => {
     ]);
     expect(readGoal(operations, firstGoal).item.commitments).toEqual([]);
     expect(readGoal(operations, secondGoal).item.commitments).toEqual([
-      { id: commitmentId, title: 'Study databases' },
+      {
+        id: commitmentId,
+        title: 'Study databases',
+        type: 'course',
+        course_code: null,
+        state: 'planned',
+      },
     ]);
 
     expect(
