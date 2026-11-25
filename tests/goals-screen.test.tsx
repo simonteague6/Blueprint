@@ -489,6 +489,8 @@ describe('goals screen', () => {
     await screen.findByText('Ship the backend');
 
     fireEvent.click(editButton('Ship the backend'));
+    fireEvent.click(goalToggle('Ship the backend'));
+    expect(screen.getByLabelText('Title')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Discarded edit' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 

@@ -214,7 +214,9 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
                   selectedCommitmentId={selectedCommitmentId}
                   editing={editing}
                   canEdit={form === undefined && expanded.has(goal.id)}
-                  onToggle={() => toggle(goal.id)}
+                  onToggle={() => {
+                    if (!editing) toggle(goal.id);
+                  }}
                   onEdit={() => void startEdit(goal)}
                   onSave={save}
                   onCancel={() => setForm(undefined)}
