@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StatusSchema, type Status } from '../shared/status.js';
+import { GoalsScreen } from './goals/GoalsScreen.js';
+import { createHttpGoalsClient } from './goals/client.js';
 import { KnowledgeScreen } from './knowledge/KnowledgeScreen.js';
 import { createHttpKnowledgeClient } from './knowledge/client.js';
 import { createTopicStore } from './knowledge/topics.js';
@@ -7,25 +9,49 @@ import { createTopicStore } from './knowledge/topics.js';
 const version =
   document.querySelector('meta[name="blueprint-version"]')?.getAttribute('content') ?? 'unknown';
 
+type Route = 'home' | 'knowledge' | 'goals';
+
+function currentRoute(): Route {
+  if (location.pathname === '/knowledge') return 'knowledge';
+  if (location.pathname === '/goals') return 'goals';
+  return 'home';
+}
+
 export function App() {
   const store = useMemo(() => createTopicStore(createHttpKnowledgeClient()), []);
-  const onKnowledge = location.pathname === '/knowledge';
+  const goalsClient = useMemo(() => createHttpGoalsClient(), []);
+  const route = currentRoute();
 
   return (
     <div className="app">
       <header className="top">
         <span className="mark">Blueprint</span>
         <nav className="tabs" aria-label="Main">
-          <a className="tab" href="/" aria-current={onKnowledge ? undefined : 'page'}>
+          <a className="tab" href="/" aria-current={route === 'home' ? 'page' : undefined}>
             Home
           </a>
-          <a className="tab" href="/knowledge" aria-current={onKnowledge ? 'page' : undefined}>
+          <a
+            className="tab"
+            href="/knowledge"
+            aria-current={route === 'knowledge' ? 'page' : undefined}
+          >
             Knowledge
+          </a>
+          <a className="tab" href="/goals" aria-current={route === 'goals' ? 'page' : undefined}>
+            Goals
           </a>
         </nav>
       </header>
 
-      <main className="view">{onKnowledge ? <KnowledgeScreen store={store} /> : <Home />}</main>
+      <main className="view">
+        {route === 'knowledge' ? (
+          <KnowledgeScreen store={store} />
+        ) : route === 'goals' ? (
+          <GoalsScreen client={goalsClient} />
+        ) : (
+          <Home />
+        )}
+      </main>
     </div>
   );
 }

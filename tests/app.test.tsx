@@ -51,6 +51,44 @@ describe('app shell', () => {
     );
   });
 
+  it('opens the goals screen on the goals route', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === '/api/goals') {
+        return jsonResponse({
+          items: [{ id: 'goal_1', title: 'Ship the backend' }],
+          read_token: 'token',
+          next_cursor: null,
+        });
+      }
+      if (url === '/api/goals/goal_1') {
+        return jsonResponse({
+          item: {
+            id: 'goal_1',
+            title: 'Ship the backend',
+            specific: 'Build the persistence layer.',
+            measurable: 'Reads and writes work.',
+            achievable: 'One month of evenings.',
+            relevant: 'It unblocks every screen.',
+            target_timeframe: 'By February.',
+            commitments: [],
+          },
+          read_token: 'token',
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, 404);
+    }) as typeof fetch;
+    window.history.pushState({}, '', '/goals');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Goals' })).toBeTruthy();
+    expect(await screen.findByText('Ship the backend')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Knowledge' }).getAttribute('aria-current')).toBeNull();
+  });
+
   it('keeps the status page on the root route', async () => {
     globalThis.fetch = (async () =>
       jsonResponse({
