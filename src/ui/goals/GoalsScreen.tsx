@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GoalCommitmentReference, GoalFields, GoalItem } from '../../operations/types.js';
+import { messageOf } from '../message.js';
 import { CareerDirectionBlock } from './CareerDirectionBlock.js';
 import { GoalForm } from './GoalForm.js';
 import { GoalSheet } from './GoalSheet.js';
@@ -19,19 +20,11 @@ type GoalsState =
 
 type FormTarget = { kind: 'create' } | { kind: 'edit'; id: string };
 
-function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 /** The one confirmation, with the count following the goal's actual links. */
 function deleteConfirmation(goal: GoalItem): string {
   const links = goal.commitments.length;
-  if (links === 0) return `Delete "${goal.title}"? It has no commitment links.`;
-  const effect =
-    links === 1
-      ? 'Its 1 commitment link is removed.'
-      : `Its ${links} commitment links are removed.`;
-  return `Delete "${goal.title}"? ${effect} The commitments themselves are kept.`;
+  const effect = links === 1 ? 'link is' : 'links are';
+  return `Delete "${goal.title}"? Its ${links} commitment ${effect} removed. The commitments themselves are kept.`;
 }
 
 export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
@@ -41,6 +34,18 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
   const [tokens, setTokens] = useState<ReadonlyMap<string, string>>(new Map());
   const [form, setForm] = useState<FormTarget>();
   const [actionError, setActionError] = useState<string>();
+
+  function setToken(id: string, token: string) {
+    setTokens((current) => new Map(current).set(id, token));
+  }
+
+  function dropToken(id: string) {
+    setTokens((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -111,7 +116,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
             }
           : current,
       );
-      setTokens((current) => new Map(current).set(goal.id, read.read_token));
+      setToken(goal.id, read.read_token);
       setForm({ kind: 'edit', id: goal.id });
     } catch (cause) {
       setActionError(messageOf(cause));
@@ -152,7 +157,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
         const read = await client.getGoal(goal.id);
         if ('error' in read) throw new Error(read.error.message);
         token = read.read_token;
-        setTokens((current) => new Map(current).set(goal.id, read.read_token));
+        setToken(goal.id, read.read_token);
       }
 
       const result = await client.applyChanges({
@@ -161,11 +166,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
       });
       if (!result.applied) {
         // The evidence may no longer match; a retry rereads the goal first.
-        setTokens((current) => {
-          const next = new Map(current);
-          next.delete(goal.id);
-          return next;
-        });
+        dropToken(goal.id);
         setActionError(result.errors[0]?.message ?? 'Could not delete the goal.');
         return;
       }
@@ -175,11 +176,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
           ? { ...current, goals: current.goals.filter((item) => item.id !== goal.id) }
           : current,
       );
-      setTokens((current) => {
-        const next = new Map(current);
-        next.delete(goal.id);
-        return next;
-      });
+      dropToken(goal.id);
       setExpanded((current) => {
         const next = new Set(current);
         next.delete(goal.id);
@@ -211,11 +208,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
     });
     if (!result.applied) {
       // The evidence may no longer match; reopening the form rereads it.
-      setTokens((currentTokens) => {
-        const next = new Map(currentTokens);
-        next.delete(id);
-        return next;
-      });
+      dropToken(id);
       return result.errors[0]?.message ?? 'Could not save the goal.';
     }
 
@@ -227,11 +220,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
           }
         : latest,
     );
-    setTokens((currentTokens) => {
-      const next = new Map(currentTokens);
-      next.delete(id);
-      return next;
-    });
+    dropToken(id);
     setForm(undefined);
     return undefined;
   }

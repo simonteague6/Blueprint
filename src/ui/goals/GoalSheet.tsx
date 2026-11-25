@@ -5,15 +5,10 @@ import type {
   GoalFields,
   GoalItem,
 } from '../../operations/types.js';
+import { GOAL_FIELDS } from './fields.js';
 import { GoalForm } from './GoalForm.js';
 
-const SMART_COMPONENTS: Array<[keyof GoalFields, string]> = [
-  ['specific', 'Specific outcome'],
-  ['measurable', 'Measurable success'],
-  ['achievable', 'Achievable scope'],
-  ['relevant', 'Relevance'],
-  ['target_timeframe', 'Target timeframe'],
-];
+const SMART_FIELDS = GOAL_FIELDS.slice(1);
 
 const TYPE_LABELS: Record<CommitmentType, string> = {
   university_course: 'University course',
@@ -104,10 +99,10 @@ export function GoalSheet({
                   </div>
                 ) : null}
                 <dl className="smart">
-                  {SMART_COMPONENTS.map(([field, label]) => (
-                    <div className="smart-row" key={field}>
+                  {SMART_FIELDS.map(({ key, label }) => (
+                    <div className="smart-row" key={key}>
                       <dt>{label}</dt>
-                      <dd>{goal[field]}</dd>
+                      <dd>{goal[key]}</dd>
                     </div>
                   ))}
                 </dl>
