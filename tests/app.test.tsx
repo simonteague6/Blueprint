@@ -95,6 +95,35 @@ describe('app shell', () => {
     expect(screen.getByRole('link', { name: 'Knowledge' }).getAttribute('aria-current')).toBeNull();
   });
 
+  it('opens the commitments screen on the commitments route', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      if (String(input) === '/api/commitments') {
+        return jsonResponse({
+          items: [
+            {
+              id: 'commitment_1',
+              title: 'Data Structures',
+              type: 'university_course',
+              state: 'planned',
+            },
+          ],
+          read_token: 'token',
+          next_cursor: null,
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, 404);
+    }) as typeof fetch;
+    window.history.pushState({}, '', '/commitments');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Commitments' })).toBeTruthy();
+    expect(await screen.findByText('Data Structures')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Commitments' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+  });
+
   it('keeps the status page on the root route', async () => {
     globalThis.fetch = (async () =>
       jsonResponse({
