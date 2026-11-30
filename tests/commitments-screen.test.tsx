@@ -313,6 +313,40 @@ describe('commitments screen', () => {
     expect(saved.periods.map((period) => period.name)).toEqual(['Winter 2027']);
   });
 
+  it('keeps course details off a type that is not a university course', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ New commitment' }));
+    const form = screen.getByRole('form', { name: 'New commitment' });
+
+    fireEvent.change(within(form).getByLabelText('Title'), {
+      target: { value: 'Networking notes' },
+    });
+    fireEvent.change(within(form).getByLabelText('Type'), {
+      target: { value: 'university_course' },
+    });
+    fireEvent.change(within(form).getByLabelText('Course code'), {
+      target: { value: 'CS 200' },
+    });
+    fireEvent.change(within(form).getByLabelText('Credits'), { target: { value: '2' } });
+    fireEvent.change(within(form).getByLabelText('Type'), { target: { value: 'reading' } });
+    expect(within(form).queryByLabelText('Course code')).toBeNull();
+    expect(within(form).queryByLabelText('Credits')).toBeNull();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('form', { name: 'New commitment' })).toBeNull();
+    });
+    const created = listCommitments(dataset!.operations).items.find(
+      (commitment) => commitment.title === 'Networking notes',
+    );
+    expect(readCommitment(dataset!.operations, created!.id).item).toMatchObject({
+      type: 'reading',
+      course_code: null,
+      credits: null,
+    });
+  });
+
   it('names each form rule at its field and saves only valid input', async () => {
     const client = open();
     render(<CommitmentsScreen client={client} />);
