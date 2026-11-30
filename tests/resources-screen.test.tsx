@@ -500,6 +500,7 @@ describe('resources screen', () => {
       {
         id: 'commitment_1',
         title: 'Study databases',
+        type: 'course',
         state: 'active',
         main_resource_id: null,
         supporting_resource_ids: ['resource_2'],
@@ -520,6 +521,181 @@ describe('resources screen', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(client.resources).toHaveLength(1);
     expect(screen.getByRole('button', { name: /Database course/ })).toBeTruthy();
+  });
+
+  it('chooses a resource as work as one planned commitment linked as main', async () => {
+    const unlinkedResource: ResourceItem = {
+      id: 'resource_3',
+      title: 'Rust book',
+      url: 'https://example.com/rust',
+      note: null,
+      saved_date: '2026-04-01',
+      latest_evaluation: null,
+      commitments: [],
+    };
+    const client = createFakeResourcesClient([unlinkedResource]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Rust book/ });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose this as work' }));
+    expect(screen.getByText('Main resource: Rust book')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Study Rust' } });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'reading' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const detail = await screen.findByRole('article', { name: 'Rust book' });
+    expect(within(detail).getByText('Study Rust')).toBeTruthy();
+    expect(within(detail).getByText('Main')).toBeTruthy();
+    expect(within(detail).getByText('Planned')).toBeTruthy();
+    expect(screen.queryByLabelText('Type')).toBeNull();
+
+    expect(client.commitments).toEqual([
+      {
+        id: 'commitment_1',
+        title: 'Study Rust',
+        type: 'reading',
+        state: 'planned',
+        main_resource_id: 'resource_3',
+        supporting_resource_ids: [],
+      },
+    ]);
+  });
+
+  it('attaches a resource to an existing commitment as supporting without another commitment', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Systems reading list/ });
+
+    fireEvent.click(screen.getByRole('button', { name: /Systems reading list/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+
+    const commitment = await screen.findByLabelText('Commitment');
+    fireEvent.change(commitment, { target: { value: 'commitment_1' } });
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'supporting' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const detail = await screen.findByRole('article', { name: 'Systems reading list' });
+    expect(within(detail).getByText('Study databases')).toBeTruthy();
+    expect(within(detail).getAllByText('Supporting')).toHaveLength(2);
+    expect(within(detail).getByText('Active')).toBeTruthy();
+
+    expect(client.commitments).toHaveLength(2);
+    expect(client.commitments[0]).toMatchObject({
+      id: 'commitment_1',
+      main_resource_id: 'resource_1',
+      supporting_resource_ids: ['resource_2'],
+    });
+    expect(client.commitments[1]).toMatchObject({
+      id: 'commitment_2',
+      supporting_resource_ids: ['resource_2'],
+    });
+  });
+
+  it('shows one resource as main on one commitment and supporting on another', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Database course/ });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    fireEvent.change(await screen.findByLabelText('Commitment'), {
+      target: { value: 'commitment_2' },
+    });
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'supporting' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const detail = await screen.findByRole('article', { name: 'Database course' });
+    expect(within(detail).getByText('Study databases')).toBeTruthy();
+    expect(within(detail).getByText('Main')).toBeTruthy();
+    expect(within(detail).getByText('Active')).toBeTruthy();
+    expect(within(detail).getByText('Read SICP')).toBeTruthy();
+    expect(within(detail).getByText('Supporting')).toBeTruthy();
+    expect(within(detail).getByText('Planned')).toBeTruthy();
+    expect(client.commitments).toHaveLength(2);
+  });
+
+  it('never creates or changes a commitment when a resource is added, edited, or evaluated', async () => {
+    const client = createFakeResourcesClient([databaseCourse]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Database course/ });
+    const commitmentsBefore = structuredClone(client.commitments);
+
+    addResource({ title: 'Rust book', url: 'https://example.com/rust' });
+    const detail = await screen.findByRole('article', { name: 'Rust book' });
+    expect(detail).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit resource' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Rust book revised' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('heading', { level: 2, name: 'Rust book revised' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add evaluation' }));
+    changeField('Verdict', 'Worth reading.');
+    changeField('Prerequisites', 'Basic Rust.');
+    changeField('Overlap', 'Little overlap.');
+    changeField('Cost/time', 'Free. Ten hours.');
+    changeField('Not inspected', 'The exercises.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('article', { name: 'Rust book revised' });
+    expect(screen.getByText('Worth reading.')).toBeTruthy();
+
+    expect(client.commitments).toEqual(commitmentsBefore);
+    expect(client.commitments).toHaveLength(1);
+    expect(client.commitments[0]?.state).toBe('active');
+  });
+
+  it('surfaces a refused attach in the form and keeps it open', async () => {
+    const client = createFakeResourcesClient([databaseCourse]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Database course/ });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    await screen.findByLabelText('Commitment');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('main_resource_id must not also appear');
+    expect(screen.getByLabelText('Commitment')).toBeTruthy();
+    expect(client.commitments[0]?.supporting_resource_ids).toEqual([]);
+  });
+
+  it('says quietly when there is no commitment to attach to', async () => {
+    const unlinkedResource: ResourceItem = {
+      ...systemsReading,
+      commitments: [],
+    };
+    const client = createFakeResourcesClient([unlinkedResource]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Systems reading list/ });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+
+    expect(await screen.findByText('No commitments to attach to yet.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('No commitments to attach to yet.')).toBeNull();
+    expect(client.commitments).toEqual([]);
+  });
+
+  it('attaches a resource as main to an existing commitment', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Database course/ });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    fireEvent.change(await screen.findByLabelText('Commitment'), {
+      target: { value: 'commitment_2' },
+    });
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'main' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const detail = await screen.findByRole('article', { name: 'Database course' });
+    expect(within(detail).getAllByText('Main')).toHaveLength(2);
+    expect(client.commitments).toHaveLength(2);
+    expect(client.commitments[1]).toMatchObject({
+      id: 'commitment_2',
+      state: 'planned',
+      main_resource_id: 'resource_1',
+      supporting_resource_ids: ['resource_2'],
+    });
   });
 
   it('shows one quiet line when the dataset has no resources', async () => {

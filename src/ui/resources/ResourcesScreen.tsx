@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { CommitmentState, ResourceEvaluation, ResourceItem } from '../../operations/types.js';
+import type {
+  CommitmentState,
+  CommitmentSummary,
+  ResourceEvaluation,
+  ResourceItem,
+} from '../../operations/types.js';
 import { PencilIcon } from '../PencilIcon.js';
+import { AttachWorkForm } from './AttachWorkForm.js';
+import { ChooseWorkForm } from './ChooseWorkForm.js';
 import type { ResourcesClient } from './client.js';
 import { EvaluationForm } from './EvaluationForm.js';
 import { ResourceForm } from './ResourceForm.js';
-import { createResourcesStore, type ResourceFields } from './resources.js';
+import { createResourcesStore, type ResourceFields, type WorkFields } from './resources.js';
 import { useResources } from './useResources.js';
 import './resources.css';
 
@@ -28,6 +35,10 @@ interface ResourcesScreenProps {
 }
 
 type FormTarget = { kind: 'create' } | { kind: 'edit'; id: string };
+
+type WorkTarget =
+  | { kind: 'choose'; resourceId: string }
+  | { kind: 'attach'; resourceId: string; commitments: CommitmentSummary[] };
 
 /** A stored URL without a scheme opens with https; the stored value is never rewritten. */
 function linkHref(url: string): string {
@@ -66,12 +77,14 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
   const [selectedId, setSelectedId] = useState<string>();
   const [form, setForm] = useState<FormTarget>();
   const [evaluationId, setEvaluationId] = useState<string>();
+  const [workForm, setWorkForm] = useState<WorkTarget>();
   const [actionError, setActionError] = useState<string>();
 
   useEffect(() => {
     setSelectedId(undefined);
     setForm(undefined);
     setEvaluationId(undefined);
+    setWorkForm(undefined);
     setActionError(undefined);
     void store.load();
   }, [store]);
@@ -80,6 +93,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
   const selected = resources.find((resource) => resource.id === selectedId) ?? resources[0];
   const editing =
     form?.kind === 'edit' ? resources.find((resource) => resource.id === form.id) : undefined;
+  const editorsOpen = form !== undefined || evaluationId !== undefined || workForm !== undefined;
 
   async function save(values: ResourceFields): Promise<string | undefined> {
     if (form?.kind === 'create') {
@@ -95,6 +109,42 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
       return message;
     }
     return undefined;
+  }
+
+  function chooseWork(resource: ResourceItem) {
+    setForm(undefined);
+    setEvaluationId(undefined);
+    setActionError(undefined);
+    setWorkForm({ kind: 'choose', resourceId: resource.id });
+  }
+
+  async function startAttach(resource: ResourceItem) {
+    setActionError(undefined);
+    const commitments = await store.listCommitments();
+    if (typeof commitments === 'string') {
+      setActionError(commitments);
+      return;
+    }
+    setForm(undefined);
+    setEvaluationId(undefined);
+    setWorkForm({ kind: 'attach', resourceId: resource.id, commitments });
+  }
+
+  async function saveChosenWork(fields: WorkFields): Promise<string | undefined> {
+    if (workForm?.kind !== 'choose') return undefined;
+    const message = await store.chooseAsWork(workForm.resourceId, fields);
+    if (message === undefined) setWorkForm(undefined);
+    return message;
+  }
+
+  async function saveAttachment(
+    commitmentId: string,
+    role: 'main' | 'supporting',
+  ): Promise<string | undefined> {
+    if (workForm?.kind !== 'attach') return undefined;
+    const message = await store.attachToCommitment(workForm.resourceId, commitmentId, role);
+    if (message === undefined) setWorkForm(undefined);
+    return message;
   }
 
   async function remove(resource: ResourceItem) {
@@ -139,6 +189,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
             className="resource-add"
             onClick={() => {
               setEvaluationId(undefined);
+              setWorkForm(undefined);
               setForm({ kind: 'create' });
             }}
           >
@@ -187,6 +238,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
                 onClick={() => {
                   setSelectedId(resource.id);
                   setEvaluationId(undefined);
+                  setWorkForm(undefined);
                 }}
               >
                 <span className="resource-id">
@@ -210,17 +262,36 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
           {selected === undefined ? null : (
             <ResourceDetail
               resource={selected}
-              canEdit={form === undefined && evaluationId === undefined}
+              canEdit={!editorsOpen}
               onEdit={() => {
                 setEvaluationId(undefined);
+                setWorkForm(undefined);
                 setForm({ kind: 'edit', id: selected.id });
               }}
               onDelete={() => void remove(selected)}
               onEditEvaluation={() => {
                 setForm(undefined);
+                setWorkForm(undefined);
                 setEvaluationId(selected.id);
               }}
               onRemoveEvaluation={() => void removeEvaluation(selected)}
+              onChooseWork={() => chooseWork(selected)}
+              onAttachWork={() => void startAttach(selected)}
+              workEditor={
+                workForm?.resourceId !== selected.id ? undefined : workForm.kind === 'choose' ? (
+                  <ChooseWorkForm
+                    resourceLabel={labelOf(selected)}
+                    onSave={saveChosenWork}
+                    onCancel={() => setWorkForm(undefined)}
+                  />
+                ) : (
+                  <AttachWorkForm
+                    commitments={workForm.commitments}
+                    onSave={saveAttachment}
+                    onCancel={() => setWorkForm(undefined)}
+                  />
+                )
+              }
               editor={
                 evaluationId === selected.id ? (
                   <EvaluationForm
@@ -245,6 +316,9 @@ interface ResourceDetailProps {
   onDelete(): void;
   onEditEvaluation(): void;
   onRemoveEvaluation(): void;
+  onChooseWork(): void;
+  onAttachWork(): void;
+  workEditor?: ReactNode;
   editor?: ReactNode;
 }
 
@@ -255,6 +329,9 @@ function ResourceDetail({
   onDelete,
   onEditEvaluation,
   onRemoveEvaluation,
+  onChooseWork,
+  onAttachWork,
+  workEditor,
   editor,
 }: ResourceDetailProps) {
   return (
@@ -289,6 +366,19 @@ function ResourceDetail({
       )}
       {resource.note === null ? null : <p className="resource-note">{resource.note}</p>}
       <p className="resource-saved-detail">Saved {formatDate(resource.saved_date)}</p>
+
+      {canEdit ? (
+        <div className="resource-work-actions">
+          <button type="button" className="resource-work-choose" onClick={onChooseWork}>
+            Choose this as work
+          </button>
+          <button type="button" className="resource-work-attach" onClick={onAttachWork}>
+            Attach to a commitment
+          </button>
+        </div>
+      ) : null}
+
+      {workEditor}
 
       {resource.commitments.length === 0 ? null : (
         <ul className="resource-commitments">
