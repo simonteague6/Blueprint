@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { PeriodFields } from '../../operations/types.js';
 import { messageOf } from '../message.js';
+import { useEscape } from '../useEscape.js';
 import type { PeriodField, PeriodRefusal } from './periods.js';
 
 const EMPTY_FIELDS: PeriodFields = {
@@ -24,6 +25,8 @@ export function PeriodEditor({ initial, onSave, onClose }: PeriodEditorProps) {
   const [busy, setBusy] = useState(false);
   const prefix = useId();
   const creating = initial === undefined;
+
+  useEscape(onClose, !busy);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,9 +70,6 @@ export function PeriodEditor({ initial, onSave, onClose }: PeriodEditorProps) {
       className="period-editor"
       aria-label={creating ? 'New period' : 'Edit period'}
       onSubmit={submit}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose();
-      }}
       noValidate
     >
       <div className="period-editor-head">

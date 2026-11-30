@@ -14,19 +14,27 @@ export interface PeriodsClient {
   applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult>;
 }
 
+/** The one /api/periods list request, shared with clients that also read periods. */
+export async function fetchPeriods(
+  fetchImpl: typeof fetch,
+  request: ListPeriodsRequest = {},
+): Promise<PeriodListResult> {
+  const query = new URLSearchParams();
+  if (request.query !== undefined) query.set('query', request.query);
+  if (request.current !== undefined) query.set('current', String(request.current));
+  if (request.university !== undefined) query.set('university', String(request.university));
+  if (request.limit !== undefined) query.set('limit', String(request.limit));
+  if (request.cursor !== undefined) query.set('cursor', request.cursor);
+  const search = query.toString();
+  return readJson<PeriodListResult>(
+    await fetchImpl(`/api/periods${search === '' ? '' : `?${search}`}`),
+  );
+}
+
 export function createHttpPeriodsClient(fetchImpl: typeof fetch = fetch): PeriodsClient {
   return {
-    async listPeriods(request: ListPeriodsRequest = {}) {
-      const query = new URLSearchParams();
-      if (request.query !== undefined) query.set('query', request.query);
-      if (request.current !== undefined) query.set('current', String(request.current));
-      if (request.university !== undefined) query.set('university', String(request.university));
-      if (request.limit !== undefined) query.set('limit', String(request.limit));
-      if (request.cursor !== undefined) query.set('cursor', request.cursor);
-      const search = query.toString();
-      return readJson<PeriodListResult>(
-        await fetchImpl(`/api/periods${search === '' ? '' : `?${search}`}`),
-      );
+    listPeriods(request: ListPeriodsRequest = {}) {
+      return fetchPeriods(fetchImpl, request);
     },
 
     async getPeriod(id) {

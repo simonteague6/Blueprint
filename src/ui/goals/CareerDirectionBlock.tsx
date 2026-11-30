@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CAREER_DIRECTION_MAX } from '../../operations/limits.js';
 import { messageOf } from '../message.js';
-import { PencilIcon } from './PencilIcon.js';
+import { PencilIcon } from '../PencilIcon.js';
 
 const LIMIT = CAREER_DIRECTION_MAX;
 const COUNTER_THRESHOLD = LIMIT - 20;

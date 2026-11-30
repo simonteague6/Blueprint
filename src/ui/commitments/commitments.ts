@@ -71,6 +71,31 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
     });
   }
 
+  /**
+   * Opens the record when the detail is not already showing it.
+   * Resolves to its held token (null when a fresh read is needed) or a refusal message.
+   */
+  async function requireToken(
+    id: string,
+  ): Promise<
+    | { token: string | null; detail: CommitmentItem; periodsToken: string | null }
+    | { error: string }
+  > {
+    if (state.status !== 'ready') return { error: 'The commitments are not loaded.' };
+    if (state.detail?.id !== id) {
+      const opened = await open(id);
+      if (opened !== undefined) return { error: opened };
+    }
+    if (state.status !== 'ready' || state.detail?.id !== id) {
+      return { error: 'Open the commitment again before changing it.' };
+    }
+    return {
+      token: tokens.get(id) ?? null,
+      detail: state.detail,
+      periodsToken: state.periodsToken,
+    };
+  }
+
   async function open(id: string): Promise<string | undefined> {
     const run = ++openRun;
     try {
@@ -139,26 +164,18 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
 
     async setState(id, next) {
       try {
-        if (state.status !== 'ready') return 'The commitments are not loaded.';
-        if (state.detail?.id !== id) {
-          const opened = await open(id);
-          if (opened !== undefined) return opened;
-        }
-        if (state.status !== 'ready' || state.detail?.id !== id) {
-          return 'Open the commitment again before changing it.';
-        }
-
-        const token = tokens.get(id);
-        if (token === undefined) return 'Open the commitment again before changing it.';
+        const held = await requireToken(id);
+        if ('error' in held) return held.error;
+        if (held.token === null) return 'Open the commitment again before changing it.';
 
         // Leaving a finished state clears its finished date in the same write.
         const data: { state: CommitmentState; finished_date?: null } = { state: next };
-        if (next !== 'completed' && next !== 'dropped' && state.detail.finished_date !== null) {
+        if (next !== 'completed' && next !== 'dropped' && held.detail.finished_date !== null) {
           data.finished_date = null;
         }
 
         const result = await client.applyChanges({
-          read_tokens: [token],
+          read_tokens: [held.token],
           changes: [{ op: 'update_commitment', id, data }],
         });
         if (!result.applied) {
@@ -178,29 +195,24 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
 
     async update(id, values) {
       try {
-        if (state.status !== 'ready') return 'The commitments are not loaded.';
-        if (state.detail?.id !== id) {
-          const opened = await open(id);
-          if (opened !== undefined) return opened;
-        }
-        if (state.status !== 'ready' || state.detail?.id !== id) {
-          return 'Open the commitment again before changing it.';
-        }
-
-        const token = tokens.get(id);
-        if (token === undefined) {
+        const held = await requireToken(id);
+        if ('error' in held) return held.error;
+        let token = held.token;
+        let current = held.detail;
+        if (token === null) {
           const fetched = await fetchItem(id);
           if ('error' in fetched) return fetched.error;
           replaceDetail(fetched.item);
+          token = tokens.get(id) ?? null;
+          if (token === null) return 'Open the commitment again before changing it.';
+          current = fetched.item;
         }
-        const held = tokens.get(id);
-        if (held === undefined) return 'Open the commitment again before changing it.';
 
         // Only newly added placements need their own read evidence.
-        const placed = new Set(state.detail.periods.map((period) => period.id));
+        const placed = new Set(current.periods.map((period) => period.id));
         const addsPlacement = values.period_ids.some((periodId) => !placed.has(periodId));
         const readTokens =
-          addsPlacement && state.periodsToken !== null ? [held, state.periodsToken] : [held];
+          addsPlacement && held.periodsToken !== null ? [token, held.periodsToken] : [token];
         const result = await client.applyChanges({
           read_tokens: readTokens,
           changes: [{ op: 'update_commitment', id, data: updateData(values) }],

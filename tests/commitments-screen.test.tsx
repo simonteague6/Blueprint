@@ -6,7 +6,7 @@ import type { Operations } from '../src/operations/types.js';
 import { fixedToday } from '../src/shared/today.js';
 import { CommitmentsScreen } from '../src/ui/commitments/CommitmentsScreen.js';
 import type { CommitmentsClient } from '../src/ui/commitments/client.js';
-import { listCommitments, readCommitment } from './helpers.js';
+import { listCommitments, listPeriods, readCommitment } from './helpers.js';
 import { openTestDataset, type TestDataset } from './harness.js';
 
 const TODAY = fixedToday('2026-09-15');
@@ -55,7 +55,7 @@ function seed(operations: Operations) {
           type: 'university_course',
           workload: 'medium',
           course_code: 'CS 2124',
-          credits: 3,
+          credits: 300,
           period_ids: [{ ref: 'fall' }, { ref: 'winter' }],
         },
       },
@@ -70,7 +70,12 @@ function seed(operations: Operations) {
       },
       {
         op: 'create_commitment',
-        data: { title: 'Build Blueprint', type: 'project', workload: 'heavy' },
+        data: {
+          title: 'Build Blueprint',
+          type: 'project',
+          workload: 'heavy',
+          period_ids: [{ ref: 'fall' }],
+        },
       },
     ],
   };
@@ -199,6 +204,108 @@ describe('commitments screen', () => {
     expect(within(reading).getByText('Reading')).toBeTruthy();
     expect(within(reading).getByText('Light')).toBeTruthy();
     expect(within(reading).getByText('Fall 2026')).toBeTruthy();
+  });
+
+  it('renders workload, state, and placements for every commitment type', async () => {
+    const client = open();
+    const periods = listPeriods(dataset!.operations);
+    const fall = periods.items.find((period) => period.name === 'Fall 2026');
+    if (fall === undefined) throw new Error('Fall 2026 is missing.');
+    const added = dataset!.operations.applyChanges({
+      read_tokens: [periods.read_token],
+      changes: [
+        {
+          op: 'create_commitment',
+          data: {
+            title: 'Algorithms',
+            type: 'course',
+            workload: 'light',
+            period_ids: [fall.id],
+          },
+        },
+        {
+          op: 'create_commitment',
+          data: {
+            title: 'Cloud Certificate',
+            type: 'certification',
+            workload: 'medium',
+            period_ids: [fall.id],
+          },
+        },
+        {
+          op: 'create_commitment',
+          data: {
+            title: 'Rust Videos',
+            type: 'video',
+            workload: 'heavy',
+            period_ids: [fall.id],
+          },
+        },
+        {
+          op: 'create_commitment',
+          data: {
+            title: 'Guitar Practice',
+            type: 'practice',
+            workload: 'light',
+            period_ids: [fall.id],
+          },
+        },
+      ],
+    });
+    if (!added.applied) throw new Error(JSON.stringify(added.errors));
+    render(<CommitmentsScreen client={client} />);
+
+    const rows = [
+      { title: 'Data Structures', type: 'University course', workload: 'Medium' },
+      { title: 'Read SICP', type: 'Reading', workload: 'Light' },
+      { title: 'Build Blueprint', type: 'Project', workload: 'Heavy' },
+      { title: 'Algorithms', type: 'Course', workload: 'Light' },
+      { title: 'Cloud Certificate', type: 'Certification', workload: 'Medium' },
+      { title: 'Rust Videos', type: 'Video', workload: 'Heavy' },
+      { title: 'Guitar Practice', type: 'Practice', workload: 'Light' },
+    ];
+
+    for (const row of rows) {
+      const panel = await openCommitment(row.title);
+      expect(within(panel).getByText(row.type)).toBeTruthy();
+      expect(within(panel).getByText('Workload')).toBeTruthy();
+      expect(within(panel).getByText(row.workload)).toBeTruthy();
+      expect(
+        within(within(panel).getByRole('group', { name: 'State' }))
+          .getByRole('button', { name: 'Planned' })
+          .getAttribute('aria-pressed'),
+      ).toBe('true');
+      expect(within(panel).getByText('Placements')).toBeTruthy();
+      expect(within(panel).getByText('Fall 2026')).toBeTruthy();
+
+      if (row.type === 'University course') {
+        expect(within(panel).getByText('CS 2124')).toBeTruthy();
+        expect(within(panel).getByText('Credits')).toBeTruthy();
+        expect(within(panel).getByText('3')).toBeTruthy();
+      } else {
+        expect(within(panel).queryByText('CS 2124')).toBeNull();
+        expect(within(panel).queryByText('Credits')).toBeNull();
+      }
+    }
+  });
+
+  it('shows Unknown credits when a university course has none recorded', async () => {
+    const client = open();
+    const created = dataset!.operations.applyChanges({
+      read_tokens: [],
+      changes: [
+        {
+          op: 'create_commitment',
+          data: { title: 'History of Computing', type: 'university_course' },
+        },
+      ],
+    });
+    if (!created.applied) throw new Error(JSON.stringify(created.errors));
+    render(<CommitmentsScreen client={client} />);
+
+    const panel = await openCommitment('History of Computing');
+    expect(within(panel).getByText('Credits')).toBeTruthy();
+    expect(within(panel).getByText('Unknown')).toBeTruthy();
   });
 
   it('saves the edit form and replaces the whole placement set in one write', async () => {
@@ -441,7 +548,7 @@ describe('commitments screen', () => {
       fireEvent.change(within(form).getByLabelText('Credits'), { target: { value: invalid } });
       fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
       expect(
-        within(form).getByText('Credits must be from 0 to 99 with up to two decimals.'),
+        within(form).getByText('Credits must be from 0 to 99.00 with up to two decimals.'),
       ).toBeTruthy();
     }
     expect(listCommitments(dataset!.operations).items).toHaveLength(3);

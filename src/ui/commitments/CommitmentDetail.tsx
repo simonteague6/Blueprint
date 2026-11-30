@@ -6,8 +6,9 @@ import {
   COMMITMENT_TYPE_LABELS,
   COMMITMENT_WORKLOAD_LABELS,
 } from '../labels.js';
-import { PencilIcon } from '../goals/PencilIcon.js';
+import { PencilIcon } from '../PencilIcon.js';
 import { CommitmentForm, type CommitmentValues } from './CommitmentForm.js';
+import { formatCredits } from './credits.js';
 
 export interface CommitmentDetailProps {
   commitment: CommitmentItem;
@@ -97,7 +98,7 @@ export function CommitmentDetail({
           {isUniversityCourse ? (
             <div>
               <dt>Credits</dt>
-              <dd>{commitment.credits === null ? 'Unknown' : commitment.credits}</dd>
+              <dd>{commitment.credits === null ? 'Unknown' : formatCredits(commitment.credits)}</dd>
             </div>
           ) : null}
           <div>

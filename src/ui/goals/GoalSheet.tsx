@@ -2,7 +2,7 @@ import type { GoalCommitmentReference, GoalFields, GoalItem } from '../../operat
 import { COMMITMENT_STATE_LABELS, COMMITMENT_TYPE_LABELS } from '../labels.js';
 import { GOAL_FIELDS } from './fields.js';
 import { GoalForm } from './GoalForm.js';
-import { PencilIcon } from './PencilIcon.js';
+import { PencilIcon } from '../PencilIcon.js';
 
 const SMART_FIELDS = GOAL_FIELDS.slice(1);
 
