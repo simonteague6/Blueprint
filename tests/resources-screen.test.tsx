@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { ResourceItem } from '../src/operations/types.js';
+import { localToday } from '../src/shared/today.js';
 import { ResourcesScreen } from '../src/ui/resources/ResourcesScreen.js';
 import { createFakeResourcesClient } from './fixtures/resources-client.js';
 
@@ -55,6 +56,18 @@ function addResource(values: { title?: string; url?: string; note?: string }) {
   fireEvent.click(screen.getByRole('button', { name: 'Add resource' }));
   fillResourceForm(values);
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+}
+
+function changeField(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+function addInspectedRow(label: string, url: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Add inspected' }));
+  const rows = screen.getAllByLabelText(/^Inspected label/);
+  const index = rows.length;
+  changeField(`Inspected label ${index}`, label);
+  changeField(`Inspected URL ${index}`, url);
 }
 
 describe('resources screen', () => {
@@ -220,6 +233,171 @@ describe('resources screen', () => {
       await screen.findByRole('heading', { level: 2, name: 'Database systems course' }),
     ).toBeTruthy();
     expect(screen.getByText('Updated note.')).toBeTruthy();
+  });
+
+  it('edits an existing evaluation and keeps the row evaluated', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Database course/ });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit evaluation' }));
+
+    expect((screen.getByLabelText('Review date') as HTMLInputElement).value).toBe('2026-03-02');
+    expect((screen.getByLabelText('Verdict') as HTMLInputElement).value).toBe(
+      'A good fit for the backend goal.',
+    );
+    expect((screen.getByLabelText('Prerequisites') as HTMLInputElement).value).toBe(
+      'Basic SQL knowledge.',
+    );
+    expect((screen.getByLabelText('Overlap') as HTMLInputElement).value).toBe(
+      'Some familiar SQL concepts.',
+    );
+    expect((screen.getByLabelText('Cost/time') as HTMLInputElement).value).toBe(
+      'Free. About eight hours.',
+    );
+    expect((screen.getByLabelText('Not inspected') as HTMLInputElement).value).toBe(
+      'Exercises were not reviewed.',
+    );
+    expect((screen.getByLabelText('Revisit') as HTMLInputElement).value).toBe(
+      'After the SQL refresher.',
+    );
+    expect((screen.getByLabelText('Inspected label 1') as HTMLInputElement).value).toBe(
+      'Course syllabus',
+    );
+    expect((screen.getByLabelText('Inspected URL 1') as HTMLInputElement).value).toBe(
+      'https://example.com/databases/syllabus',
+    );
+
+    changeField('Review date', '2026-11-18');
+    changeField('Verdict', 'Now a strong fit.');
+    changeField('Inspected label 1', 'Updated syllabus');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const detail = await screen.findByRole('article', { name: 'Database course' });
+    expect(within(detail).getByText('Reviewed Nov 18, 2026')).toBeTruthy();
+    expect(within(detail).getByText('Now a strong fit.')).toBeTruthy();
+    expect(within(detail).getByRole('link', { name: 'Updated syllabus' })).toBeTruthy();
+    expect(screen.queryByLabelText('Verdict')).toBeNull();
+
+    const row = screen.getByRole('button', { name: /Database course/ });
+    expect(within(row).getByText('Evaluated')).toBeTruthy();
+    expect(client.resources[0]?.latest_evaluation).toMatchObject({
+      review_date: '2026-11-18',
+      verdict: 'Now a strong fit.',
+      inspected: [{ label: 'Updated syllabus', url: 'https://example.com/databases/syllabus' }],
+    });
+  });
+
+  it('adds an evaluation with a default review date and flips the row marker', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Systems reading list/ });
+
+    fireEvent.click(screen.getByRole('button', { name: /Systems reading list/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add evaluation' }));
+
+    expect((screen.getByLabelText('Review date') as HTMLInputElement).value).toBe(localToday());
+
+    changeField('Verdict', 'Worth a closer look.');
+    changeField('Prerequisites', 'Python basics.');
+    changeField('Overlap', 'Little overlap with current work.');
+    changeField('Cost/time', 'Free. About six hours.');
+    changeField('Not inspected', 'The exercises.');
+    addInspectedRow('Python docs', 'https://docs.python.org/3/library/');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const detail = await screen.findByRole('article', { name: 'Systems reading list' });
+    expect(within(detail).getByText(/^Reviewed /)).toBeTruthy();
+    expect(within(detail).getByText('Worth a closer look.')).toBeTruthy();
+    expect(within(detail).getByRole('link', { name: 'Python docs' })).toBeTruthy();
+
+    const row = screen.getByRole('button', { name: /Systems reading list/ });
+    expect(within(row).getByText('Evaluated')).toBeTruthy();
+    expect(client.resources[1]?.latest_evaluation).toMatchObject({
+      review_date: localToday(),
+      verdict: 'Worth a closer look.',
+      inspected: [{ label: 'Python docs', url: 'https://docs.python.org/3/library/' }],
+      revisit: null,
+    });
+  });
+
+  it('removes an evaluation and keeps the resource', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Database course/ });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove evaluation' }));
+
+    const detail = await screen.findByRole('article', { name: 'Database course' });
+    expect(within(detail).getByText('Not evaluated')).toBeTruthy();
+    expect(within(detail).queryByText('Verdict')).toBeNull();
+
+    const row = screen.getByRole('button', { name: /Database course/ });
+    expect(within(row).getByText('Not evaluated')).toBeTruthy();
+    expect(client.resources[0]).toMatchObject({
+      id: 'resource_1',
+      title: 'Database course',
+      latest_evaluation: null,
+    });
+  });
+
+  it('shows a refused evaluation save in the editor and keeps it open', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Systems reading list/ });
+
+    fireEvent.click(screen.getByRole('button', { name: /Systems reading list/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add evaluation' }));
+    changeField('Verdict', 'Worth a look 🎉');
+    changeField('Prerequisites', 'None.');
+    changeField('Overlap', 'None.');
+    changeField('Cost/time', 'Free.');
+    changeField('Not inspected', 'Everything else.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('emoji');
+    expect((screen.getByLabelText('Verdict') as HTMLInputElement).value).toBe('Worth a look 🎉');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(client.resources[1]?.latest_evaluation).toBeNull();
+  });
+
+  it('shows evaluation counters only near the 280 limit', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Systems reading list/ });
+
+    fireEvent.click(screen.getByRole('button', { name: /Systems reading list/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add evaluation' }));
+
+    changeField('Verdict', 'v'.repeat(259));
+    expect(screen.queryByText('259/280')).toBeNull();
+    changeField('Verdict', 'v'.repeat(260));
+    expect(screen.getByText('260/280')).toBeTruthy();
+
+    changeField('Verdict', 'Short.');
+    changeField('Revisit', 'r'.repeat(260));
+    expect(screen.getByText('260/280')).toBeTruthy();
+  });
+
+  it('caps inspected rows at five and lets rows be removed', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Systems reading list/ });
+
+    fireEvent.click(screen.getByRole('button', { name: /Systems reading list/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add evaluation' }));
+
+    for (let index = 1; index <= 5; index += 1) {
+      addInspectedRow(`Page ${index}`, `https://example.com/${index}`);
+    }
+    expect(screen.getAllByLabelText(/^Inspected label /)).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: 'Add inspected' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove inspected 3' }));
+    expect(screen.getAllByLabelText(/^Inspected label /)).toHaveLength(4);
+    expect((screen.getByLabelText('Inspected label 3') as HTMLInputElement).value).toBe('Page 4');
+    expect(screen.getByRole('button', { name: 'Add inspected' })).toBeTruthy();
   });
 
   it('refuses a save with neither title nor URL and keeps the form open', async () => {

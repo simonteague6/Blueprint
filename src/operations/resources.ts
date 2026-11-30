@@ -16,7 +16,12 @@ import {
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { calendarDate } from './dates.js';
-import { RESOURCE_NOTE_MAX, RESOURCE_TITLE_MAX, RESOURCE_URL_MAX } from './limits.js';
+import {
+  EVALUATION_SECTION_MAX,
+  RESOURCE_NOTE_MAX,
+  RESOURCE_TITLE_MAX,
+  RESOURCE_URL_MAX,
+} from './limits.js';
 import { paginateRequest } from './cursor.js';
 import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
@@ -34,6 +39,9 @@ import {
 type ResourcesDatabase = BetterSQLite3Database;
 
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
+
+/** Compact evaluation text: plain check marks such as U+2713 stay allowed. */
+const compactText = /[\p{Extended_Pictographic}—;]/u;
 
 const localDate = (field: string) =>
   calendarDate(field, `${field} must be a local date such as 2026-11-21`);
@@ -57,8 +65,12 @@ const resourceNote = z
 const prose = (field: string) =>
   z
     .string()
-    .max(280, `${field} must be at most 280 characters`)
-    .refine(isSingleLine, `${field} must be a single line`);
+    .max(EVALUATION_SECTION_MAX, `${field} must be at most ${EVALUATION_SECTION_MAX} characters`)
+    .refine(isSingleLine, `${field} must be a single line`)
+    .refine(
+      (value) => !compactText.test(value),
+      `${field} must not contain emoji, em dashes, or semicolons`,
+    );
 
 const inspectedPair = z
   .object({
@@ -66,7 +78,11 @@ const inspectedPair = z
       .string()
       .min(1, 'inspected label must be a non-empty string')
       .max(RESOURCE_TITLE_MAX, `inspected label must be at most ${RESOURCE_TITLE_MAX} characters`)
-      .refine(isSingleLine, 'inspected label must be a single line'),
+      .refine(isSingleLine, 'inspected label must be a single line')
+      .refine(
+        (value) => !compactText.test(value),
+        'inspected label must not contain emoji, em dashes, or semicolons',
+      ),
     url: z
       .string()
       .min(1, 'inspected url must be a non-empty string')

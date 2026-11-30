@@ -53,7 +53,8 @@ type FakeChange =
  * A stand-in for the resources client built for rendering tests. It ignores Read
  * tokens, so it models outcomes rather than freshness. It stores full resources
  * and derives list summaries, link references, and commitment state from them.
- * It neither pages with the server's opaque cursors nor validates field bounds.
+ * It neither pages with the server's opaque cursors nor validates every field
+ * bound; it does enforce the compact evaluation format.
  */
 export interface FakeResourcesClient extends ResourcesClient {
   /** The live seed. Assertions may read it; tests should not mutate it. */
@@ -98,6 +99,49 @@ function resourceValuesError(
   const url = data.url === undefined ? current.url : data.url;
   if ((title ?? '').trim() === '' && (url ?? '').trim() === '') {
     return 'A resource needs a title or a URL.';
+  }
+  return undefined;
+}
+
+const compactText = /[\p{Extended_Pictographic}—;]/u;
+
+function compactLineError(value: string, field: string, max: number): string | undefined {
+  if (value.length > max) return `${field} must be at most ${max} characters`;
+  if (value.includes('\n') || value.includes('\r')) return `${field} must be a single line`;
+  if (compactText.test(value)) {
+    return `${field} must not contain emoji, em dashes, or semicolons`;
+  }
+  return undefined;
+}
+
+/** The compact evaluation rules a screen test needs to see refused. */
+function evaluationValuesError(
+  evaluation: ResourceItem['latest_evaluation'] | undefined,
+): string | undefined {
+  if (evaluation === null || evaluation === undefined) return undefined;
+
+  for (const [field, value] of [
+    ['verdict', evaluation.verdict],
+    ['prerequisites', evaluation.prerequisites],
+    ['overlap', evaluation.overlap],
+    ['cost_time', evaluation.cost_time],
+    ['not_inspected', evaluation.not_inspected],
+  ] as const) {
+    const error = compactLineError(value, field, 280);
+    if (error !== undefined) return error;
+  }
+  if (evaluation.revisit !== null) {
+    const error = compactLineError(evaluation.revisit, 'revisit', 280);
+    if (error !== undefined) return error;
+  }
+  if (evaluation.inspected.length > 5) return 'inspected must have at most 5 entries';
+  for (const pair of evaluation.inspected) {
+    if (pair.label.trim() === '') return 'inspected label must be a non-empty string';
+    if (pair.url.trim() === '') return 'inspected url must be a non-empty string';
+    const labelError = compactLineError(pair.label, 'inspected label', 200);
+    if (labelError !== undefined) return labelError;
+    const urlError = compactLineError(pair.url, 'inspected url', 2048);
+    if (urlError !== undefined) return urlError;
   }
   return undefined;
 }
@@ -278,7 +322,9 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
       for (let index = 0; index < changes.length; index += 1) {
         const change = changes[index];
         if (change.op === 'create_resource') {
-          const invalid = resourceValuesError(change.data);
+          const invalid =
+            resourceValuesError(change.data) ??
+            evaluationValuesError(change.data.latest_evaluation);
           if (invalid !== undefined) {
             errors.push({ change_index: index, code: 'VALIDATION_ERROR', message: invalid });
           }
@@ -292,7 +338,9 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
               message: 'This resource no longer exists.',
             });
           } else {
-            const invalid = resourceValuesError(change.data, resource);
+            const invalid =
+              resourceValuesError(change.data, resource) ??
+              evaluationValuesError(change.data.latest_evaluation);
             if (invalid !== undefined) {
               errors.push({ change_index: index, code: 'VALIDATION_ERROR', message: invalid });
             }
