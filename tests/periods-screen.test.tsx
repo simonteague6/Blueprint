@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { Operations } from '../src/operations/types.js';
 import type { PeriodsClient } from '../src/ui/periods/client.js';
@@ -81,12 +81,59 @@ describe('periods screen', () => {
     dataset = undefined;
   });
 
-  function open() {
+  function open(extra: unknown[] = []) {
     dataset = openTestDataset();
     seedFall(dataset.operations);
+    if (extra.length > 0) seed(dataset.operations, extra);
     render(<PeriodsScreen client={realClient(dataset.operations)} />);
     return dataset;
   }
+
+  it('shows each period as a card with a readable date range and its commitments', async () => {
+    open();
+
+    const cards = await screen.findByRole('list', { name: 'Period cards' });
+    expect(within(cards).getAllByRole('article')).toHaveLength(1);
+    const card = within(cards).getByRole('article', { name: 'Fall 2026' });
+    expect(within(card).getByText('August 24th 2026 to December 11th 2026')).toBeTruthy();
+    expect(screen.queryByText('2026-08-24')).toBeNull();
+    expect(within(card).getByText('University period')).toBeTruthy();
+    expect(within(card).getByText('2 commitments')).toBeTruthy();
+
+    const list = within(card).getByRole('list', { name: 'Commitments' });
+    expect(within(list).getByText('Data Structures')).toBeTruthy();
+    expect(within(list).getByText('University course')).toBeTruthy();
+    expect(within(list).getByText('Write CLI notes')).toBeTruthy();
+    expect(within(list).getByText('Project')).toBeTruthy();
+  });
+
+  it('counts a single commitment and says when a period has none', async () => {
+    open([
+      {
+        op: 'create_period',
+        ref: 'empty',
+        data: { name: 'Spring 2027', start_date: '2027-01-11', end_date: '2027-05-07' },
+      },
+      {
+        op: 'create_period',
+        ref: 'single',
+        data: { name: 'Summer 2027', start_date: '2027-06-01', end_date: '2027-08-01' },
+      },
+      {
+        op: 'create_commitment',
+        data: { title: 'Read a book', type: 'reading', period_ids: [{ ref: 'single' }] },
+      },
+    ]);
+
+    const empty = await screen.findByRole('article', { name: 'Spring 2027' });
+    expect(within(empty).getByText('No commitments')).toBeTruthy();
+    expect(within(empty).queryByRole('list', { name: 'Commitments' })).toBeNull();
+
+    const single = screen.getByRole('article', { name: 'Summer 2027' });
+    expect(within(single).getByText('1 commitment')).toBeTruthy();
+    expect(within(single).getByText('Read a book')).toBeTruthy();
+    expect(within(single).getByText('Reading')).toBeTruthy();
+  });
 
   it('creates a period with both dates and the university marking', async () => {
     const test = open();

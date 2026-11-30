@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PeriodFields } from '../../operations/types.js';
 import { PencilIcon } from '../goals/PencilIcon.js';
+import { COMMITMENT_TYPE_LABELS } from '../labels.js';
 import { PeriodEditor } from './PeriodEditor.js';
 import type { PeriodsClient } from './client.js';
+import { formatPeriodRange } from './dates.js';
 import { createPeriodsStore, type PeriodRefusal } from './periods.js';
 import { usePeriods } from './usePeriods.js';
 import './periods.css';
@@ -34,7 +36,14 @@ export function PeriodsScreen({ client }: { client: PeriodsClient }) {
 
   return (
     <section className="periods" aria-label="Periods">
-      <h1>Periods</h1>
+      <div className="periods-head">
+        <h1>Periods</h1>
+        {state.status === 'ready' && form === undefined ? (
+          <button type="button" className="period-new" onClick={() => setForm({ kind: 'create' })}>
+            New period
+          </button>
+        ) : null}
+      </div>
 
       {state.status === 'error' ? (
         <p className="period-error" role="alert">
@@ -44,15 +53,7 @@ export function PeriodsScreen({ client }: { client: PeriodsClient }) {
 
       {state.status === 'ready' ? (
         <>
-          {form === undefined ? (
-            <button
-              type="button"
-              className="period-new"
-              onClick={() => setForm({ kind: 'create' })}
-            >
-              New period
-            </button>
-          ) : (
+          {form === undefined ? null : (
             <PeriodEditor
               key={form.kind === 'edit' ? form.id : 'create'}
               initial={editing}
@@ -65,38 +66,54 @@ export function PeriodsScreen({ client }: { client: PeriodsClient }) {
             <p className="period-empty">No periods yet</p>
           ) : null}
 
-          <ol className="period-list">
-            {state.periods.map((period) => (
-              <li key={period.id} className="period-card">
-                <div className="period-card-head">
-                  <h2>{period.name}</h2>
-                  {form === undefined ? (
-                    <button
-                      type="button"
-                      className="period-edit"
-                      aria-label={`Edit ${period.name}`}
-                      onClick={() => setForm({ kind: 'edit', id: period.id })}
-                    >
-                      <PencilIcon />
-                    </button>
-                  ) : null}
-                </div>
-                <p className="period-dates">
-                  <time dateTime={period.start_date}>{period.start_date}</time> to{' '}
-                  <time dateTime={period.end_date}>{period.end_date}</time>
-                </p>
-                {period.university ? <p className="period-university">University period</p> : null}
-                {period.commitments.length === 0 ? (
-                  <p className="period-placements">No commitments placed</p>
-                ) : (
-                  <ul className="period-placements" aria-label="Placed commitments">
-                    {period.commitments.map((commitment) => (
-                      <li key={commitment.id}>{commitment.title}</li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
+          <ol className="period-list" aria-label="Period cards">
+            {state.periods.map((period) => {
+              const count = period.commitments.length;
+              return (
+                <li key={period.id}>
+                  <article className="period-card" aria-labelledby={`${period.id}-title`}>
+                    <div className="period-card-head">
+                      <h2 id={`${period.id}-title`}>{period.name}</h2>
+                      {form === undefined ? (
+                        <button
+                          type="button"
+                          className="period-edit"
+                          aria-label={`Edit ${period.name}`}
+                          onClick={() => setForm({ kind: 'edit', id: period.id })}
+                        >
+                          <PencilIcon />
+                        </button>
+                      ) : null}
+                    </div>
+                    <p className="period-dates">
+                      {formatPeriodRange(period.start_date, period.end_date)}
+                    </p>
+                    {period.university ? (
+                      <p className="period-university">University period</p>
+                    ) : null}
+                    <div className="period-commitments">
+                      <h3>
+                        {count === 0
+                          ? 'No commitments'
+                          : `${count} commitment${count === 1 ? '' : 's'}`}
+                      </h3>
+                      {count === 0 ? null : (
+                        <ul className="period-commitment-list" aria-label="Commitments">
+                          {period.commitments.map((commitment) => (
+                            <li key={commitment.id} className="period-commitment">
+                              <span className="period-commitment-title">{commitment.title}</span>
+                              <span className="period-commitment-type">
+                                {COMMITMENT_TYPE_LABELS[commitment.type]}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </article>
+                </li>
+              );
+            })}
           </ol>
         </>
       ) : null}
