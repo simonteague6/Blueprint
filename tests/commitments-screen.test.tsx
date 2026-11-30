@@ -213,7 +213,9 @@ describe('commitments screen', () => {
       });
       fireEvent.change(within(form).getByLabelText('Workload'), { target: { value: 'heavy' } });
       if (discard === 'Escape') {
-        fireEvent.keyDown(form, { key: 'Escape' });
+        fireEvent.keyDown(within(panel).getByRole('button', { name: 'Planned' }), {
+          key: 'Escape',
+        });
       } else {
         fireEvent.click(within(form).getByRole('button', { name: discard }));
       }

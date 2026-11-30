@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, useEffect, type FormEvent } from 'react';
 import {
   COMMITMENT_TYPES,
   COMMITMENT_WORKLOADS,
@@ -76,6 +76,15 @@ export function CommitmentForm({ initial, periods, onSave, onClose }: Commitment
 
   const university = values.type === 'university_course';
 
+  // Escape discards from anywhere in the open form, including the state buttons.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !busy) onClose();
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -143,9 +152,6 @@ export function CommitmentForm({ initial, periods, onSave, onClose }: Commitment
       aria-label={creating ? 'New commitment' : 'Edit commitment'}
       noValidate
       onSubmit={submit}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && !busy) onClose();
-      }}
     >
       <div className="commitment-form-head">
         <h3>{creating ? 'New commitment' : 'Edit commitment'}</h3>
