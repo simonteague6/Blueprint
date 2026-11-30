@@ -15,6 +15,7 @@ export interface CommitmentDetailProps {
   onChangeState: (state: CommitmentState) => Promise<string | undefined>;
   onSave: (values: CommitmentValues) => Promise<string | undefined>;
   onError: (message: string) => void;
+  onClose: () => void;
 }
 
 export function CommitmentDetail({
@@ -23,6 +24,7 @@ export function CommitmentDetail({
   onChangeState,
   onSave,
   onError,
+  onClose,
 }: CommitmentDetailProps) {
   const [editing, setEditing] = useState(false);
   const isUniversityCourse = commitment.type === 'university_course';
@@ -44,14 +46,24 @@ export function CommitmentDetail({
         <div className="commitment-detail-title">
           <h2>{commitment.title}</h2>
           {editing ? null : (
-            <button
-              type="button"
-              className="commitment-edit"
-              aria-label={`Edit ${commitment.title}`}
-              onClick={() => setEditing(true)}
-            >
-              <PencilIcon />
-            </button>
+            <>
+              <button
+                type="button"
+                className="commitment-edit"
+                aria-label={`Edit ${commitment.title}`}
+                onClick={() => setEditing(true)}
+              >
+                <PencilIcon />
+              </button>
+              <button
+                type="button"
+                className="commitment-close"
+                aria-label={`Close ${commitment.title}`}
+                onClick={onClose}
+              >
+                ×
+              </button>
+            </>
           )}
         </div>
         <div className="commitment-badges">

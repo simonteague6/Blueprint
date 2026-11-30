@@ -100,12 +100,67 @@ describe('commitments screen', () => {
     return screen.getByRole('region', { name: 'Commitment detail' });
   }
 
+  function page() {
+    return screen.getByRole('region', { name: 'Commitments' });
+  }
+
+  function list() {
+    return screen.getByRole('region', { name: 'Commitments list' });
+  }
+
   async function openCommitment(title: string) {
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${title}`) }));
     const panel = await screen.findByRole('region', { name: 'Commitment detail' });
     await within(panel).findByRole('heading', { name: title });
     return panel;
   }
+
+  it('places the selected detail beside the list and returns to one column when closed', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+
+    expect(await screen.findByRole('heading', { name: 'Commitments' })).toBeTruthy();
+    expect(page().className).toBe('commitments');
+    expect(screen.queryByRole('region', { name: 'Commitment detail' })).toBeNull();
+
+    const panel = await openCommitment('Data Structures');
+
+    expect(page().className).toContain('editing');
+    expect(list().nextElementSibling).toBe(panel);
+    expect(page().children).toHaveLength(2);
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Edit Data Structures' }));
+    expect(within(panel).getByRole('form', { name: 'Edit commitment' })).toBeTruthy();
+    expect(list().nextElementSibling).toBe(panel);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close Data Structures' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Commitment detail' })).toBeNull();
+    });
+    expect(page().className).toBe('commitments');
+    expect(page().children).toHaveLength(1);
+  });
+
+  it('renders the five state controls at equal width in one row', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+
+    const group = within(panel).getByRole('group', { name: 'State' });
+    const controls = within(group).getAllByRole('button');
+    expect(controls.map((control) => control.textContent)).toEqual([
+      'Planned',
+      'Active',
+      'Paused',
+      'Completed',
+      'Dropped',
+    ]);
+    expect(group.children).toHaveLength(5);
+    for (const control of controls) {
+      expect(control.classList.contains('commitment-state')).toBe(true);
+    }
+  });
 
   it('opens a compact detail with the title, workload, state, and placement names but no form', async () => {
     const client = open();
@@ -280,6 +335,8 @@ describe('commitments screen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '+ New commitment' }));
     const form = screen.getByRole('form', { name: 'New commitment' });
+    expect(page().className).toContain('editing');
+    expect(list().nextElementSibling).toBe(form);
     fireEvent.change(within(form).getByLabelText('Title'), {
       target: { value: 'Learn Rust' },
     });

@@ -25,6 +25,8 @@ export interface CommitmentsStore {
   load(): Promise<void>;
   /** Reads the record again before showing it; resolves to a refusal message, or undefined. */
   open(id: string): Promise<string | undefined>;
+  /** Clears the selected record, returning the screen to its single-column list. */
+  close(): void;
   /** Applies one immediate state write; resolves to a refusal message, or undefined. */
   setState(id: string, state: CommitmentState): Promise<string | undefined>;
   /** Replaces the record's metadata and placement set in one write. */
@@ -128,6 +130,12 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
     },
 
     open,
+
+    close() {
+      if (state.status !== 'ready') return;
+      ++openRun;
+      commit({ ...state, detail: undefined });
+    },
 
     async setState(id, next) {
       try {
