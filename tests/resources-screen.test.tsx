@@ -698,6 +698,34 @@ describe('resources screen', () => {
     });
   });
 
+  it('names each editor after its purpose and heads the commitments section', async () => {
+    const client = createFakeResourcesClient([databaseCourse, systemsReading]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByRole('button', { name: /Database course/ });
+
+    const detail = screen.getByRole('article', { name: 'Database course' });
+    expect(within(detail).getByRole('heading', { level: 3, name: 'Commitments' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add resource' }));
+    expect(screen.getByRole('form', { name: 'Add resource' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit resource' }));
+    expect(screen.getByRole('form', { name: 'Edit resource' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit evaluation' }));
+    expect(screen.getByRole('form', { name: 'Edit evaluation' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose this as work' }));
+    expect(screen.getByRole('form', { name: 'Choose this as work' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    expect(await screen.findByRole('form', { name: 'Attach to a commitment' })).toBeTruthy();
+  });
+
   it('shows one quiet line when the dataset has no resources', async () => {
     const client = createFakeResourcesClient([]);
     render(<ResourcesScreen client={client} />);

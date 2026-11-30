@@ -235,6 +235,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
                 type="button"
                 className="resource-row"
                 aria-pressed={resource.id === selected?.id}
+                title={labelOf(resource)}
                 onClick={() => {
                   setSelectedId(resource.id);
                   setEvaluationId(undefined);
@@ -381,19 +382,24 @@ function ResourceDetail({
       {workEditor}
 
       {resource.commitments.length === 0 ? null : (
-        <ul className="resource-commitments">
-          {resource.commitments.map((commitment) => (
-            <li key={commitment.id} className="resource-commitment">
-              <span className="resource-commitment-title">{commitment.title}</span>
-              <span className="resource-role">
-                {commitment.role === 'main' ? 'Main' : 'Supporting'}
-              </span>
-              <span className={`resource-state ${commitment.state}`}>
-                {STATE_LABELS[commitment.state]}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div className="resource-commitments">
+          <h3 className="resource-section-title">Commitments</h3>
+          <ul>
+            {resource.commitments.map((commitment) => (
+              <li key={commitment.id} className="resource-commitment">
+                <span className="resource-commitment-title" title={commitment.title}>
+                  {commitment.title}
+                </span>
+                <span className="resource-role">
+                  {commitment.role === 'main' ? 'Main' : 'Supporting'}
+                </span>
+                <span className={`resource-state ${commitment.state}`}>
+                  {STATE_LABELS[commitment.state]}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {editor ?? (

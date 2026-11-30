@@ -58,7 +58,15 @@ export function ResourceForm({ initial, onSave, onCancel }: ResourceFormProps) {
   }
 
   return (
-    <form className="resource-form" onSubmit={submit} noValidate>
+    <form
+      className="resource-form"
+      onSubmit={submit}
+      noValidate
+      aria-labelledby={`${prefix}-title`}
+    >
+      <h2 className="resource-form-title" id={`${prefix}-title`}>
+        {initial === undefined ? 'Add resource' : 'Edit resource'}
+      </h2>
       {FIELDS.map(({ key, label, max }) => {
         const id = `${prefix}-${key}`;
         const length = values[key].length;
