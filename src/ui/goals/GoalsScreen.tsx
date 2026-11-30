@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { GoalCommitmentReference, GoalFields, GoalItem } from '../../operations/types.js';
 import { messageOf } from '../message.js';
 import { CareerDirectionBlock } from './CareerDirectionBlock.js';
@@ -18,7 +18,7 @@ type GoalsState =
   | { status: 'error'; error: string }
   | { status: 'ready'; goals: GoalItem[]; direction: string | null };
 
-type FormTarget = { kind: 'create' } | { kind: 'edit'; id: string };
+type FormTarget = { kind: 'create'; title: string } | { kind: 'edit'; id: string };
 
 /** The one confirmation, with the count following the goal's actual links. */
 function deleteConfirmation(goal: GoalItem): string {
@@ -33,6 +33,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
   const [selectedCommitmentId, setSelectedCommitmentId] = useState<string>();
   const [tokens, setTokens] = useState<ReadonlyMap<string, string>>(new Map());
   const [form, setForm] = useState<FormTarget>();
+  const [newGoalTitle, setNewGoalTitle] = useState('');
   const [actionError, setActionError] = useState<string>();
 
   function setToken(id: string, token: string) {
@@ -52,6 +53,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
     setState({ status: 'loading' });
     setTokens(new Map());
     setForm(undefined);
+    setNewGoalTitle('');
     setActionError(undefined);
 
     void (async () => {
@@ -95,6 +97,13 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
   function select(commitment: GoalCommitmentReference) {
     setSelectedCommitmentId(commitment.id);
     onSelectCommitment?.(commitment);
+  }
+
+  function startCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setActionError(undefined);
+    setForm({ kind: 'create', title: newGoalTitle.trim() });
+    setNewGoalTitle('');
   }
 
   async function startEdit(goal: GoalItem) {
@@ -282,16 +291,23 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
                       <span className="goal-title">New goal</span>
                     </span>
                   </div>
-                  <GoalForm onSave={save} onCancel={() => setForm(undefined)} />
+                  <GoalForm
+                    initial={form.title === '' ? undefined : { title: form.title }}
+                    onSave={save}
+                    onCancel={() => setForm(undefined)}
+                  />
                 </article>
               ) : form === undefined ? (
-                <button
-                  type="button"
-                  className="goal-new"
-                  onClick={() => setForm({ kind: 'create' })}
-                >
-                  + New goal
-                </button>
+                <form className="goal-new-row" onSubmit={startCreate}>
+                  <label htmlFor="new-goal">New goal</label>
+                  <input
+                    id="new-goal"
+                    value={newGoalTitle}
+                    placeholder="What do you want to do?"
+                    onChange={(event) => setNewGoalTitle(event.target.value)}
+                  />
+                  <button type="submit">Add goal</button>
+                </form>
               ) : null}
             </li>
           </ol>

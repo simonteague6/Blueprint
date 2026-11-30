@@ -7,6 +7,7 @@ import type {
 } from '../../operations/types.js';
 import { GOAL_FIELDS } from './fields.js';
 import { GoalForm } from './GoalForm.js';
+import { PencilIcon } from './PencilIcon.js';
 
 const SMART_FIELDS = GOAL_FIELDS.slice(1);
 
@@ -60,25 +61,37 @@ export function GoalSheet({
   return (
     <li>
       <article className={`goal-sheet${expanded ? ' open' : ''}`}>
-        <button
-          type="button"
-          className="goal-sheet-head"
-          aria-expanded={expanded}
-          aria-controls={bodyId}
-          onClick={onToggle}
-        >
-          <span className="goal-sheet-title">
-            <span className="goal-title">{goal.title}</span>
-            {expanded ? null : <span className="goal-time">{goal.target_timeframe}</span>}
-          </span>
-          <span className="goal-count">
-            <span className="num">{goal.commitments.length}</span>{' '}
-            {goal.commitments.length === 1 ? 'commitment' : 'commitments'}
-          </span>
-          <span className="sheet-caret" aria-hidden="true">
-            {expanded ? '−' : '+'}
-          </span>
-        </button>
+        <div className="goal-sheet-head">
+          <button
+            type="button"
+            className="goal-sheet-toggle"
+            aria-expanded={expanded}
+            aria-controls={bodyId}
+            onClick={onToggle}
+          >
+            <span className="goal-sheet-title">
+              <span className="goal-title">{goal.title}</span>
+              {expanded ? null : <span className="goal-time">{goal.target_timeframe}</span>}
+            </span>
+            <span className="goal-count">
+              <span className="num">{goal.commitments.length}</span>{' '}
+              {goal.commitments.length === 1 ? 'commitment' : 'commitments'}
+            </span>
+            <span className="sheet-caret" aria-hidden="true">
+              {expanded ? '−' : '+'}
+            </span>
+          </button>
+          {expanded && canEdit && !editing ? (
+            <button
+              type="button"
+              className="goal-edit"
+              aria-label={`Edit ${goal.title}`}
+              onClick={onEdit}
+            >
+              <PencilIcon />
+            </button>
+          ) : null}
+        </div>
 
         <div id={bodyId}>
           {expanded ? (
@@ -86,18 +99,6 @@ export function GoalSheet({
               <GoalForm initial={goal} onSave={onSave} onCancel={onCancel} />
             ) : (
               <>
-                {canEdit ? (
-                  <div className="goal-sheet-tools">
-                    <button
-                      type="button"
-                      className="goal-edit"
-                      aria-label={`Edit ${goal.title}`}
-                      onClick={onEdit}
-                    >
-                      ✎
-                    </button>
-                  </div>
-                ) : null}
                 <dl className="smart">
                   {SMART_FIELDS.map(({ key, label }) => (
                     <div className="smart-row" key={key}>

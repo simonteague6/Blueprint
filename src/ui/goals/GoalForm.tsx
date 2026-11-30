@@ -13,16 +13,14 @@ const EMPTY_FIELDS: GoalFields = {
 };
 
 export interface GoalFormProps {
-  initial?: GoalFields;
+  initial?: Partial<GoalFields>;
   /** Resolves to a refusal message, or undefined once the write is saved. */
   onSave(values: GoalFields): Promise<string | undefined>;
   onCancel(): void;
 }
 
 export function GoalForm({ initial, onSave, onCancel }: GoalFormProps) {
-  const [values, setValues] = useState<GoalFields>(() =>
-    initial === undefined ? EMPTY_FIELDS : { ...initial },
-  );
+  const [values, setValues] = useState<GoalFields>(() => ({ ...EMPTY_FIELDS, ...initial }));
   const [errors, setErrors] = useState<Partial<Record<keyof GoalFields, string>>>({});
   const [refusal, setRefusal] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -69,7 +67,6 @@ export function GoalForm({ initial, onSave, onCancel }: GoalFormProps) {
           <div className="goal-field" key={key}>
             <div className="goal-field-head">
               <label htmlFor={id}>{label}</label>
-              <span className="goal-bound">{max}</span>
               {length >= max - 20 ? (
                 <span className="goal-counter">
                   {length}/{max}

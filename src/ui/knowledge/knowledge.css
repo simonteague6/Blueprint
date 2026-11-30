@@ -374,11 +374,11 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--raised);
-  color: var(--warn-ink);
+  color: var(--danger-ink);
 }
 
 .delete-topic:hover:not(:disabled) {
-  border-color: var(--warn-ink);
+  border-color: var(--danger-ink);
 }
 
 .delete-topic:disabled {

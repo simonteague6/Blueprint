@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CAREER_DIRECTION_MAX } from '../../operations/limits.js';
 import { messageOf } from '../message.js';
+import { PencilIcon } from './PencilIcon.js';
 import type { GoalsClient } from './client.js';
 
 const LIMIT = CAREER_DIRECTION_MAX;
@@ -59,7 +60,7 @@ export function CareerDirectionBlock({ client, initialText }: CareerDirectionBlo
   return (
     <section className="goal-direction" aria-label="Career direction">
       <div className="goal-direction-head">
-        <span className="goal-direction-label">Career direction</span>
+        <h2 className="goal-direction-title">Career direction</h2>
         {editing ? null : (
           <button
             type="button"
@@ -67,7 +68,7 @@ export function CareerDirectionBlock({ client, initialText }: CareerDirectionBlo
             aria-label="Edit career direction"
             onClick={startEditing}
           >
-            ✎
+            <PencilIcon />
           </button>
         )}
       </div>

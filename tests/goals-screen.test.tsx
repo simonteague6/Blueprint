@@ -72,6 +72,12 @@ function fillFields(values: Partial<GoalFields>) {
   }
 }
 
+function addGoal(title = '') {
+  const input = screen.getByLabelText('New goal');
+  if (title !== '') fireEvent.change(input, { target: { value: title } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add goal' }));
+}
+
 function savedWrite(client: ReturnType<typeof createFakeGoalsClient>) {
   const write = client.calls.find((call) => call.method === 'applyChanges');
   if (write?.method !== 'applyChanges') throw new Error('No write was made.');
@@ -312,26 +318,37 @@ describe('goals screen', () => {
     render(<GoalsScreen client={client} />);
 
     expect(await screen.findByText('No goals yet')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '+ New goal' })).toBeTruthy();
+    expect(screen.getByLabelText('New goal')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add goal' })).toBeTruthy();
     expect(client.calls[0]).toEqual({ method: 'listGoals', request: {} });
   });
 
-  it('opens a blank create form from + New goal with labels and bounds', async () => {
+  it('opens a blank create form from the New goal row with labels only', async () => {
     const client = createFakeGoalsClient([backendGoal]);
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
 
     expect(screen.queryByLabelText('Title')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    addGoal();
 
     for (const label of Object.values(FIELD_LABELS)) {
       const input = screen.getByLabelText(label) as HTMLInputElement;
       expect(input.value).toBe('');
     }
-    expect(screen.getByText('140')).toBeTruthy();
-    expect(screen.getAllByText('280')).toHaveLength(5);
+    expect(screen.queryByText('140')).toBeNull();
+    expect(screen.queryByText('280')).toBeNull();
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  });
+
+  it('opens the create form with the title typed in the New goal row', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    addGoal('  Learn to sail  ');
+
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Learn to sail');
   });
 
   it('opens the shared edit form prefilled from the expanded sheet', async () => {
@@ -355,7 +372,7 @@ describe('goals screen', () => {
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
 
-    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    addGoal();
     fillFields({
       ...newGoal,
       title: '  Build a production backend  ',
@@ -411,7 +428,7 @@ describe('goals screen', () => {
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
 
-    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    addGoal();
     fillFields({ title: 'Only a title' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -439,7 +456,7 @@ describe('goals screen', () => {
     const client = createFakeGoalsClient([backendGoal]);
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
-    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    addGoal();
 
     const title = screen.getByLabelText('Title');
     fireEvent.change(title, { target: { value: 'x'.repeat(119) } });
@@ -655,12 +672,12 @@ describe('goals screen', () => {
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Ship the backend');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    addGoal();
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Discarded create' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByText('Discarded create')).toBeNull();
-    expect(screen.getByRole('button', { name: '+ New goal' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add goal' })).toBeTruthy();
     expect(client.calls.some((call) => call.method === 'applyChanges')).toBe(false);
   });
 });
