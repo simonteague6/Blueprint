@@ -28,7 +28,10 @@ function deleteConfirmation(goal: GoalItem): string {
 export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
   const store = useMemo(() => createGoalsStore(client), [client]);
   const state = useGoals(store);
-  const [expanded, setExpanded] = useState<ReadonlySet<string> | undefined>(undefined);
+  /** Undefined until the learner toggles a sheet; the first Goal starts expanded. */
+  const [toggledExpanded, setToggledExpanded] = useState<ReadonlySet<string> | undefined>(
+    undefined,
+  );
   const [selectedCommitmentId, setSelectedCommitmentId] = useState<string>();
   const [form, setForm] = useState<FormTarget>();
   const [newGoalTitle, setNewGoalTitle] = useState('');
@@ -38,22 +41,29 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
     state.status === 'ready' && state.goals[0] !== undefined
       ? new Set([state.goals[0].id])
       : NOTHING_EXPANDED;
-  const openGoals = expanded ?? firstGoalExpanded;
+  const openGoals = toggledExpanded ?? firstGoalExpanded;
 
   useEffect(() => {
-    setExpanded(undefined);
+    setToggledExpanded(undefined);
     setForm(undefined);
     setNewGoalTitle('');
     setActionError(undefined);
     void store.load();
   }, [store]);
 
-  function toggle(id: string) {
-    setExpanded((current) => {
+  /** Copies the open sheets (or the default before any toggle) and applies one change. */
+  function updateExpanded(change: (next: Set<string>) => void) {
+    setToggledExpanded((current) => {
       const next = new Set(current ?? openGoals);
+      change(next);
+      return next;
+    });
+  }
+
+  function toggle(id: string) {
+    updateExpanded((next) => {
       if (next.has(id)) next.delete(id);
       else next.add(id);
-      return next;
     });
   }
 
@@ -78,7 +88,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
     if (form?.kind === 'create') {
       const created = await store.create(values);
       if (typeof created === 'string') return created;
-      setExpanded(new Set(openGoals).add(created.id));
+      setToggledExpanded(new Set(openGoals).add(created.id));
       setForm(undefined);
       return undefined;
     }
@@ -100,11 +110,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
       return;
     }
 
-    setExpanded((current) => {
-      const next = new Set(current ?? openGoals);
-      next.delete(goal.id);
-      return next;
-    });
+    updateExpanded((next) => next.delete(goal.id));
   }
 
   return (

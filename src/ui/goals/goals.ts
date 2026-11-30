@@ -23,6 +23,7 @@ export function createGoalsStore(client: GoalsClient): GoalsStore {
   let state: GoalsState = { status: 'loading' };
   const listeners = new Set<() => void>();
   const tokens = new Map<string, string>();
+  let loadRun = 0;
 
   function commit(next: GoalsState) {
     state = next;
@@ -50,6 +51,7 @@ export function createGoalsStore(client: GoalsClient): GoalsStore {
   }
 
   async function load() {
+    const run = ++loadRun;
     tokens.clear();
     commit({ status: 'loading' });
     try {
@@ -57,10 +59,12 @@ export function createGoalsStore(client: GoalsClient): GoalsStore {
         client.listGoals(),
         client.getCareerDirection(),
       ]);
+      if (run !== loadRun) return;
       if ('error' in page) throw new Error(page.error.message);
       if ('error' in direction) throw new Error(direction.error.message);
 
       const reads = await Promise.all(page.items.map((summary) => client.getGoal(summary.id)));
+      if (run !== loadRun) return;
       const goals: GoalItem[] = [];
       for (const read of reads) {
         if ('error' in read) throw new Error(read.error.message);
@@ -69,6 +73,7 @@ export function createGoalsStore(client: GoalsClient): GoalsStore {
       }
       commit({ status: 'ready', goals, direction: direction.item.text });
     } catch (cause) {
+      if (run !== loadRun) return;
       commit({ status: 'error', error: messageOf(cause) });
     }
   }

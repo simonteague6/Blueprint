@@ -423,6 +423,19 @@ describe('goals screen', () => {
     expect(client.calls.filter((call) => call.method === 'applyChanges')).toHaveLength(1);
   });
 
+  it('writes nothing when an edit saves unchanged fields', async () => {
+    const client = createFakeGoalsClient([backendGoal]);
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(editButton('Ship the backend'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByLabelText('Title')).toBeNull());
+    expect(screen.getByText('Build and deploy the persistence layer.')).toBeTruthy();
+    expect(client.calls.some((call) => call.method === 'applyChanges')).toBe(false);
+  });
+
   it('refuses an incomplete save with errors on exactly the failing fields', async () => {
     const client = createFakeGoalsClient([backendGoal]);
     render(<GoalsScreen client={client} />);
