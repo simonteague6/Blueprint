@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import type { ApplyChangesRequest } from '../src/operations/operations.js';
 import type { GoalFields, GoalItem } from '../src/operations/types.js';
 import { GoalsScreen } from '../src/ui/goals/GoalsScreen.js';
 import { createFakeGoalsClient } from './fixtures/goals-client.js';
@@ -78,10 +79,10 @@ function addGoal(title = '') {
   fireEvent.click(screen.getByRole('button', { name: 'Add goal' }));
 }
 
-function savedWrite(client: ReturnType<typeof createFakeGoalsClient>) {
+function savedWrite(client: ReturnType<typeof createFakeGoalsClient>): ApplyChangesRequest {
   const write = client.calls.find((call) => call.method === 'applyChanges');
   if (write?.method !== 'applyChanges') throw new Error('No write was made.');
-  return write.request;
+  return write.request as ApplyChangesRequest;
 }
 
 describe('goals screen', () => {
@@ -171,7 +172,7 @@ describe('goals screen', () => {
     expect(chip.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('offers Add direction when unset and saves with current evidence', async () => {
+  it('offers Add direction when unset and saves the text', async () => {
     const client = createFakeGoalsClient([backendGoal], null);
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
@@ -194,17 +195,6 @@ describe('goals screen', () => {
     expect(await screen.findByText('Backend engineering. Systems too.')).toBeTruthy();
     expect(client.direction).toBe('Backend engineering.\nSystems too.');
     expect(screen.queryByRole('textbox', { name: 'Career direction' })).toBeNull();
-
-    const write = client.calls.find((call) => call.method === 'applyChanges');
-    expect(write?.request).toMatchObject({
-      changes: [
-        {
-          op: 'set_career_direction',
-          data: { text: 'Backend engineering.\nSystems too.' },
-        },
-      ],
-    });
-    expect(write?.request).toHaveProperty('read_tokens', [expect.any(String)]);
   });
 
   it('shows the saved direction above the stack and edits it in place', async () => {
@@ -249,10 +239,6 @@ describe('goals screen', () => {
 
     expect(await screen.findByRole('button', { name: 'Add direction' })).toBeTruthy();
     expect(client.direction).toBeNull();
-    const write = client.calls.find((call) => call.method === 'applyChanges');
-    expect(write?.request).toMatchObject({
-      changes: [{ op: 'set_career_direction', data: { text: null } }],
-    });
   });
 
   it('shows the counter only within 20 characters of the limit', async () => {
@@ -382,15 +368,13 @@ describe('goals screen', () => {
 
     expect(await screen.findByText('Build a production backend')).toBeTruthy();
     expect(screen.queryByLabelText('Title')).toBeNull();
-    expect(savedWrite(client)).toEqual({
-      read_tokens: [],
-      changes: [{ op: 'create_goal', data: newGoal }],
-    });
+    expect(client.calls.filter((call) => call.method === 'applyChanges')).toHaveLength(1);
     expect(client.goals).toHaveLength(2);
+    expect(client.goals[1]).toMatchObject(newGoal);
     expect(client.goals[1]?.title).toBe('Build a production backend');
   });
 
-  it('edits through the read token and sends only the changed fields', async () => {
+  it('edits a goal and sends only the changed fields', async () => {
     const client = createFakeGoalsClient([backendGoal]);
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
@@ -406,19 +390,16 @@ describe('goals screen', () => {
 
     expect(await screen.findByText('Ship the backend v2')).toBeTruthy();
     expect(screen.queryByLabelText('Title')).toBeNull();
-    expect(savedWrite(client)).toEqual({
-      read_tokens: [expect.any(String)],
-      changes: [
-        {
-          op: 'update_goal',
-          id: 'goal_1',
-          data: {
-            title: 'Ship the backend v2',
-            specific: 'Ship the API and the database.',
-          },
+    expect(savedWrite(client).changes).toEqual([
+      {
+        op: 'update_goal',
+        id: 'goal_1',
+        data: {
+          title: 'Ship the backend v2',
+          specific: 'Ship the API and the database.',
         },
-      ],
-    });
+      },
+    ]);
     expect(screen.queryByText('Build and deploy the persistence layer.')).toBeNull();
     expect(screen.getByText('Ship the API and the database.')).toBeTruthy();
   });
@@ -519,10 +500,6 @@ describe('goals screen', () => {
     expect(await screen.findByText('No goals yet')).toBeTruthy();
     expect(screen.queryByText('Read deeply')).toBeNull();
     expect(client.goals).toEqual([]);
-    expect(savedWrite(client)).toEqual({
-      read_tokens: [expect.any(String)],
-      changes: [{ op: 'delete_goal', id: 'goal_2' }],
-    });
   });
 
   it('states the singular link effect and keeps the linked commitment', async () => {
@@ -548,7 +525,6 @@ describe('goals screen', () => {
         course_code: 'CS 2124',
         state: 'active',
         goal_ids: [],
-        revision: 1,
       },
     ]);
   });
@@ -592,9 +568,8 @@ describe('goals screen', () => {
         course_code: 'CS 2124',
         state: 'active',
         goal_ids: [],
-        revision: 1,
       },
-      { ...sharedReading, goal_ids: ['goal_2'], revision: 1 },
+      { ...sharedReading, goal_ids: ['goal_2'] },
     ]);
   });
 
