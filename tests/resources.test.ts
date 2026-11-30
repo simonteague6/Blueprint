@@ -656,9 +656,24 @@ describe('resource updates and evaluations', () => {
       { ...sampleEvaluation, cost_time: 'x'.repeat(281) },
       { ...sampleEvaluation, not_inspected: 'x'.repeat(281) },
       { ...sampleEvaluation, verdict: 'Two\nlines' },
+      { ...sampleEvaluation, verdict: 'A good fit 🎉' },
+      { ...sampleEvaluation, prerequisites: 'Python — basics' },
+      { ...sampleEvaluation, overlap: 'Some overlap; some new' },
+      { ...sampleEvaluation, cost_time: 'Free 😀' },
+      { ...sampleEvaluation, not_inspected: 'Exercises; notes' },
       { ...sampleEvaluation, revisit: 'x'.repeat(281) },
       { ...sampleEvaluation, revisit: 'Two\rlines' },
+      { ...sampleEvaluation, revisit: 'Later 🎉' },
       { ...sampleEvaluation, inspected: [{ label: '', url: 'https://example.com' }] },
+      { ...sampleEvaluation, inspected: [{ label: 'Course 🎉', url: 'https://example.com' }] },
+      {
+        ...sampleEvaluation,
+        inspected: [{ label: 'Course — overview', url: 'https://example.com' }],
+      },
+      {
+        ...sampleEvaluation,
+        inspected: [{ label: 'Course; overview', url: 'https://example.com' }],
+      },
       { ...sampleEvaluation, inspected: [{ label: 'x'.repeat(201), url: 'https://example.com' }] },
       { ...sampleEvaluation, inspected: [{ label: 'Two\nlines', url: 'https://example.com' }] },
       { ...sampleEvaluation, inspected: [{ label: 'Label', url: '' }] },
@@ -726,6 +741,24 @@ describe('resource updates and evaluations', () => {
     expect(readResource(dataset.operations, 'resource_1').item.latest_evaluation).toMatchObject({
       inspected: [],
     });
+  });
+
+  it('accepts plain check marks and sections at the length bound', () => {
+    dataset = openTestDataset({ today });
+    createResource(dataset.operations, { title: 'Database course' });
+    const evaluation = {
+      ...sampleEvaluation,
+      verdict: 'v'.repeat(280),
+      prerequisites: 'Python ✓ · linear algebra (in progress) · PyTorch unreported',
+      inspected: [{ label: 'Course ✓ overview', url: 'https://example.com/overview' }],
+    };
+
+    expect(update(dataset.operations, { latest_evaluation: evaluation })).toMatchObject({
+      applied: true,
+    });
+    expect(readResource(dataset.operations, 'resource_1').item.latest_evaluation).toEqual(
+      evaluation,
+    );
   });
 
   it('returns NOT_FOUND when updating or deleting a resource that is gone', () => {

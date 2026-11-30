@@ -1,4 +1,4 @@
-import type { ResourceItem, ResourceSummary } from '../../operations/types.js';
+import type { ResourceEvaluation, ResourceItem, ResourceSummary } from '../../operations/types.js';
 import { messageOf } from '../message.js';
 import type { ResourcesClient } from './client.js';
 
@@ -17,6 +17,8 @@ export interface ResourcesStore {
   create(fields: ResourceFields): Promise<ResourceItem | string>;
   /** Resolves to a refusal message, or undefined once saved. */
   update(id: string, fields: ResourceFields): Promise<string | undefined>;
+  /** Replaces the whole evaluation, or clears it when null. */
+  saveEvaluation(id: string, evaluation: ResourceEvaluation | null): Promise<string | undefined>;
   remove(id: string): Promise<string | undefined>;
 }
 
@@ -145,6 +147,40 @@ export function createResourcesStore(client: ResourcesClient): ResourcesStore {
           // A refusal invalidates the evidence; the next attempt rereads first.
           tokens.delete(id);
           return result.errors[0]?.message ?? 'Could not save the resource.';
+        }
+
+        const saved = await reread(id);
+        if (typeof saved === 'string') return saved;
+        if (state.status === 'ready') {
+          commit({
+            ...state,
+            resources: state.resources.map((resource) => (resource.id === id ? saved : resource)),
+          });
+        }
+        return undefined;
+      } catch (cause) {
+        return messageOf(cause);
+      }
+    },
+
+    async saveEvaluation(id, evaluation) {
+      try {
+        if (state.status !== 'ready') return 'The resources are not loaded.';
+        if (!state.resources.some((resource) => resource.id === id)) {
+          return 'This resource no longer exists.';
+        }
+
+        const evidence = await ensureToken(id);
+        if ('error' in evidence) return evidence.error;
+
+        const result = await client.applyChanges({
+          read_tokens: [evidence.token],
+          changes: [{ op: 'update_resource', id, data: { latest_evaluation: evaluation } }],
+        });
+        if (!result.applied) {
+          // A refusal invalidates the evidence; the next attempt rereads first.
+          tokens.delete(id);
+          return result.errors[0]?.message ?? 'Could not save the evaluation.';
         }
 
         const saved = await reread(id);

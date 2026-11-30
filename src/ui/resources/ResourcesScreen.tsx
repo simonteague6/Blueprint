@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { CommitmentState, ResourceEvaluation, ResourceItem } from '../../operations/types.js';
 import { PencilIcon } from '../PencilIcon.js';
 import type { ResourcesClient } from './client.js';
+import { EvaluationForm } from './EvaluationForm.js';
 import { ResourceForm } from './ResourceForm.js';
 import { createResourcesStore, type ResourceFields } from './resources.js';
 import { useResources } from './useResources.js';
@@ -64,11 +65,13 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
   const state = useResources(store);
   const [selectedId, setSelectedId] = useState<string>();
   const [form, setForm] = useState<FormTarget>();
+  const [evaluationId, setEvaluationId] = useState<string>();
   const [actionError, setActionError] = useState<string>();
 
   useEffect(() => {
     setSelectedId(undefined);
     setForm(undefined);
+    setEvaluationId(undefined);
     setActionError(undefined);
     void store.load();
   }, [store]);
@@ -106,6 +109,22 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
 
     setSelectedId(undefined);
     setForm(undefined);
+    setEvaluationId(undefined);
+  }
+
+  async function saveEvaluation(
+    id: string,
+    evaluation: ResourceEvaluation,
+  ): Promise<string | undefined> {
+    const message = await store.saveEvaluation(id, evaluation);
+    if (message === undefined) setEvaluationId(undefined);
+    return message;
+  }
+
+  async function removeEvaluation(resource: ResourceItem) {
+    setActionError(undefined);
+    const message = await store.saveEvaluation(resource.id, null);
+    if (message !== undefined) setActionError(message);
   }
 
   return (
@@ -118,7 +137,10 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
           <button
             type="button"
             className="resource-add"
-            onClick={() => setForm({ kind: 'create' })}
+            onClick={() => {
+              setEvaluationId(undefined);
+              setForm({ kind: 'create' });
+            }}
           >
             Add resource
           </button>
@@ -162,7 +184,10 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
                 type="button"
                 className="resource-row"
                 aria-pressed={resource.id === selected?.id}
-                onClick={() => setSelectedId(resource.id)}
+                onClick={() => {
+                  setSelectedId(resource.id);
+                  setEvaluationId(undefined);
+                }}
               >
                 <span className="resource-id">
                   <span className="resource-name">{labelOf(resource)}</span>
@@ -185,9 +210,26 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
           {selected === undefined ? null : (
             <ResourceDetail
               resource={selected}
-              canEdit={form === undefined}
-              onEdit={() => setForm({ kind: 'edit', id: selected.id })}
+              canEdit={form === undefined && evaluationId === undefined}
+              onEdit={() => {
+                setEvaluationId(undefined);
+                setForm({ kind: 'edit', id: selected.id });
+              }}
               onDelete={() => void remove(selected)}
+              onEditEvaluation={() => {
+                setForm(undefined);
+                setEvaluationId(selected.id);
+              }}
+              onRemoveEvaluation={() => void removeEvaluation(selected)}
+              editor={
+                evaluationId === selected.id ? (
+                  <EvaluationForm
+                    initial={selected.latest_evaluation ?? undefined}
+                    onSave={(evaluation) => saveEvaluation(selected.id, evaluation)}
+                    onCancel={() => setEvaluationId(undefined)}
+                  />
+                ) : undefined
+              }
             />
           )}
         </div>
@@ -201,9 +243,20 @@ interface ResourceDetailProps {
   canEdit: boolean;
   onEdit(): void;
   onDelete(): void;
+  onEditEvaluation(): void;
+  onRemoveEvaluation(): void;
+  editor?: ReactNode;
 }
 
-function ResourceDetail({ resource, canEdit, onEdit, onDelete }: ResourceDetailProps) {
+function ResourceDetail({
+  resource,
+  canEdit,
+  onEdit,
+  onDelete,
+  onEditEvaluation,
+  onRemoveEvaluation,
+  editor,
+}: ResourceDetailProps) {
   return (
     <article className="resource-detail" aria-label={labelOf(resource)}>
       <div className="resource-detail-head">
@@ -253,10 +306,37 @@ function ResourceDetail({ resource, canEdit, onEdit, onDelete }: ResourceDetailP
         </ul>
       )}
 
-      {resource.latest_evaluation === null ? (
-        <p className="resource-eval-none">Not evaluated</p>
-      ) : (
-        <Evaluation evaluation={resource.latest_evaluation} />
+      {editor ?? (
+        <>
+          <div className="resource-eval-head">
+            {resource.latest_evaluation === null ? (
+              <p className="resource-eval-none">Not evaluated</p>
+            ) : (
+              <p className="resource-eval-date">
+                Reviewed {formatDate(resource.latest_evaluation.review_date)}
+              </p>
+            )}
+            {canEdit ? (
+              <div className="resource-eval-actions">
+                <button type="button" className="resource-eval-edit" onClick={onEditEvaluation}>
+                  {resource.latest_evaluation === null ? 'Add evaluation' : 'Edit evaluation'}
+                </button>
+                {resource.latest_evaluation === null ? null : (
+                  <button
+                    type="button"
+                    className="resource-eval-remove"
+                    onClick={onRemoveEvaluation}
+                  >
+                    Remove evaluation
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </div>
+          {resource.latest_evaluation === null ? null : (
+            <Evaluation evaluation={resource.latest_evaluation} />
+          )}
+        </>
       )}
     </article>
   );
@@ -264,40 +344,37 @@ function ResourceDetail({ resource, canEdit, onEdit, onDelete }: ResourceDetailP
 
 function Evaluation({ evaluation }: { evaluation: ResourceEvaluation }) {
   return (
-    <>
-      <p className="resource-eval-date">Reviewed {formatDate(evaluation.review_date)}</p>
-      <dl className="resource-eval">
-        {EVALUATION_FIELDS.map(([key, label]) => (
-          <div className="resource-eval-row" key={key}>
-            <dt>{label}</dt>
-            <dd>{evaluation[key]}</dd>
-          </div>
-        ))}
-        <div className="resource-eval-row">
-          <dt>Inspected</dt>
-          <dd>
-            <ul className="resource-inspected">
-              {evaluation.inspected.map((entry, index) => (
-                <li key={`${entry.label}-${index}`}>
-                  <a href={linkHref(entry.url)} target="_blank" rel="noreferrer">
-                    {entry.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </dd>
+    <dl className="resource-eval">
+      {EVALUATION_FIELDS.map(([key, label]) => (
+        <div className="resource-eval-row" key={key}>
+          <dt>{label}</dt>
+          <dd>{evaluation[key]}</dd>
         </div>
+      ))}
+      <div className="resource-eval-row">
+        <dt>Inspected</dt>
+        <dd>
+          <ul className="resource-inspected">
+            {evaluation.inspected.map((entry, index) => (
+              <li key={`${entry.label}-${index}`}>
+                <a href={linkHref(entry.url)} target="_blank" rel="noreferrer">
+                  {entry.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </dd>
+      </div>
+      <div className="resource-eval-row">
+        <dt>Not inspected</dt>
+        <dd>{evaluation.not_inspected}</dd>
+      </div>
+      {evaluation.revisit === null ? null : (
         <div className="resource-eval-row">
-          <dt>Not inspected</dt>
-          <dd>{evaluation.not_inspected}</dd>
+          <dt>Revisit</dt>
+          <dd>{evaluation.revisit}</dd>
         </div>
-        {evaluation.revisit === null ? null : (
-          <div className="resource-eval-row">
-            <dt>Revisit</dt>
-            <dd>{evaluation.revisit}</dd>
-          </div>
-        )}
-      </dl>
-    </>
+      )}
+    </dl>
   );
 }
