@@ -1,0 +1,233 @@
+.periods {
+  display: grid;
+  gap: 16px;
+}
+
+.periods h1 {
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.period-new {
+  justify-self: start;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.period-new:hover {
+  border-color: var(--accent);
+}
+
+.period-editor {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.period-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.period-editor-head h2 {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.period-editor-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.period-editor-close:hover {
+  border-color: var(--border);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.period-field {
+  display: grid;
+  gap: 5px;
+}
+
+.period-field label {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.period-field input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--ground);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.period-field input:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.period-field input[aria-invalid='true'] {
+  border-color: var(--warn-ink);
+}
+
+.period-field-error {
+  color: var(--warn-ink);
+  font-size: 11.5px;
+}
+
+.period-dates-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.period-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.period-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.period-actions button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: none;
+}
+
+.period-actions button:hover {
+  background: var(--raised);
+}
+
+.period-actions .period-save {
+  border-color: var(--primary-bg);
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  font-weight: 500;
+}
+
+.period-actions .period-save:hover {
+  background: var(--text);
+}
+
+.period-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.period-list {
+  display: grid;
+  gap: 10px;
+}
+
+.period-card {
+  display: grid;
+  gap: 6px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.period-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.period-card-head h2 {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.period-edit {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.period-edit:hover {
+  border-color: var(--border);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.period-dates {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.period-university {
+  justify-self: start;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.period-placements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.period-placements li::before {
+  content: '·';
+  margin-right: 6px;
+}
+
+.period-empty {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.period-error {
+  color: var(--warn-ink);
+  font-size: 13px;
+}
+
+@media (max-width: 620px) {
+  .period-dates-row {
+    grid-template-columns: 1fr;
+  }
+}
