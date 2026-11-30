@@ -1,4 +1,4 @@
-import { useId, useState, useEffect, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import {
   COMMITMENT_TYPES,
   COMMITMENT_WORKLOADS,
@@ -9,6 +9,8 @@ import {
 } from '../../operations/types.js';
 import { COMMITMENT_TYPE_LABELS, COMMITMENT_WORKLOAD_LABELS } from '../labels.js';
 import { messageOf } from '../message.js';
+import { useEscape } from '../useEscape.js';
+import { formatCredits, parseCredits } from './credits.js';
 
 /** The form's values after local validation, ready for one write. */
 export interface CommitmentValues {
@@ -29,26 +31,6 @@ interface Draft {
   course_code: string;
   credits: string;
   period_ids: string[];
-}
-
-/** Hundredths in storage, human credits in the field. */
-export function formatCredits(cents: number): string {
-  const whole = Math.trunc(cents / 100);
-  const fraction = String(cents % 100)
-    .padStart(2, '0')
-    .replace(/0$/, '');
-  return fraction === '' ? String(whole) : `${whole}.${fraction}`;
-}
-
-/** Null for a blank field, undefined for an invalid one, hundredths for a valid one. */
-export function parseCredits(text: string): number | null | undefined {
-  const trimmed = text.trim();
-  if (trimmed === '') return null;
-  const match = /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(trimmed);
-  if (match === null) return undefined;
-  const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
-  if (cents > 9900) return undefined;
-  return cents;
 }
 
 export interface CommitmentFormProps {
@@ -77,13 +59,7 @@ export function CommitmentForm({ initial, periods, onSave, onClose }: Commitment
   const university = values.type === 'university_course';
 
   // Escape discards from anywhere in the open form, including the state buttons.
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !busy) onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
+  useEscape(onClose, !busy);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -101,7 +77,7 @@ export function CommitmentForm({ initial, periods, onSave, onClose }: Commitment
     if (university) {
       if (code.length > 16) nextErrors.course_code = 'Course code must be at most 16 characters.';
       if (credits === undefined) {
-        nextErrors.credits = 'Credits must be from 0 to 99 with up to two decimals.';
+        nextErrors.credits = 'Credits must be from 0 to 99.00 with up to two decimals.';
       }
     }
     setErrors(nextErrors);

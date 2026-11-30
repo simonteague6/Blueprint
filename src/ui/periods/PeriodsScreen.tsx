@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PeriodFields } from '../../operations/types.js';
-import { PencilIcon } from '../goals/PencilIcon.js';
+import { PencilIcon } from '../PencilIcon.js';
 import { COMMITMENT_TYPE_LABELS } from '../labels.js';
 import { PeriodEditor } from './PeriodEditor.js';
 import type { PeriodsClient } from './client.js';

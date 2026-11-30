@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { Operations } from '../src/operations/types.js';
 import type { PeriodsClient } from '../src/ui/periods/client.js';
+import { PeriodEditor } from '../src/ui/periods/PeriodEditor.js';
 import { PeriodsScreen } from '../src/ui/periods/PeriodsScreen.js';
 import { openTestDataset, type TestDataset } from './harness.js';
 import { listPeriods, readPeriod } from './helpers.js';
@@ -289,5 +290,42 @@ describe('periods screen', () => {
     fireEvent.keyDown(screen.getByLabelText('Name'), { key: 'Escape' });
     original();
     expect(screen.getByRole('button', { name: 'New period' })).toBeTruthy();
+  });
+
+  it('ignores Escape while a save is busy', async () => {
+    let finish: (() => void) | undefined;
+    const onSave = vi.fn(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined);
+        }),
+    );
+    const onClose = vi.fn();
+    render(
+      <PeriodEditor
+        initial={{
+          name: 'Fall 2026',
+          start_date: '2026-08-24',
+          end_date: '2026-12-11',
+          university: true,
+        }}
+        onSave={onSave}
+        onClose={onClose}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByLabelText('Name'), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    finish?.();
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
+    });
+    fireEvent.keyDown(screen.getByLabelText('Name'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

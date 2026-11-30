@@ -10,6 +10,7 @@ import type {
   ReadResult,
 } from '../../operations/types.js';
 import { createApplyChanges, readJson } from '../http.js';
+import { fetchPeriods } from '../periods/client.js';
 
 export interface CommitmentsClient {
   listCommitments(request?: ListCommitmentsRequest): Promise<ListResult<CommitmentSummary>>;
@@ -43,17 +44,8 @@ export function createHttpCommitmentsClient(fetchImpl: typeof fetch = fetch): Co
       );
     },
 
-    async listPeriods(request: ListPeriodsRequest = {}) {
-      const query = new URLSearchParams();
-      if (request.query !== undefined) query.set('query', request.query);
-      if (request.current !== undefined) query.set('current', String(request.current));
-      if (request.university !== undefined) query.set('university', String(request.university));
-      if (request.limit !== undefined) query.set('limit', String(request.limit));
-      if (request.cursor !== undefined) query.set('cursor', request.cursor);
-      const search = query.toString();
-      return readJson<PeriodListResult>(
-        await fetchImpl(`/api/periods${search === '' ? '' : `?${search}`}`),
-      );
+    listPeriods(request: ListPeriodsRequest = {}) {
+      return fetchPeriods(fetchImpl, request);
     },
 
     applyChanges: createApplyChanges(fetchImpl),
