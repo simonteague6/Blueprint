@@ -62,7 +62,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.resource-field input {
+.resource-field input,
+.resource-field select {
   width: 100%;
   padding: 7px 9px;
   border: 1px solid var(--border);
@@ -72,7 +73,8 @@
   font-size: 13px;
 }
 
-.resource-field input:focus {
+.resource-field input:focus,
+.resource-field select:focus {
   border-color: var(--accent);
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -286,6 +288,41 @@
   margin-top: 10px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.resource-work-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 14px;
+}
+
+.resource-work-actions button {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.resource-work-actions button:hover {
+  border-color: var(--border);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.resource-work-form {
+  margin-top: 16px;
+}
+
+.resource-work-main {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.resource-work-none {
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .resource-commitments {

@@ -1,4 +1,10 @@
-import type { ResourceEvaluation, ResourceItem, ResourceSummary } from '../../operations/types.js';
+import type {
+  CommitmentSummary,
+  CommitmentType,
+  ResourceEvaluation,
+  ResourceItem,
+  ResourceSummary,
+} from '../../operations/types.js';
 import { messageOf } from '../message.js';
 import type { ResourcesClient } from './client.js';
 
@@ -8,6 +14,11 @@ export type ResourcesState =
   | { status: 'ready'; resources: ResourceItem[] };
 
 export type ResourceFields = Pick<ResourceItem, 'title' | 'url' | 'note'>;
+
+export interface WorkFields {
+  title: string;
+  type: CommitmentType;
+}
 
 export interface ResourcesStore {
   getState(): ResourcesState;
@@ -20,6 +31,16 @@ export interface ResourcesStore {
   /** Replaces the whole evaluation, or clears it when null. */
   saveEvaluation(id: string, evaluation: ResourceEvaluation | null): Promise<string | undefined>;
   remove(id: string): Promise<string | undefined>;
+  /** Every commitment, for the attach form; a refusal message when the list fails. */
+  listCommitments(): Promise<CommitmentSummary[] | string>;
+  /** Creates planned work with this resource as its main resource. */
+  chooseAsWork(resourceId: string, fields: WorkFields): Promise<string | undefined>;
+  /** Adds this resource to an existing commitment without creating another. */
+  attachToCommitment(
+    resourceId: string,
+    commitmentId: string,
+    role: 'main' | 'supporting',
+  ): Promise<string | undefined>;
 }
 
 export function createResourcesStore(client: ResourcesClient): ResourcesStore {
@@ -58,6 +79,14 @@ export function createResourcesStore(client: ResourcesClient): ResourcesStore {
       });
     }
     return { token: read.read_token };
+  }
+
+  function replace(item: ResourceItem) {
+    if (state.status !== 'ready') return;
+    commit({
+      ...state,
+      resources: state.resources.map((resource) => (resource.id === item.id ? item : resource)),
+    });
   }
 
   async function load() {
@@ -191,6 +220,100 @@ export function createResourcesStore(client: ResourcesClient): ResourcesStore {
             resources: state.resources.map((resource) => (resource.id === id ? saved : resource)),
           });
         }
+        return undefined;
+      } catch (cause) {
+        return messageOf(cause);
+      }
+    },
+
+    async listCommitments() {
+      try {
+        const commitments: CommitmentSummary[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await client.listCommitments(cursor === undefined ? {} : { cursor });
+          if ('error' in page) return page.error.message;
+          commitments.push(...page.items);
+          cursor = page.next_cursor ?? undefined;
+        } while (cursor !== undefined);
+        return commitments;
+      } catch (cause) {
+        return messageOf(cause);
+      }
+    },
+
+    async chooseAsWork(resourceId, fields) {
+      try {
+        if (state.status !== 'ready') return 'The resources are not loaded.';
+        if (!state.resources.some((resource) => resource.id === resourceId)) {
+          return 'This resource no longer exists.';
+        }
+
+        const evidence = await ensureToken(resourceId);
+        if ('error' in evidence) return evidence.error;
+
+        const result = await client.applyChanges({
+          read_tokens: [evidence.token],
+          changes: [
+            {
+              op: 'create_commitment',
+              data: {
+                title: fields.title,
+                type: fields.type,
+                main_resource_id: resourceId,
+              },
+            },
+          ],
+        });
+        if (!result.applied) {
+          // A refusal invalidates the evidence; the next attempt rereads first.
+          tokens.delete(resourceId);
+          return result.errors[0]?.message ?? 'Could not save the commitment.';
+        }
+
+        const saved = await reread(resourceId);
+        if (typeof saved === 'string') return saved;
+        replace(saved);
+        return undefined;
+      } catch (cause) {
+        return messageOf(cause);
+      }
+    },
+
+    async attachToCommitment(resourceId, commitmentId, role) {
+      try {
+        if (state.status !== 'ready') return 'The resources are not loaded.';
+        if (!state.resources.some((resource) => resource.id === resourceId)) {
+          return 'This resource no longer exists.';
+        }
+
+        const read = await client.getCommitment(commitmentId);
+        if ('error' in read) return read.error.message;
+        const evidence = await ensureToken(resourceId);
+        if ('error' in evidence) return evidence.error;
+
+        const supporting = read.item.resources
+          .filter((resource) => resource.role === 'supporting')
+          .map((resource) => resource.id);
+        if (!supporting.includes(resourceId)) supporting.push(resourceId);
+        const data =
+          role === 'main'
+            ? { main_resource_id: resourceId }
+            : { supporting_resource_ids: supporting };
+
+        const result = await client.applyChanges({
+          read_tokens: [read.read_token, evidence.token],
+          changes: [{ op: 'update_commitment', id: commitmentId, data }],
+        });
+        if (!result.applied) {
+          // A refusal invalidates the evidence; the next attempt rereads first.
+          tokens.delete(resourceId);
+          return result.errors[0]?.message ?? 'Could not attach the resource.';
+        }
+
+        const saved = await reread(resourceId);
+        if (typeof saved === 'string') return saved;
+        replace(saved);
         return undefined;
       } catch (cause) {
         return messageOf(cause);

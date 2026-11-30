@@ -1,5 +1,6 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import type { ListCommitmentsRequest } from '../operations/commitments.js';
 import type { ListGoalsRequest } from '../operations/goals.js';
 import { applyChangesRequest } from '../operations/operations.js';
 import type { ListResourcesRequest } from '../operations/resources.js';
@@ -27,6 +28,25 @@ function listGoalsRequest(url: URL): ListGoalsRequest {
   const request: ListGoalsRequest = {};
   const query = url.searchParams.get('query');
   if (query !== null) request.query = query;
+  const limit = url.searchParams.get('limit');
+  if (limit !== null) request.limit = Number(limit);
+  const cursor = url.searchParams.get('cursor');
+  if (cursor !== null) request.cursor = cursor;
+  return request;
+}
+
+function listCommitmentsRequest(url: URL): ListCommitmentsRequest {
+  const request: ListCommitmentsRequest = {};
+  const query = url.searchParams.get('query');
+  if (query !== null) request.query = query;
+  const state = url.searchParams.get('state');
+  if (state !== null) request.state = state as ListCommitmentsRequest['state'];
+  const type = url.searchParams.get('type');
+  if (type !== null) request.type = type as ListCommitmentsRequest['type'];
+  for (const field of ['goal_id', 'period_id', 'resource_id', 'topic_id'] as const) {
+    const value = url.searchParams.get(field);
+    if (value !== null) request[field] = value;
+  }
   const limit = url.searchParams.get('limit');
   if (limit !== null) request.limit = Number(limit);
   const cursor = url.searchParams.get('cursor');
@@ -64,6 +84,16 @@ export function createApp(status: Status, operations: Operations): Hono {
 
   app.get('/api/goals/:id', (c) => {
     const result = operations.getGoal(c.req.param('id'));
+    if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
+    return c.json(result);
+  });
+
+  app.get('/api/commitments', (c) =>
+    c.json(operations.listCommitments(listCommitmentsRequest(new URL(c.req.url)))),
+  );
+
+  app.get('/api/commitments/:id', (c) => {
+    const result = operations.getCommitment(c.req.param('id'));
     if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
     return c.json(result);
   });

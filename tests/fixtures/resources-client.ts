@@ -1,9 +1,13 @@
+import type { ListCommitmentsRequest } from '../../src/operations/commitments.js';
 import type { ListResourcesRequest } from '../../src/operations/resources.js';
 import type { ApplyChangesRequest } from '../../src/operations/operations.js';
 import type {
   AppliedChange,
   ApplyChangesResult,
+  CommitmentItem,
   CommitmentState,
+  CommitmentSummary,
+  CommitmentType,
   ErrorCode,
   ListResult,
   ReadResult,
@@ -14,7 +18,7 @@ import type {
 import type { ResourcesClient } from '../../src/ui/resources/client.js';
 
 export interface FakeResourcesCall {
-  method: 'listResources' | 'getResource' | 'applyChanges';
+  method: 'listResources' | 'getResource' | 'listCommitments' | 'getCommitment' | 'applyChanges';
   request?: unknown;
 }
 
@@ -22,6 +26,7 @@ export interface FakeResourcesCall {
 export interface FakeCommitment {
   id: string;
   title: string;
+  type: CommitmentType;
   state: CommitmentState;
   main_resource_id: string | null;
   supporting_resource_ids: string[];
@@ -37,6 +42,7 @@ interface ResourceChangeData {
 
 interface CommitmentChangeData {
   title?: string;
+  type?: CommitmentType;
   state?: CommitmentState;
   main_resource_id?: string | null;
   supporting_resource_ids?: string[];
@@ -103,6 +109,22 @@ function resourceValuesError(
   return undefined;
 }
 
+/** Mirrors the backend's rule that the main resource is never also supporting. */
+function commitmentLinksError(
+  data: CommitmentChangeData,
+  current?: FakeCommitment,
+): string | undefined {
+  const main =
+    data.main_resource_id === undefined
+      ? (current?.main_resource_id ?? null)
+      : data.main_resource_id;
+  const supporting = data.supporting_resource_ids ?? current?.supporting_resource_ids ?? [];
+  if (main !== null && supporting.includes(main)) {
+    return 'main_resource_id must not also appear in supporting_resource_ids.';
+  }
+  return undefined;
+}
+
 const compactText = /[\p{Extended_Pictographic}—;]/u;
 
 function compactLineError(value: string, field: string, max: number): string | undefined {
@@ -164,6 +186,7 @@ function seedCommitments(resources: readonly ResourceItem[]): FakeCommitment[] {
       const commitment = byId.get(reference.id) ?? {
         id: reference.id,
         title: reference.title,
+        type: 'course',
         state: reference.state,
         main_resource_id: null,
         supporting_resource_ids: [],
@@ -229,6 +252,45 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
       });
       resource.commitments.sort((left, right) => left.id.localeCompare(right.id));
     }
+  }
+
+  /** Every resource link on one commitment, ordered by resource ID. */
+  function linksOf(commitment: FakeCommitment) {
+    const links: Array<{ resourceId: string; role: 'main' | 'supporting' }> = [
+      ...(commitment.main_resource_id === null
+        ? []
+        : [{ resourceId: commitment.main_resource_id, role: 'main' as const }]),
+      ...commitment.supporting_resource_ids.map((resourceId) => ({
+        resourceId,
+        role: 'supporting' as const,
+      })),
+    ];
+    return links.sort((left, right) => numberOf(left.resourceId) - numberOf(right.resourceId));
+  }
+
+  function commitmentItemOf(commitment: FakeCommitment): CommitmentItem {
+    return {
+      id: commitment.id,
+      title: commitment.title,
+      type: commitment.type,
+      state: commitment.state,
+      scope: null,
+      resume_note: null,
+      workload: null,
+      started_date: null,
+      finished_date: null,
+      course_code: null,
+      credits: null,
+      goals: [],
+      periods: [],
+      topics: [],
+      resources: linksOf(commitment).map((link) => ({
+        id: link.resourceId,
+        title: resources.find((resource) => resource.id === link.resourceId)?.title ?? null,
+        role: link.role,
+      })),
+      notices: [],
+    };
   }
 
   const client: FakeResourcesClient = {
@@ -300,6 +362,50 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
       return { item: copyResource(resource), read_token: READ_TOKEN };
     },
 
+    async listCommitments(
+      request: ListCommitmentsRequest = {},
+    ): Promise<ListResult<CommitmentSummary>> {
+      calls.push({ method: 'listCommitments', request });
+      let matched = commitments;
+      if (request.query !== undefined) {
+        const search = request.query.toLowerCase();
+        matched = matched.filter((commitment) => commitment.title.toLowerCase().includes(search));
+      }
+      if (request.state !== undefined) {
+        matched = matched.filter((commitment) => commitment.state === request.state);
+      }
+      if (request.type !== undefined) {
+        matched = matched.filter((commitment) => commitment.type === request.type);
+      }
+      if (request.resource_id !== undefined) {
+        matched = matched.filter(
+          (commitment) =>
+            commitment.main_resource_id === request.resource_id ||
+            commitment.supporting_resource_ids.includes(request.resource_id!),
+        );
+      }
+      matched = [...matched].sort((left, right) => numberOf(left.id) - numberOf(right.id));
+      return {
+        items: matched.map((commitment) => ({
+          id: commitment.id,
+          title: commitment.title,
+          type: commitment.type,
+          state: commitment.state,
+        })),
+        read_token: READ_TOKEN,
+        next_cursor: null,
+      };
+    },
+
+    async getCommitment(id: string): Promise<ReadResult<CommitmentItem>> {
+      calls.push({ method: 'getCommitment', request: id });
+      const commitment = commitments.find((item) => item.id === id);
+      if (commitment === undefined) {
+        return { error: { code: 'NOT_FOUND', message: 'This commitment no longer exists.' } };
+      }
+      return { item: commitmentItemOf(commitment), read_token: READ_TOKEN };
+    },
+
     async applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult> {
       calls.push({ method: 'applyChanges', request });
       if (client.refuseWrite !== undefined) {
@@ -355,13 +461,32 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
             });
           }
         }
+        if (change.op === 'create_commitment') {
+          if ((change.data.title ?? '').trim() === '') {
+            errors.push({
+              change_index: index,
+              code: 'VALIDATION_ERROR',
+              message: 'title is required',
+            });
+          }
+          const invalid = commitmentLinksError(change.data);
+          if (invalid !== undefined) {
+            errors.push({ change_index: index, code: 'VALIDATION_ERROR', message: invalid });
+          }
+        }
         if (change.op === 'update_commitment') {
-          if (!commitments.some((commitment) => commitment.id === change.id)) {
+          const commitment = commitments.find((item) => item.id === change.id);
+          if (commitment === undefined) {
             errors.push({
               change_index: index,
               code: 'NOT_FOUND',
               message: 'This commitment no longer exists.',
             });
+          } else {
+            const invalid = commitmentLinksError(change.data, commitment);
+            if (invalid !== undefined) {
+              errors.push({ change_index: index, code: 'VALIDATION_ERROR', message: invalid });
+            }
           }
         }
       }
@@ -422,6 +547,7 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
           const commitment: FakeCommitment = {
             id,
             title: change.data.title ?? 'Untitled commitment',
+            type: change.data.type ?? 'course',
             state: change.data.state ?? 'planned',
             main_resource_id: change.data.main_resource_id ?? null,
             supporting_resource_ids: change.data.supporting_resource_ids ?? [],
@@ -433,6 +559,7 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
         }
         const commitment = commitments.find((item) => item.id === change.id) as FakeCommitment;
         if (change.data.title !== undefined) commitment.title = change.data.title;
+        if (change.data.type !== undefined) commitment.type = change.data.type;
         if (change.data.state !== undefined) commitment.state = change.data.state;
         if (change.data.main_resource_id !== undefined) {
           commitment.main_resource_id = change.data.main_resource_id;
