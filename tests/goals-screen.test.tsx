@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import type { ApplyChangesRequest } from '../src/operations/operations.js';
 import type { GoalFields, GoalItem } from '../src/operations/types.js';
 import { GoalsScreen } from '../src/ui/goals/GoalsScreen.js';
 import { createFakeGoalsClient } from './fixtures/goals-client.js';
@@ -77,12 +76,6 @@ function addGoal(title = '') {
   const input = screen.getByLabelText('New goal');
   if (title !== '') fireEvent.change(input, { target: { value: title } });
   fireEvent.click(screen.getByRole('button', { name: 'Add goal' }));
-}
-
-function savedWrite(client: ReturnType<typeof createFakeGoalsClient>): ApplyChangesRequest {
-  const write = client.calls.find((call) => call.method === 'applyChanges');
-  if (write?.method !== 'applyChanges') throw new Error('No write was made.');
-  return write.request as ApplyChangesRequest;
 }
 
 describe('goals screen', () => {
@@ -224,6 +217,32 @@ describe('goals screen', () => {
 
     expect(await screen.findByText('Security Engineering. Backend internals.')).toBeTruthy();
     expect(client.direction).toBe('Security Engineering.\nBackend internals.');
+  });
+
+  it('shows a saved direction without reloading and reads it once per save', async () => {
+    const client = createFakeGoalsClient([backendGoal], 'Backend engineering.');
+    render(<GoalsScreen client={client} />);
+    await screen.findByText('Ship the backend');
+
+    const directionReads = client.calls.filter(
+      (call) => call.method === 'getCareerDirection',
+    ).length;
+    expect(directionReads).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit career direction' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Career direction' }), {
+      target: { value: 'Platform engineering.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save career direction' }));
+
+    expect(await screen.findByText('Platform engineering.')).toBeTruthy();
+    expect(client.direction).toBe('Platform engineering.');
+    expect(screen.queryByRole('textbox', { name: 'Career direction' })).toBeNull();
+    expect(client.calls.filter((call) => call.method === 'getCareerDirection')).toHaveLength(
+      directionReads + 1,
+    );
+    expect(client.calls.filter((call) => call.method === 'listGoals')).toHaveLength(1);
+    expect(client.calls.filter((call) => call.method === 'getGoal')).toHaveLength(1);
   });
 
   it('clears the direction by saving text that trims to empty', async () => {
@@ -374,7 +393,7 @@ describe('goals screen', () => {
     expect(client.goals[1]?.title).toBe('Build a production backend');
   });
 
-  it('edits a goal and sends only the changed fields', async () => {
+  it('edits a goal, shows the changed values, and keeps the rest', async () => {
     const client = createFakeGoalsClient([backendGoal]);
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
@@ -390,18 +409,18 @@ describe('goals screen', () => {
 
     expect(await screen.findByText('Ship the backend v2')).toBeTruthy();
     expect(screen.queryByLabelText('Title')).toBeNull();
-    expect(savedWrite(client).changes).toEqual([
-      {
-        op: 'update_goal',
-        id: 'goal_1',
-        data: {
-          title: 'Ship the backend v2',
-          specific: 'Ship the API and the database.',
-        },
-      },
-    ]);
     expect(screen.queryByText('Build and deploy the persistence layer.')).toBeNull();
     expect(screen.getByText('Ship the API and the database.')).toBeTruthy();
+    expect(client.goals[0]).toMatchObject({
+      id: 'goal_1',
+      title: 'Ship the backend v2',
+      specific: 'Ship the API and the database.',
+      measurable: backendGoal.measurable,
+      achievable: backendGoal.achievable,
+      relevant: backendGoal.relevant,
+      target_timeframe: backendGoal.target_timeframe,
+    });
+    expect(client.calls.filter((call) => call.method === 'applyChanges')).toHaveLength(1);
   });
 
   it('refuses an incomplete save with errors on exactly the failing fields', async () => {
@@ -456,7 +475,7 @@ describe('goals screen', () => {
     expect(screen.getByText('280/280')).toBeTruthy();
   });
 
-  it('surfaces a write refusal and leaves the form open with the old goal', async () => {
+  it('retries a refused edit by rereading the goal before saving again', async () => {
     const client = createFakeGoalsClient([backendGoal]);
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
@@ -471,17 +490,26 @@ describe('goals screen', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('This goal changed since you read it.');
-    expect(screen.getByLabelText('Title')).toBeTruthy();
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Stale edit');
     expect(screen.getByText('Ship the backend')).toBeTruthy();
     expect(screen.queryByText('Stale edit')).toBeNull();
+    expect(client.calls.filter((call) => call.method === 'getGoal')).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(editButton('Ship the backend'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
+    expect(await screen.findByText('Stale edit')).toBeTruthy();
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(client.goals[0]?.title).toBe('Stale edit');
     expect(client.calls.filter((call) => call.method === 'getGoal')).toHaveLength(2);
-    expect(((await screen.findByLabelText('Title')) as HTMLInputElement).value).toBe(
-      'Ship the backend',
-    );
+    expect(client.calls.filter((call) => call.method === 'applyChanges')).toHaveLength(2);
+
+    const methods = client.calls.map((call) => call.method);
+    const refusal = methods.indexOf('applyChanges');
+    const reread = methods.indexOf('getGoal', refusal + 1);
+    const retry = methods.indexOf('applyChanges', reread + 1);
+    expect(refusal).toBeGreaterThanOrEqual(0);
+    expect(reread).toBeGreaterThan(refusal);
+    expect(retry).toBeGreaterThan(reread);
   });
 
   it('deletes an unlinked goal after one native confirm and without a reload', async () => {
