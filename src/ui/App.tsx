@@ -5,21 +5,25 @@ import { createHttpGoalsClient } from './goals/client.js';
 import { KnowledgeScreen } from './knowledge/KnowledgeScreen.js';
 import { createHttpKnowledgeClient } from './knowledge/client.js';
 import { createTopicStore } from './knowledge/topics.js';
+import { PeriodsScreen } from './periods/PeriodsScreen.js';
+import { createHttpPeriodsClient } from './periods/client.js';
 
 const version =
   document.querySelector('meta[name="blueprint-version"]')?.getAttribute('content') ?? 'unknown';
 
-type Route = 'home' | 'knowledge' | 'goals';
+type Route = 'home' | 'knowledge' | 'goals' | 'periods';
 
 function currentRoute(): Route {
   if (location.pathname === '/knowledge') return 'knowledge';
   if (location.pathname === '/goals') return 'goals';
+  if (location.pathname === '/periods') return 'periods';
   return 'home';
 }
 
 export function App() {
   const store = useMemo(() => createTopicStore(createHttpKnowledgeClient()), []);
   const goalsClient = useMemo(() => createHttpGoalsClient(), []);
+  const periodsClient = useMemo(() => createHttpPeriodsClient(), []);
   const route = currentRoute();
 
   return (
@@ -40,6 +44,13 @@ export function App() {
           <a className="tab" href="/goals" aria-current={route === 'goals' ? 'page' : undefined}>
             Goals
           </a>
+          <a
+            className="tab"
+            href="/periods"
+            aria-current={route === 'periods' ? 'page' : undefined}
+          >
+            Periods
+          </a>
         </nav>
       </header>
 
@@ -48,6 +59,8 @@ export function App() {
           <KnowledgeScreen store={store} />
         ) : route === 'goals' ? (
           <GoalsScreen client={goalsClient} />
+        ) : route === 'periods' ? (
+          <PeriodsScreen client={periodsClient} />
         ) : (
           <Home />
         )}

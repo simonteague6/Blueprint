@@ -95,6 +95,49 @@ describe('app shell', () => {
     expect(screen.getByRole('link', { name: 'Knowledge' }).getAttribute('aria-current')).toBeNull();
   });
 
+  it('opens the periods screen on the periods route', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === '/api/periods') {
+        return jsonResponse({
+          items: [
+            {
+              id: 'period_1',
+              name: 'Fall 2026',
+              start_date: '2026-08-24',
+              end_date: '2026-12-11',
+              university: true,
+            },
+          ],
+          read_token: 'token',
+          next_cursor: null,
+        });
+      }
+      if (url === '/api/periods/period_1') {
+        return jsonResponse({
+          item: {
+            id: 'period_1',
+            name: 'Fall 2026',
+            start_date: '2026-08-24',
+            end_date: '2026-12-11',
+            university: true,
+            commitments: [],
+          },
+          read_token: 'token',
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, 404);
+    }) as typeof fetch;
+    window.history.pushState({}, '', '/periods');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Periods' })).toBeTruthy();
+    expect(await screen.findByText('Fall 2026')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Periods' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('aria-current')).toBeNull();
+  });
+
   it('keeps the status page on the root route', async () => {
     globalThis.fetch = (async () =>
       jsonResponse({
