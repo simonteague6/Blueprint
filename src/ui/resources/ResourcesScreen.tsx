@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CommitmentState, ResourceEvaluation, ResourceItem } from '../../operations/types.js';
+import { PencilIcon } from '../PencilIcon.js';
 import type { ResourcesClient } from './client.js';
-import { createResourcesStore } from './resources.js';
+import { ResourceForm } from './ResourceForm.js';
+import { createResourcesStore, type ResourceFields } from './resources.js';
 import { useResources } from './useResources.js';
 import './resources.css';
 
@@ -23,6 +25,8 @@ const EVALUATION_FIELDS = [
 interface ResourcesScreenProps {
   client: ResourcesClient;
 }
+
+type FormTarget = { kind: 'create' } | { kind: 'edit'; id: string };
 
 /** A stored URL without a scheme opens with https; the stored value is never rewritten. */
 function linkHref(url: string): string {
@@ -50,30 +54,100 @@ function formatDate(date: string): string {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
+/** The one confirmation, naming what the write removes and what it keeps. */
+function deleteConfirmation(resource: ResourceItem): string {
+  return `Delete "${labelOf(resource)}"? Its evaluation goes with it. Commitments using it are kept, with their other resource links.`;
+}
+
 export function ResourcesScreen({ client }: ResourcesScreenProps) {
   const store = useMemo(() => createResourcesStore(client), [client]);
   const state = useResources(store);
   const [selectedId, setSelectedId] = useState<string>();
+  const [form, setForm] = useState<FormTarget>();
+  const [actionError, setActionError] = useState<string>();
 
   useEffect(() => {
     setSelectedId(undefined);
+    setForm(undefined);
+    setActionError(undefined);
     void store.load();
   }, [store]);
 
   const resources = state.status === 'ready' ? state.resources : [];
   const selected = resources.find((resource) => resource.id === selectedId) ?? resources[0];
+  const editing =
+    form?.kind === 'edit' ? resources.find((resource) => resource.id === form.id) : undefined;
+
+  async function save(values: ResourceFields): Promise<string | undefined> {
+    if (form?.kind === 'create') {
+      const created = await store.create(values);
+      if (typeof created === 'string') return created;
+      setForm(undefined);
+      setSelectedId(created.id);
+      return undefined;
+    }
+    if (form?.kind === 'edit') {
+      const message = await store.update(form.id, values);
+      if (message === undefined) setForm(undefined);
+      return message;
+    }
+    return undefined;
+  }
+
+  async function remove(resource: ResourceItem) {
+    if (!window.confirm(deleteConfirmation(resource))) return;
+    setActionError(undefined);
+
+    const message = await store.remove(resource.id);
+    if (message !== undefined) {
+      setActionError(message);
+      return;
+    }
+
+    setSelectedId(undefined);
+    setForm(undefined);
+  }
 
   return (
     <section className="resources-screen" aria-label="Resources">
-      <h1>
-        Resources <span className="resource-count">{resources.length}</span>
-      </h1>
+      <div className="resource-header">
+        <h1>
+          Resources <span className="resource-count">{resources.length}</span>
+        </h1>
+        {state.status === 'ready' && form === undefined ? (
+          <button
+            type="button"
+            className="resource-add"
+            onClick={() => setForm({ kind: 'create' })}
+          >
+            Add resource
+          </button>
+        ) : null}
+      </div>
+
+      {form === undefined ? null : (
+        <ResourceForm
+          initial={
+            editing === undefined
+              ? undefined
+              : { title: editing.title, url: editing.url, note: editing.note }
+          }
+          onSave={save}
+          onCancel={() => setForm(undefined)}
+        />
+      )}
 
       {state.status === 'error' ? (
         <p className="resource-error" role="alert">
           Could not load resources: {state.error}
         </p>
       ) : null}
+
+      {actionError === undefined ? null : (
+        <p className="resource-error" role="alert">
+          {actionError}
+        </p>
+      )}
 
       {state.status === 'ready' && resources.length === 0 ? (
         <p className="resource-empty">No resources saved yet.</p>
@@ -108,17 +182,53 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
             ))}
           </div>
 
-          {selected === undefined ? null : <ResourceDetail resource={selected} />}
+          {selected === undefined ? null : (
+            <ResourceDetail
+              resource={selected}
+              canEdit={form === undefined}
+              onEdit={() => setForm({ kind: 'edit', id: selected.id })}
+              onDelete={() => void remove(selected)}
+            />
+          )}
         </div>
       ) : null}
     </section>
   );
 }
 
-function ResourceDetail({ resource }: { resource: ResourceItem }) {
+interface ResourceDetailProps {
+  resource: ResourceItem;
+  canEdit: boolean;
+  onEdit(): void;
+  onDelete(): void;
+}
+
+function ResourceDetail({ resource, canEdit, onEdit, onDelete }: ResourceDetailProps) {
   return (
     <article className="resource-detail" aria-label={labelOf(resource)}>
-      <h2>{labelOf(resource)}</h2>
+      <div className="resource-detail-head">
+        <h2>{labelOf(resource)}</h2>
+        {canEdit ? (
+          <div className="resource-detail-actions">
+            <button
+              type="button"
+              className="resource-edit"
+              aria-label="Edit resource"
+              onClick={onEdit}
+            >
+              <PencilIcon />
+            </button>
+            <button
+              type="button"
+              className="resource-delete"
+              aria-label="Delete resource"
+              onClick={onDelete}
+            >
+              Delete
+            </button>
+          </div>
+        ) : null}
+      </div>
       {resource.url === null ? null : (
         <a className="resource-link" href={linkHref(resource.url)} target="_blank" rel="noreferrer">
           {resource.url}

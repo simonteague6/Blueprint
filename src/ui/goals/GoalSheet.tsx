@@ -7,7 +7,7 @@ import type {
 } from '../../operations/types.js';
 import { GOAL_FIELDS } from './fields.js';
 import { GoalForm } from './GoalForm.js';
-import { PencilIcon } from './PencilIcon.js';
+import { PencilIcon } from '../PencilIcon.js';
 
 const SMART_FIELDS = GOAL_FIELDS.slice(1);
 

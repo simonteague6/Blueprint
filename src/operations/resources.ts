@@ -16,6 +16,7 @@ import {
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { calendarDate } from './dates.js';
+import { RESOURCE_NOTE_MAX, RESOURCE_TITLE_MAX, RESOURCE_URL_MAX } from './limits.js';
 import { paginateRequest } from './cursor.js';
 import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
@@ -40,17 +41,17 @@ const localDate = (field: string) =>
 const resourceTitle = z
   .string()
   .min(1, 'title must be a non-empty string')
-  .max(200, 'title must be at most 200 characters')
+  .max(RESOURCE_TITLE_MAX, `title must be at most ${RESOURCE_TITLE_MAX} characters`)
   .refine(isSingleLine, 'title must be a single line');
 
 const resourceUrl = z
   .string()
   .min(1, 'url must be a non-empty string')
-  .max(2048, 'url must be at most 2048 characters');
+  .max(RESOURCE_URL_MAX, `url must be at most ${RESOURCE_URL_MAX} characters`);
 
 const resourceNote = z
   .string()
-  .max(280, 'note must be at most 280 characters')
+  .max(RESOURCE_NOTE_MAX, `note must be at most ${RESOURCE_NOTE_MAX} characters`)
   .refine(isSingleLine, 'note must be a single line');
 
 const prose = (field: string) =>
@@ -64,12 +65,12 @@ const inspectedPair = z
     label: z
       .string()
       .min(1, 'inspected label must be a non-empty string')
-      .max(200, 'inspected label must be at most 200 characters')
+      .max(RESOURCE_TITLE_MAX, `inspected label must be at most ${RESOURCE_TITLE_MAX} characters`)
       .refine(isSingleLine, 'inspected label must be a single line'),
     url: z
       .string()
       .min(1, 'inspected url must be a non-empty string')
-      .max(2048, 'inspected url must be at most 2048 characters'),
+      .max(RESOURCE_URL_MAX, `inspected url must be at most ${RESOURCE_URL_MAX} characters`),
   })
   .strict();
 
