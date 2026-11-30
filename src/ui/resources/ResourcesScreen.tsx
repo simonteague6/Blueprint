@@ -1,0 +1,193 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { CommitmentState, ResourceEvaluation, ResourceItem } from '../../operations/types.js';
+import type { ResourcesClient } from './client.js';
+import { createResourcesStore } from './resources.js';
+import { useResources } from './useResources.js';
+import './resources.css';
+
+const STATE_LABELS: Record<CommitmentState, string> = {
+  planned: 'Planned',
+  active: 'Active',
+  paused: 'Paused',
+  completed: 'Completed',
+  dropped: 'Dropped',
+};
+
+const EVALUATION_FIELDS = [
+  ['verdict', 'Verdict'],
+  ['prerequisites', 'Prerequisites'],
+  ['overlap', 'Overlap'],
+  ['cost_time', 'Cost/time'],
+] as const;
+
+interface ResourcesScreenProps {
+  client: ResourcesClient;
+}
+
+/** A stored URL without a scheme opens with https; the stored value is never rewritten. */
+function linkHref(url: string): string {
+  return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
+}
+
+function domainOf(url: string): string {
+  try {
+    return new URL(linkHref(url)).hostname;
+  } catch {
+    return url;
+  }
+}
+
+function labelOf(resource: ResourceItem): string {
+  return resource.title ?? resource.url ?? 'Untitled resource';
+}
+
+function formatDate(date: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
+export function ResourcesScreen({ client }: ResourcesScreenProps) {
+  const store = useMemo(() => createResourcesStore(client), [client]);
+  const state = useResources(store);
+  const [selectedId, setSelectedId] = useState<string>();
+
+  useEffect(() => {
+    setSelectedId(undefined);
+    void store.load();
+  }, [store]);
+
+  const resources = state.status === 'ready' ? state.resources : [];
+  const selected = resources.find((resource) => resource.id === selectedId) ?? resources[0];
+
+  return (
+    <section className="resources-screen" aria-label="Resources">
+      <h1>
+        Resources <span className="resource-count">{resources.length}</span>
+      </h1>
+
+      {state.status === 'error' ? (
+        <p className="resource-error" role="alert">
+          Could not load resources: {state.error}
+        </p>
+      ) : null}
+
+      {state.status === 'ready' && resources.length === 0 ? (
+        <p className="resource-empty">No resources saved yet.</p>
+      ) : null}
+
+      {state.status === 'ready' && resources.length > 0 ? (
+        <div className="resources">
+          <div className="resource-list" role="group" aria-label="Saved resources">
+            {resources.map((resource) => (
+              <button
+                key={resource.id}
+                type="button"
+                className="resource-row"
+                aria-pressed={resource.id === selected?.id}
+                onClick={() => setSelectedId(resource.id)}
+              >
+                <span className="resource-id">
+                  <span className="resource-name">{labelOf(resource)}</span>
+                  {resource.url === null ? null : (
+                    <span className="resource-domain">{domainOf(resource.url)}</span>
+                  )}
+                </span>
+                <span className="resource-side">
+                  <span className="resource-saved">{formatDate(resource.saved_date)}</span>
+                  <span
+                    className={`resource-badge${resource.latest_evaluation === null ? '' : ' on'}`}
+                  >
+                    {resource.latest_evaluation === null ? 'Not evaluated' : 'Evaluated'}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {selected === undefined ? null : <ResourceDetail resource={selected} />}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ResourceDetail({ resource }: { resource: ResourceItem }) {
+  return (
+    <article className="resource-detail" aria-label={labelOf(resource)}>
+      <h2>{labelOf(resource)}</h2>
+      {resource.url === null ? null : (
+        <a className="resource-link" href={linkHref(resource.url)} target="_blank" rel="noreferrer">
+          {resource.url}
+        </a>
+      )}
+      {resource.note === null ? null : <p className="resource-note">{resource.note}</p>}
+      <p className="resource-saved-detail">Saved {formatDate(resource.saved_date)}</p>
+
+      {resource.commitments.length === 0 ? null : (
+        <ul className="resource-commitments">
+          {resource.commitments.map((commitment) => (
+            <li key={commitment.id} className="resource-commitment">
+              <span className="resource-commitment-title">{commitment.title}</span>
+              <span className="resource-role">
+                {commitment.role === 'main' ? 'Main' : 'Supporting'}
+              </span>
+              <span className={`resource-state ${commitment.state}`}>
+                {STATE_LABELS[commitment.state]}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {resource.latest_evaluation === null ? (
+        <p className="resource-eval-none">Not evaluated</p>
+      ) : (
+        <Evaluation evaluation={resource.latest_evaluation} />
+      )}
+    </article>
+  );
+}
+
+function Evaluation({ evaluation }: { evaluation: ResourceEvaluation }) {
+  return (
+    <>
+      <p className="resource-eval-date">Reviewed {formatDate(evaluation.review_date)}</p>
+      <dl className="resource-eval">
+        {EVALUATION_FIELDS.map(([key, label]) => (
+          <div className="resource-eval-row" key={key}>
+            <dt>{label}</dt>
+            <dd>{evaluation[key]}</dd>
+          </div>
+        ))}
+        <div className="resource-eval-row">
+          <dt>Inspected</dt>
+          <dd>
+            <ul className="resource-inspected">
+              {evaluation.inspected.map((entry, index) => (
+                <li key={`${entry.label}-${index}`}>
+                  <a href={linkHref(entry.url)} target="_blank" rel="noreferrer">
+                    {entry.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+        <div className="resource-eval-row">
+          <dt>Not inspected</dt>
+          <dd>{evaluation.not_inspected}</dd>
+        </div>
+        {evaluation.revisit === null ? null : (
+          <div className="resource-eval-row">
+            <dt>Revisit</dt>
+            <dd>{evaluation.revisit}</dd>
+          </div>
+        )}
+      </dl>
+    </>
+  );
+}

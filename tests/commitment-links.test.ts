@@ -179,10 +179,10 @@ describe('commitment links', () => {
       { id: 'commitment_1', title: 'Study databases' },
     ]);
     expect(readResource(operations, mainId).item.commitments).toEqual([
-      { id: 'commitment_1', title: 'Study databases', role: 'main' },
+      { id: 'commitment_1', title: 'Study databases', state: 'planned', role: 'main' },
     ]);
     expect(readResource(operations, supportingId).item.commitments).toEqual([
-      { id: 'commitment_1', title: 'Study databases', role: 'supporting' },
+      { id: 'commitment_1', title: 'Study databases', state: 'planned', role: 'supporting' },
     ]);
   });
 
@@ -732,7 +732,7 @@ describe('commitment links', () => {
       resources: [{ id: supportingId, title: 'Supporting', role: 'supporting' }],
     });
     expect(readResource(operations, supportingId).item.commitments).toEqual([
-      { id: commitmentId, title: 'Study databases', role: 'supporting' },
+      { id: commitmentId, title: 'Study databases', state: 'planned', role: 'supporting' },
     ]);
     expect(
       apply(
