@@ -1,19 +1,36 @@
+import { useEffect, useState } from 'react';
 import { COMMITMENT_STATES } from '../../operations/types.js';
-import type { CommitmentItem, CommitmentState } from '../../operations/types.js';
+import type { CommitmentItem, CommitmentState, PeriodSummary } from '../../operations/types.js';
 import {
   COMMITMENT_STATE_LABELS,
   COMMITMENT_TYPE_LABELS,
   COMMITMENT_WORKLOAD_LABELS,
 } from '../labels.js';
+import { PencilIcon } from '../goals/PencilIcon.js';
+import { CommitmentForm, type CommitmentValues } from './CommitmentForm.js';
 
 export interface CommitmentDetailProps {
   commitment: CommitmentItem;
+  periods: PeriodSummary[];
   onChangeState: (state: CommitmentState) => Promise<string | undefined>;
+  onSave: (values: CommitmentValues) => Promise<string | undefined>;
   onError: (message: string) => void;
 }
 
-export function CommitmentDetail({ commitment, onChangeState, onError }: CommitmentDetailProps) {
+export function CommitmentDetail({
+  commitment,
+  periods,
+  onChangeState,
+  onSave,
+  onError,
+}: CommitmentDetailProps) {
+  const [editing, setEditing] = useState(false);
   const isUniversityCourse = commitment.type === 'university_course';
+
+  // Opening another record starts from its own view, never a stale draft.
+  useEffect(() => {
+    setEditing(false);
+  }, [commitment.id]);
 
   async function changeState(state: CommitmentState) {
     if (state === commitment.state) return;
@@ -24,7 +41,19 @@ export function CommitmentDetail({ commitment, onChangeState, onError }: Commitm
   return (
     <section className="commitment-detail" aria-label="Commitment detail">
       <header className="commitment-detail-head">
-        <h2>{commitment.title}</h2>
+        <div className="commitment-detail-title">
+          <h2>{commitment.title}</h2>
+          {editing ? null : (
+            <button
+              type="button"
+              className="commitment-edit"
+              aria-label={`Edit ${commitment.title}`}
+              onClick={() => setEditing(true)}
+            >
+              <PencilIcon />
+            </button>
+          )}
+        </div>
         <div className="commitment-badges">
           <span className="commitment-type">{COMMITMENT_TYPE_LABELS[commitment.type]}</span>
           {isUniversityCourse && commitment.course_code !== null ? (
@@ -36,36 +65,45 @@ export function CommitmentDetail({ commitment, onChangeState, onError }: Commitm
         </div>
       </header>
 
-      <dl className="commitment-facts">
-        <div>
-          <dt>Workload</dt>
-          <dd>
-            {commitment.workload === null
-              ? 'Not recorded'
-              : COMMITMENT_WORKLOAD_LABELS[commitment.workload]}
-          </dd>
-        </div>
-        {isUniversityCourse ? (
+      {editing ? (
+        <CommitmentForm
+          initial={commitment}
+          periods={periods}
+          onSave={onSave}
+          onClose={() => setEditing(false)}
+        />
+      ) : (
+        <dl className="commitment-facts">
           <div>
-            <dt>Credits</dt>
-            <dd>{commitment.credits === null ? 'Unknown' : commitment.credits}</dd>
+            <dt>Workload</dt>
+            <dd>
+              {commitment.workload === null
+                ? 'Not recorded'
+                : COMMITMENT_WORKLOAD_LABELS[commitment.workload]}
+            </dd>
           </div>
-        ) : null}
-        <div>
-          <dt>Placements</dt>
-          <dd>
-            {commitment.periods.length === 0 ? (
-              'None'
-            ) : (
-              <ul className="commitment-placements" aria-label="Placements">
-                {commitment.periods.map((period) => (
-                  <li key={period.id}>{period.name}</li>
-                ))}
-              </ul>
-            )}
-          </dd>
-        </div>
-      </dl>
+          {isUniversityCourse ? (
+            <div>
+              <dt>Credits</dt>
+              <dd>{commitment.credits === null ? 'Unknown' : commitment.credits}</dd>
+            </div>
+          ) : null}
+          <div>
+            <dt>Placements</dt>
+            <dd>
+              {commitment.periods.length === 0 ? (
+                'None'
+              ) : (
+                <ul className="commitment-placements" aria-label="Placements">
+                  {commitment.periods.map((period) => (
+                    <li key={period.id}>{period.name}</li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+          </div>
+        </dl>
+      )}
 
       <div className="commitment-states" role="group" aria-label="State">
         {COMMITMENT_STATES.map((state) => (
