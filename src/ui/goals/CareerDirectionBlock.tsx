@@ -2,20 +2,19 @@ import { useState } from 'react';
 import { CAREER_DIRECTION_MAX } from '../../operations/limits.js';
 import { messageOf } from '../message.js';
 import { PencilIcon } from './PencilIcon.js';
-import type { GoalsClient } from './client.js';
 
 const LIMIT = CAREER_DIRECTION_MAX;
 const COUNTER_THRESHOLD = LIMIT - 20;
 
 interface CareerDirectionBlockProps {
-  client: GoalsClient;
-  initialText: string | null;
+  text: string | null;
+  /** Resolves to a refusal message, or undefined once saved. */
+  onSave(text: string): Promise<string | undefined>;
 }
 
-export function CareerDirectionBlock({ client, initialText }: CareerDirectionBlockProps) {
-  const [text, setText] = useState(initialText);
+export function CareerDirectionBlock({ text, onSave }: CareerDirectionBlockProps) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(initialText ?? '');
+  const [draft, setDraft] = useState(text ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -26,29 +25,19 @@ export function CareerDirectionBlock({ client, initialText }: CareerDirectionBlo
   }
 
   function cancel() {
-    setDraft(text ?? '');
     setError(undefined);
     setEditing(false);
   }
 
   async function save() {
-    const trimmed = draft.trim();
-    const next = trimmed === '' ? null : trimmed;
     setSaving(true);
     setError(undefined);
     try {
-      // The direction is context, so every save rereads it before writing.
-      const read = await client.getCareerDirection();
-      if ('error' in read) throw new Error(read.error.message);
-      const result = await client.applyChanges({
-        read_tokens: [read.read_token],
-        changes: [{ op: 'set_career_direction', data: { text: next } }],
-      });
-      if (!result.applied) {
-        throw new Error(result.errors[0]?.message ?? 'Could not save the career direction.');
+      const message = await onSave(draft);
+      if (message !== undefined) {
+        setError(message);
+        return;
       }
-      setText(next);
-      setDraft(next ?? '');
       setEditing(false);
     } catch (cause) {
       setError(messageOf(cause));
