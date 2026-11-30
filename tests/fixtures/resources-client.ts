@@ -83,6 +83,25 @@ function copyResource(resource: ResourceItem): ResourceItem {
   };
 }
 
+/** Mirrors the backend's rule that a resource carries a title or a URL. */
+function resourceValuesError(
+  data: ResourceChangeData,
+  current: { title: string | null; url: string | null } = { title: null, url: null },
+): string | undefined {
+  if (data.title !== undefined && data.title !== null && data.title.trim() === '') {
+    return 'title must be a non-empty string';
+  }
+  if (data.url !== undefined && data.url !== null && data.url.trim() === '') {
+    return 'url must be a non-empty string';
+  }
+  const title = data.title === undefined ? current.title : data.title;
+  const url = data.url === undefined ? current.url : data.url;
+  if ((title ?? '').trim() === '' && (url ?? '').trim() === '') {
+    return 'A resource needs a title or a URL.';
+  }
+  return undefined;
+}
+
 function summaryOf(resource: ResourceItem): ResourceSummary {
   return {
     id: resource.id,
@@ -258,7 +277,28 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
       const errors: WriteError[] = [];
       for (let index = 0; index < changes.length; index += 1) {
         const change = changes[index];
-        if (change.op === 'update_resource' || change.op === 'delete_resource') {
+        if (change.op === 'create_resource') {
+          const invalid = resourceValuesError(change.data);
+          if (invalid !== undefined) {
+            errors.push({ change_index: index, code: 'VALIDATION_ERROR', message: invalid });
+          }
+        }
+        if (change.op === 'update_resource') {
+          const resource = resources.find((item) => item.id === change.id);
+          if (resource === undefined) {
+            errors.push({
+              change_index: index,
+              code: 'NOT_FOUND',
+              message: 'This resource no longer exists.',
+            });
+          } else {
+            const invalid = resourceValuesError(change.data, resource);
+            if (invalid !== undefined) {
+              errors.push({ change_index: index, code: 'VALIDATION_ERROR', message: invalid });
+            }
+          }
+        }
+        if (change.op === 'delete_resource') {
           if (!resources.some((resource) => resource.id === change.id)) {
             errors.push({
               change_index: index,
@@ -298,6 +338,19 @@ export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): F
         }
         if (change.op === 'delete_resource') {
           resources = resources.filter((resource) => resource.id !== change.id);
+          for (const commitment of commitments) {
+            let touched = false;
+            if (commitment.main_resource_id === change.id) {
+              commitment.main_resource_id = null;
+              touched = true;
+            }
+            const supporting = commitment.supporting_resource_ids.filter((id) => id !== change.id);
+            if (supporting.length !== commitment.supporting_resource_ids.length) {
+              commitment.supporting_resource_ids = supporting;
+              touched = true;
+            }
+            if (touched) syncCommitment(commitment);
+          }
           results.push({ change_index: index, id: change.id });
           continue;
         }
