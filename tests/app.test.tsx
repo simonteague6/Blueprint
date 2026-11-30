@@ -97,6 +97,9 @@ describe('app shell', () => {
 
   it('opens the commitments screen on the commitments route', async () => {
     globalThis.fetch = (async (input: string | URL | Request) => {
+      if (String(input) === '/api/periods') {
+        return jsonResponse({ items: [], read_token: 'token', next_cursor: null });
+      }
       if (String(input) === '/api/commitments') {
         return jsonResponse({
           items: [

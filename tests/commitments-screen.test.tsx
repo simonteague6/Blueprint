@@ -6,7 +6,7 @@ import type { Operations } from '../src/operations/types.js';
 import { fixedToday } from '../src/shared/today.js';
 import { CommitmentsScreen } from '../src/ui/commitments/CommitmentsScreen.js';
 import type { CommitmentsClient } from '../src/ui/commitments/client.js';
-import { readCommitment } from './helpers.js';
+import { listCommitments, readCommitment } from './helpers.js';
 import { openTestDataset, type TestDataset } from './harness.js';
 
 const TODAY = fixedToday('2026-09-15');
@@ -19,6 +19,9 @@ function clientFor(getDataset: () => TestDataset): CommitmentsClient {
     },
     async getCommitment(id) {
       return getDataset().operations.getCommitment(id);
+    },
+    async listPeriods(request) {
+      return getDataset().operations.listPeriods(request);
     },
     async applyChanges(request) {
       return getDataset().operations.applyChanges(request);
@@ -39,6 +42,11 @@ function seed(operations: Operations) {
         op: 'create_period',
         ref: 'winter',
         data: { name: 'Winter 2027', start_date: '2027-01-04', end_date: '2027-04-16' },
+      },
+      {
+        op: 'create_period',
+        ref: 'spring',
+        data: { name: 'Spring 2027', start_date: '2027-01-11', end_date: '2027-05-07' },
       },
       {
         op: 'create_commitment',
@@ -114,7 +122,7 @@ describe('commitments screen', () => {
     expect(within(panel).getByText('Fall 2026')).toBeTruthy();
     expect(within(panel).getByText('Winter 2027')).toBeTruthy();
     expect(panel.querySelectorAll('form, input, select, textarea')).toHaveLength(0);
-    expect(within(panel).queryByRole('button', { name: /edit|save|cancel/i })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: /save|cancel/i })).toBeNull();
   });
 
   it('shows course code and credits only for university courses', async () => {
@@ -136,6 +144,257 @@ describe('commitments screen', () => {
     expect(within(reading).getByText('Reading')).toBeTruthy();
     expect(within(reading).getByText('Light')).toBeTruthy();
     expect(within(reading).getByText('Fall 2026')).toBeTruthy();
+  });
+
+  it('saves the edit form and replaces the whole placement set in one write', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Edit Data Structures' }));
+    const form = within(panel).getByRole('form', { name: 'Edit commitment' });
+    fireEvent.change(within(form).getByLabelText('Course code'), {
+      target: { value: 'CS 3500' },
+    });
+    fireEvent.change(within(form).getByLabelText('Credits'), { target: { value: '4.5' } });
+    fireEvent.change(within(form).getByLabelText('Workload'), { target: { value: 'heavy' } });
+    fireEvent.click(within(form).getByLabelText('Fall 2026'));
+    fireEvent.click(within(form).getByLabelText('Spring 2027'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(within(panel).queryByRole('form')).toBeNull();
+    });
+    const saved = readCommitment(dataset!.operations, 'commitment_1').item;
+    expect(saved).toMatchObject({
+      course_code: 'CS 3500',
+      credits: 450,
+      workload: 'heavy',
+    });
+    expect(saved.periods.map((period) => period.name)).toEqual(['Winter 2027', 'Spring 2027']);
+    expect(within(panel).getByText('CS 3500')).toBeTruthy();
+    expect(within(panel).getByText('Heavy')).toBeTruthy();
+  });
+
+  it('offers course code and credits only while editing a university course', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+
+    const university = await openCommitment('Data Structures');
+    fireEvent.click(within(university).getByRole('button', { name: 'Edit Data Structures' }));
+    const universityForm = within(university).getByRole('form', { name: 'Edit commitment' });
+    expect(within(universityForm).getByLabelText('Course code')).toBeTruthy();
+    expect(within(universityForm).getByLabelText('Credits')).toBeTruthy();
+    expect(within(universityForm).getByLabelText('Workload')).toBeTruthy();
+    fireEvent.click(within(universityForm).getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Read SICP/ }));
+    const reading = await screen.findByRole('region', { name: 'Commitment detail' });
+    await within(reading).findByRole('heading', { name: 'Read SICP' });
+    fireEvent.click(within(reading).getByRole('button', { name: 'Edit Read SICP' }));
+    const readingForm = within(reading).getByRole('form', { name: 'Edit commitment' });
+    expect(within(readingForm).queryByLabelText('Course code')).toBeNull();
+    expect(within(readingForm).queryByLabelText('Credits')).toBeNull();
+    expect(within(readingForm).getByLabelText('Workload')).toBeTruthy();
+    expect(within(readingForm).getByLabelText('Fall 2026')).toBeTruthy();
+  });
+
+  it('discards the draft on Cancel, Close, and Escape without saving anything', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+    const original = readCommitment(dataset!.operations, 'commitment_1').item;
+
+    for (const discard of ['Cancel', 'Close', 'Escape'] as const) {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Edit Data Structures' }));
+      const form = within(panel).getByRole('form', { name: 'Edit commitment' });
+      fireEvent.change(within(form).getByLabelText('Course code'), {
+        target: { value: 'CHANGED' },
+      });
+      fireEvent.change(within(form).getByLabelText('Workload'), { target: { value: 'heavy' } });
+      if (discard === 'Escape') {
+        fireEvent.keyDown(form, { key: 'Escape' });
+      } else {
+        fireEvent.click(within(form).getByRole('button', { name: discard }));
+      }
+
+      await waitFor(() => {
+        expect(within(panel).queryByRole('form')).toBeNull();
+      });
+      expect(readCommitment(dataset!.operations, 'commitment_1').item).toEqual(original);
+    }
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Edit Data Structures' }));
+    const reopened = within(panel).getByRole('form', { name: 'Edit commitment' });
+    expect((within(reopened).getByLabelText('Course code') as HTMLInputElement).value).toBe(
+      'CS 2124',
+    );
+  });
+
+  it('keeps the draft untouched when the state changes while the form is open', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Edit Data Structures' }));
+    const form = within(panel).getByRole('form', { name: 'Edit commitment' });
+    fireEvent.change(within(form).getByLabelText('Course code'), {
+      target: { value: 'CS 9000' },
+    });
+    fireEvent.change(within(form).getByLabelText('Workload'), { target: { value: 'heavy' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Active' }));
+
+    await waitFor(() => {
+      expect(
+        within(panel).getByRole('button', { name: 'Active' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+    });
+    const stillOpen = within(panel).getByRole('form', { name: 'Edit commitment' });
+    expect((within(stillOpen).getByLabelText('Course code') as HTMLInputElement).value).toBe(
+      'CS 9000',
+    );
+    expect((within(stillOpen).getByLabelText('Workload') as HTMLSelectElement).value).toBe('heavy');
+    expect(readCommitment(dataset!.operations, 'commitment_1').item).toMatchObject({
+      state: 'active',
+      course_code: 'CS 2124',
+      workload: 'medium',
+    });
+
+    fireEvent.click(within(stillOpen).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(within(panel).queryByRole('form')).toBeNull();
+    });
+    expect(readCommitment(dataset!.operations, 'commitment_1').item).toMatchObject({
+      state: 'active',
+      course_code: 'CS 9000',
+      workload: 'heavy',
+    });
+  });
+
+  it('creates a planned commitment through independent creation and opens it', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    expect(await screen.findByRole('button', { name: '+ New commitment' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ New commitment' }));
+    const form = screen.getByRole('form', { name: 'New commitment' });
+    fireEvent.change(within(form).getByLabelText('Title'), {
+      target: { value: 'Learn Rust' },
+    });
+    fireEvent.change(within(form).getByLabelText('Type'), { target: { value: 'project' } });
+    expect(within(form).queryByLabelText('Course code')).toBeNull();
+    expect(within(form).queryByLabelText('Credits')).toBeNull();
+    fireEvent.change(within(form).getByLabelText('Workload'), { target: { value: 'medium' } });
+    fireEvent.click(within(form).getByLabelText('Winter 2027'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('form', { name: 'New commitment' })).toBeNull();
+    });
+    const panel = screen.getByRole('region', { name: 'Commitment detail' });
+    expect(within(panel).getByRole('heading', { name: 'Learn Rust' })).toBeTruthy();
+    expect(
+      within(panel).getByRole('button', { name: 'Planned' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    const summary = listCommitments(dataset!.operations).items.find(
+      (commitment) => commitment.title === 'Learn Rust',
+    );
+    expect(summary).toBeTruthy();
+    const saved = readCommitment(dataset!.operations, summary!.id).item;
+    expect(saved).toMatchObject({
+      title: 'Learn Rust',
+      type: 'project',
+      state: 'planned',
+      workload: 'medium',
+      course_code: null,
+      credits: null,
+    });
+    expect(saved.periods.map((period) => period.name)).toEqual(['Winter 2027']);
+  });
+
+  it('names each form rule at its field and saves only valid input', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ New commitment' }));
+    const form = screen.getByRole('form', { name: 'New commitment' });
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(within(form).getByText('Title is required.')).toBeTruthy();
+    expect(within(form).getByText('Type is required.')).toBeTruthy();
+
+    fireEvent.change(within(form).getByLabelText('Title'), {
+      target: { value: 'x'.repeat(141) },
+    });
+    fireEvent.change(within(form).getByLabelText('Type'), {
+      target: { value: 'university_course' },
+    });
+    fireEvent.change(within(form).getByLabelText('Course code'), {
+      target: { value: 'x'.repeat(17) },
+    });
+    fireEvent.change(within(form).getByLabelText('Credits'), { target: { value: '3.5' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(within(form).getByText('Title must be at most 140 characters.')).toBeTruthy();
+    expect(within(form).getByText('Course code must be at most 16 characters.')).toBeTruthy();
+    expect(listCommitments(dataset!.operations).items).toHaveLength(3);
+
+    fireEvent.change(within(form).getByLabelText('Title'), {
+      target: { value: 'Databases' },
+    });
+    fireEvent.change(within(form).getByLabelText('Course code'), {
+      target: { value: 'CS 101' },
+    });
+    for (const invalid of ['100', '3.456', '99.5']) {
+      fireEvent.change(within(form).getByLabelText('Credits'), { target: { value: invalid } });
+      fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+      expect(
+        within(form).getByText('Credits must be from 0 to 99 with up to two decimals.'),
+      ).toBeTruthy();
+    }
+    expect(listCommitments(dataset!.operations).items).toHaveLength(3);
+
+    fireEvent.change(within(form).getByLabelText('Credits'), { target: { value: '3.5' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('form', { name: 'New commitment' })).toBeNull();
+    });
+    const created = listCommitments(dataset!.operations).items.find(
+      (commitment) => commitment.title === 'Databases',
+    );
+    expect(readCommitment(dataset!.operations, created!.id).item).toMatchObject({
+      type: 'university_course',
+      course_code: 'CS 101',
+      credits: 350,
+      state: 'planned',
+    });
+  });
+
+  it('shows an operation refusal by its message and keeps the draft for a retry', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+
+    const current = readCommitment(dataset!.operations, 'commitment_1');
+    const changed = dataset!.operations.applyChanges({
+      read_tokens: [current.read_token],
+      changes: [{ op: 'update_commitment', id: 'commitment_1', data: { workload: 'light' } }],
+    });
+    expect(changed.applied).toBe(true);
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Edit Data Structures' }));
+    const form = within(panel).getByRole('form', { name: 'Edit commitment' });
+    fireEvent.change(within(form).getByLabelText('Workload'), { target: { value: 'heavy' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    const alert = await within(form).findByRole('alert');
+    expect(alert.textContent).toContain('changed since it was read');
+    expect(within(panel).getByRole('form', { name: 'Edit commitment' })).toBeTruthy();
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(within(panel).queryByRole('form')).toBeNull();
+    });
+    expect(readCommitment(dataset!.operations, 'commitment_1').item.workload).toBe('heavy');
   });
 
   it('applies every state immediately and keeps it and the placements after a reload', async () => {

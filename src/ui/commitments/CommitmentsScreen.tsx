@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { CommitmentState } from '../../operations/types.js';
 import { COMMITMENT_STATE_LABELS } from '../labels.js';
 import { CommitmentDetail } from './CommitmentDetail.js';
+import { CommitmentForm, type CommitmentValues } from './CommitmentForm.js';
 import { createCommitmentsStore } from './commitments.js';
 import type { CommitmentsClient } from './client.js';
 import { useCommitments } from './useCommitments.js';
@@ -11,14 +12,17 @@ export function CommitmentsScreen({ client }: { client: CommitmentsClient }) {
   const store = useMemo(() => createCommitmentsStore(client), [client]);
   const state = useCommitments(store);
   const [actionError, setActionError] = useState<string>();
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     setActionError(undefined);
+    setCreating(false);
     void store.load();
   }, [store]);
 
   async function open(id: string) {
     setActionError(undefined);
+    setCreating(false);
     const message = await store.open(id);
     if (message !== undefined) setActionError(message);
   }
@@ -28,11 +32,35 @@ export function CommitmentsScreen({ client }: { client: CommitmentsClient }) {
     return store.setState(id, next);
   }
 
+  async function saveEdit(id: string, values: CommitmentValues) {
+    setActionError(undefined);
+    return store.update(id, values);
+  }
+
+  async function saveNew(values: CommitmentValues) {
+    setActionError(undefined);
+    return store.create(values);
+  }
+
   const detail = state.status === 'ready' ? state.detail : undefined;
 
   return (
     <section className="commitments" aria-label="Commitments">
-      <h1>Commitments</h1>
+      <div className="commitments-head">
+        <h1>Commitments</h1>
+        {state.status === 'ready' ? (
+          <button
+            type="button"
+            className="commitment-new"
+            onClick={() => {
+              setActionError(undefined);
+              setCreating(true);
+            }}
+          >
+            + New commitment
+          </button>
+        ) : null}
+      </div>
 
       {state.status === 'error' ? (
         <p className="commitment-error" role="alert">
@@ -70,13 +98,23 @@ export function CommitmentsScreen({ client }: { client: CommitmentsClient }) {
         </ul>
       ) : null}
 
-      {detail === undefined ? null : (
-        <CommitmentDetail
-          commitment={detail}
-          onChangeState={(next) => changeState(detail.id, next)}
-          onError={setActionError}
-        />
-      )}
+      {state.status === 'ready' ? (
+        creating ? (
+          <CommitmentForm
+            periods={state.periods}
+            onSave={saveNew}
+            onClose={() => setCreating(false)}
+          />
+        ) : detail === undefined ? null : (
+          <CommitmentDetail
+            commitment={detail}
+            periods={state.periods}
+            onChangeState={(next) => changeState(detail.id, next)}
+            onSave={(values) => saveEdit(detail.id, values)}
+            onError={setActionError}
+          />
+        )
+      ) : null}
     </section>
   );
 }

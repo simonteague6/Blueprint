@@ -1,11 +1,23 @@
-import type { CommitmentItem, CommitmentState, CommitmentSummary } from '../../operations/types.js';
+import type {
+  CommitmentItem,
+  CommitmentState,
+  CommitmentSummary,
+  PeriodSummary,
+} from '../../operations/types.js';
 import { messageOf } from '../message.js';
 import type { CommitmentsClient } from './client.js';
+import type { CommitmentValues } from './CommitmentForm.js';
 
 export type CommitmentsState =
   | { status: 'loading' }
   | { status: 'error'; error: string }
-  | { status: 'ready'; commitments: CommitmentSummary[]; detail?: CommitmentItem };
+  | {
+      status: 'ready';
+      commitments: CommitmentSummary[];
+      detail?: CommitmentItem;
+      periods: PeriodSummary[];
+      periodsToken: string | null;
+    };
 
 export interface CommitmentsStore {
   getState(): CommitmentsState;
@@ -15,6 +27,10 @@ export interface CommitmentsStore {
   open(id: string): Promise<string | undefined>;
   /** Applies one immediate state write; resolves to a refusal message, or undefined. */
   setState(id: string, state: CommitmentState): Promise<string | undefined>;
+  /** Replaces the record's metadata and placement set in one write. */
+  update(id: string, values: CommitmentValues): Promise<string | undefined>;
+  /** Creates the record through independent creation and opens it. */
+  create(values: CommitmentValues): Promise<string | undefined>;
 }
 
 function summaryOf(item: CommitmentItem): CommitmentSummary {
@@ -66,6 +82,18 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
     }
   }
 
+  function updateData(values: CommitmentValues): Record<string, unknown> {
+    const data: Record<string, unknown> = {
+      workload: values.workload,
+      period_ids: values.period_ids,
+    };
+    if (values.type === 'university_course') {
+      data.course_code = values.course_code;
+      data.credits = values.credits;
+    }
+    return data;
+  }
+
   return {
     getState() {
       return state;
@@ -83,10 +111,16 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
       tokens.clear();
       commit({ status: 'loading' });
       try {
-        const page = await client.listCommitments();
+        const [page, periods] = await Promise.all([client.listCommitments(), client.listPeriods()]);
         if (run !== loadRun) return;
         if ('error' in page) throw new Error(page.error.message);
-        commit({ status: 'ready', commitments: page.items });
+        if ('error' in periods) throw new Error(periods.error.message);
+        commit({
+          status: 'ready',
+          commitments: page.items,
+          periods: periods.items,
+          periodsToken: periods.read_token,
+        });
       } catch (cause) {
         if (run !== loadRun) return;
         commit({ status: 'error', error: messageOf(cause) });
@@ -128,6 +162,84 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
         const reread = await fetchItem(id);
         if ('error' in reread) return reread.error;
         replaceDetail(reread.item);
+        return undefined;
+      } catch (cause) {
+        return messageOf(cause);
+      }
+    },
+
+    async update(id, values) {
+      try {
+        if (state.status !== 'ready') return 'The commitments are not loaded.';
+        if (state.detail?.id !== id) {
+          const opened = await open(id);
+          if (opened !== undefined) return opened;
+        }
+        if (state.status !== 'ready' || state.detail?.id !== id) {
+          return 'Open the commitment again before changing it.';
+        }
+
+        const token = tokens.get(id);
+        if (token === undefined) {
+          const fetched = await fetchItem(id);
+          if ('error' in fetched) return fetched.error;
+          replaceDetail(fetched.item);
+        }
+        const held = tokens.get(id);
+        if (held === undefined) return 'Open the commitment again before changing it.';
+
+        // Only newly added placements need their own read evidence.
+        const placed = new Set(state.detail.periods.map((period) => period.id));
+        const addsPlacement = values.period_ids.some((periodId) => !placed.has(periodId));
+        const readTokens =
+          addsPlacement && state.periodsToken !== null ? [held, state.periodsToken] : [held];
+        const result = await client.applyChanges({
+          read_tokens: readTokens,
+          changes: [{ op: 'update_commitment', id, data: updateData(values) }],
+        });
+        if (!result.applied) {
+          tokens.delete(id);
+          return result.errors[0]?.message ?? 'Could not save the commitment.';
+        }
+
+        tokens.delete(id);
+        const reread = await fetchItem(id);
+        if ('error' in reread) return reread.error;
+        replaceDetail(reread.item);
+        return undefined;
+      } catch (cause) {
+        return messageOf(cause);
+      }
+    },
+
+    async create(values) {
+      try {
+        if (state.status !== 'ready') return 'The commitments are not loaded.';
+
+        const data = {
+          title: values.title,
+          type: values.type,
+          ...updateData(values),
+        };
+        const readTokens =
+          values.period_ids.length > 0 && state.periodsToken !== null ? [state.periodsToken] : [];
+        const result = await client.applyChanges({
+          read_tokens: readTokens,
+          changes: [{ op: 'create_commitment', data }],
+        });
+        if (!result.applied) {
+          return result.errors[0]?.message ?? 'Could not save the commitment.';
+        }
+        const applied = result.results[0];
+        if (applied === undefined) return 'Could not save the commitment.';
+
+        const fetched = await fetchItem(applied.id);
+        if ('error' in fetched) return fetched.error;
+        commit({
+          ...state,
+          commitments: [...state.commitments, summaryOf(fetched.item)],
+          detail: fetched.item,
+        });
         return undefined;
       } catch (cause) {
         return messageOf(cause);

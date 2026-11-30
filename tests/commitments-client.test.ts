@@ -23,10 +23,12 @@ describe('http commitments client', () => {
 
     await client.listCommitments({ state: 'active', type: 'reading', limit: 5 });
     await client.getCommitment('commitment_2');
+    await client.listPeriods({ university: true, limit: 10 });
 
     expect(captured.map((entry) => entry.url)).toEqual([
       '/api/commitments?state=active&type=reading&limit=5',
       '/api/commitments/commitment_2',
+      '/api/periods?university=true&limit=10',
     ]);
   });
 
