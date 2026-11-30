@@ -95,6 +95,51 @@ describe('app shell', () => {
     expect(screen.getByRole('link', { name: 'Knowledge' }).getAttribute('aria-current')).toBeNull();
   });
 
+  it('opens the resources screen on the resources route', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === '/api/resources') {
+        return jsonResponse({
+          items: [
+            {
+              id: 'resource_1',
+              title: 'Database course',
+              url: 'https://example.com/databases',
+              saved_date: '2026-03-04',
+              evaluated: false,
+            },
+          ],
+          read_token: 'token',
+          next_cursor: null,
+        });
+      }
+      if (url === '/api/resources/resource_1') {
+        return jsonResponse({
+          item: {
+            id: 'resource_1',
+            title: 'Database course',
+            url: 'https://example.com/databases',
+            note: null,
+            saved_date: '2026-03-04',
+            latest_evaluation: null,
+            commitments: [],
+          },
+          read_token: 'token',
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, 404);
+    }) as typeof fetch;
+    window.history.pushState({}, '', '/resources');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: /^Resources/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Database course/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Resources' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+  });
+
   it('keeps the status page on the root route', async () => {
     globalThis.fetch = (async () =>
       jsonResponse({

@@ -1,0 +1,350 @@
+import type { ListResourcesRequest } from '../../src/operations/resources.js';
+import type { ApplyChangesRequest } from '../../src/operations/operations.js';
+import type {
+  AppliedChange,
+  ApplyChangesResult,
+  CommitmentState,
+  ErrorCode,
+  ListResult,
+  ReadResult,
+  ResourceItem,
+  ResourceSummary,
+  WriteError,
+} from '../../src/operations/types.js';
+import type { ResourcesClient } from '../../src/ui/resources/client.js';
+
+export interface FakeResourcesCall {
+  method: 'listResources' | 'getResource' | 'applyChanges';
+  request?: unknown;
+}
+
+/** One commitment as the fake keeps it, with the resource links around it. */
+export interface FakeCommitment {
+  id: string;
+  title: string;
+  state: CommitmentState;
+  main_resource_id: string | null;
+  supporting_resource_ids: string[];
+}
+
+interface ResourceChangeData {
+  title?: string | null;
+  url?: string | null;
+  note?: string | null;
+  saved_date?: string;
+  latest_evaluation?: ResourceItem['latest_evaluation'];
+}
+
+interface CommitmentChangeData {
+  title?: string;
+  state?: CommitmentState;
+  main_resource_id?: string | null;
+  supporting_resource_ids?: string[];
+}
+
+type FakeChange =
+  | { op: 'create_resource'; ref?: string; data: ResourceChangeData }
+  | { op: 'update_resource'; id: string; data: ResourceChangeData }
+  | { op: 'delete_resource'; id: string }
+  | { op: 'create_commitment'; ref?: string; data: CommitmentChangeData }
+  | { op: 'update_commitment'; id: string; data: CommitmentChangeData };
+
+/**
+ * A stand-in for the resources client built for rendering tests. It ignores Read
+ * tokens, so it models outcomes rather than freshness. It stores full resources
+ * and derives list summaries, link references, and commitment state from them.
+ * It neither pages with the server's opaque cursors nor validates field bounds.
+ */
+export interface FakeResourcesClient extends ResourcesClient {
+  /** The live seed. Assertions may read it; tests should not mutate it. */
+  readonly resources: ResourceItem[];
+  /** Commitments derived from the seed and kept across resource deletion. */
+  readonly commitments: FakeCommitment[];
+  readonly calls: FakeResourcesCall[];
+  /** When set, applyChanges refuses with this message and writes nothing. */
+  refuseWrite?: string;
+  /** Makes the next apply call fail with this code and message, then clears. */
+  refuseNextWrite(error: { code: ErrorCode; message: string }): void;
+  /** Restores the original seed and clears calls and refusals. */
+  reset(): void;
+}
+
+function copyResource(resource: ResourceItem): ResourceItem {
+  return {
+    ...resource,
+    latest_evaluation:
+      resource.latest_evaluation === null
+        ? null
+        : {
+            ...resource.latest_evaluation,
+            inspected: resource.latest_evaluation.inspected.map((pair) => ({ ...pair })),
+          },
+    commitments: resource.commitments.map((reference) => ({ ...reference })),
+  };
+}
+
+function summaryOf(resource: ResourceItem): ResourceSummary {
+  return {
+    id: resource.id,
+    title: resource.title,
+    url: resource.url,
+    saved_date: resource.saved_date,
+    evaluated: resource.latest_evaluation !== null,
+  };
+}
+
+/** One commitment per ID, with every resource the seed links it to. */
+function seedCommitments(resources: readonly ResourceItem[]): FakeCommitment[] {
+  const byId = new Map<string, FakeCommitment>();
+  for (const resource of resources) {
+    for (const reference of resource.commitments) {
+      const commitment = byId.get(reference.id) ?? {
+        id: reference.id,
+        title: reference.title,
+        state: reference.state,
+        main_resource_id: null,
+        supporting_resource_ids: [],
+      };
+      if (reference.role === 'main') commitment.main_resource_id = resource.id;
+      else commitment.supporting_resource_ids.push(resource.id);
+      byId.set(reference.id, commitment);
+    }
+  }
+  return [...byId.values()];
+}
+
+function localToday(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function numberOf(id: string): number {
+  return Number(id.slice(id.lastIndexOf('_') + 1));
+}
+
+export function createFakeResourcesClient(seed: readonly ResourceItem[] = []): FakeResourcesClient {
+  let resources = seed.map(copyResource);
+  let commitments = seedCommitments(seed);
+  let calls: FakeResourcesCall[] = [];
+  let refusal: { code: ErrorCode; message: string } | undefined;
+
+  // Any token is accepted, so one constant stands in for every read.
+  const READ_TOKEN = 'read-token';
+
+  function nextId(kind: 'resource' | 'commitment', taken: readonly { id: string }[]): string {
+    let number = 1;
+    while (taken.some((item) => item.id === `${kind}_${number}`)) number += 1;
+    return `${kind}_${number}`;
+  }
+
+  /** Rebuilds every resource's reference to one commitment from its links. */
+  function syncCommitment(commitment: FakeCommitment) {
+    for (const resource of resources) {
+      resource.commitments = resource.commitments.filter(
+        (reference) => reference.id !== commitment.id,
+      );
+    }
+    const links: Array<{ resourceId: string; role: 'main' | 'supporting' }> = [
+      ...(commitment.main_resource_id === null
+        ? []
+        : [{ resourceId: commitment.main_resource_id, role: 'main' as const }]),
+      ...commitment.supporting_resource_ids.map((resourceId) => ({
+        resourceId,
+        role: 'supporting' as const,
+      })),
+    ];
+    for (const link of links) {
+      const resource = resources.find((item) => item.id === link.resourceId);
+      if (resource === undefined) continue;
+      resource.commitments.push({
+        id: commitment.id,
+        title: commitment.title,
+        state: commitment.state,
+        role: link.role,
+      });
+      resource.commitments.sort((left, right) => left.id.localeCompare(right.id));
+    }
+  }
+
+  const client: FakeResourcesClient = {
+    refuseWrite: undefined,
+
+    get resources() {
+      return resources;
+    },
+
+    get commitments() {
+      return commitments;
+    },
+
+    get calls() {
+      return calls;
+    },
+
+    refuseNextWrite(error) {
+      refusal = error;
+    },
+
+    reset() {
+      resources = seed.map(copyResource);
+      commitments = seedCommitments(seed);
+      calls = [];
+      refusal = undefined;
+      client.refuseWrite = undefined;
+    },
+
+    async listResources(request: ListResourcesRequest = {}): Promise<ListResult<ResourceSummary>> {
+      calls.push({ method: 'listResources', request });
+      let matched = resources;
+      if (request.query !== undefined) {
+        const search = request.query.toLowerCase();
+        matched = matched.filter(
+          (resource) => resource.title !== null && resource.title.toLowerCase().includes(search),
+        );
+      }
+      if (request.url !== undefined) {
+        matched = matched.filter((resource) => resource.url === request.url);
+      }
+      if (request.evaluated !== undefined) {
+        matched = matched.filter(
+          (resource) => (resource.latest_evaluation !== null) === request.evaluated,
+        );
+      }
+      matched = [...matched].sort((left, right) => numberOf(left.id) - numberOf(right.id));
+      if (request.cursor !== undefined) {
+        const after = Number(request.cursor);
+        matched = matched.filter((resource) => numberOf(resource.id) > after);
+      }
+      const limit = request.limit ?? 50;
+      const page = matched.slice(0, limit);
+      const last = page[page.length - 1];
+      return {
+        items: page.map(summaryOf),
+        read_token: READ_TOKEN,
+        next_cursor:
+          matched.length > page.length && last !== undefined ? String(numberOf(last.id)) : null,
+      };
+    },
+
+    async getResource(id: string): Promise<ReadResult<ResourceItem>> {
+      calls.push({ method: 'getResource', request: id });
+      const resource = resources.find((item) => item.id === id);
+      if (resource === undefined) {
+        return { error: { code: 'NOT_FOUND', message: 'This resource no longer exists.' } };
+      }
+      return { item: copyResource(resource), read_token: READ_TOKEN };
+    },
+
+    async applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult> {
+      calls.push({ method: 'applyChanges', request });
+      if (client.refuseWrite !== undefined) {
+        return {
+          applied: false,
+          errors: [{ change_index: 0, code: 'READ_REQUIRED', message: client.refuseWrite }],
+        };
+      }
+      if (refusal !== undefined) {
+        const forced = refusal;
+        refusal = undefined;
+        return {
+          applied: false,
+          errors: [{ change_index: 0, code: forced.code, message: forced.message }],
+        };
+      }
+
+      const changes = request.changes as FakeChange[];
+      const errors: WriteError[] = [];
+      for (let index = 0; index < changes.length; index += 1) {
+        const change = changes[index];
+        if (change.op === 'update_resource' || change.op === 'delete_resource') {
+          if (!resources.some((resource) => resource.id === change.id)) {
+            errors.push({
+              change_index: index,
+              code: 'NOT_FOUND',
+              message: 'This resource no longer exists.',
+            });
+          }
+        }
+        if (change.op === 'update_commitment') {
+          if (!commitments.some((commitment) => commitment.id === change.id)) {
+            errors.push({
+              change_index: index,
+              code: 'NOT_FOUND',
+              message: 'This commitment no longer exists.',
+            });
+          }
+        }
+      }
+      if (errors.length > 0) return { applied: false, errors };
+
+      const results: AppliedChange[] = [];
+      for (let index = 0; index < changes.length; index += 1) {
+        const change = changes[index];
+        if (change.op === 'create_resource') {
+          const id = nextId('resource', resources);
+          resources.push({
+            id,
+            title: change.data.title ?? null,
+            url: change.data.url ?? null,
+            note: change.data.note ?? null,
+            saved_date: change.data.saved_date ?? localToday(),
+            latest_evaluation: change.data.latest_evaluation ?? null,
+            commitments: [],
+          });
+          results.push({ change_index: index, ...(change.ref ? { ref: change.ref } : {}), id });
+          continue;
+        }
+        if (change.op === 'delete_resource') {
+          resources = resources.filter((resource) => resource.id !== change.id);
+          results.push({ change_index: index, id: change.id });
+          continue;
+        }
+        if (change.op === 'update_resource') {
+          const resource = resources.find((item) => item.id === change.id) as ResourceItem;
+          if (change.data.title !== undefined) resource.title = change.data.title;
+          if (change.data.url !== undefined) resource.url = change.data.url;
+          if (change.data.note !== undefined) resource.note = change.data.note;
+          if (change.data.saved_date !== undefined) resource.saved_date = change.data.saved_date;
+          if (change.data.latest_evaluation !== undefined) {
+            resource.latest_evaluation = copyResource({
+              ...resource,
+              latest_evaluation: change.data.latest_evaluation,
+            }).latest_evaluation;
+          }
+          results.push({ change_index: index, id: change.id });
+          continue;
+        }
+        if (change.op === 'create_commitment') {
+          const id = nextId('commitment', commitments);
+          const commitment: FakeCommitment = {
+            id,
+            title: change.data.title ?? 'Untitled commitment',
+            state: change.data.state ?? 'planned',
+            main_resource_id: change.data.main_resource_id ?? null,
+            supporting_resource_ids: change.data.supporting_resource_ids ?? [],
+          };
+          commitments.push(commitment);
+          syncCommitment(commitment);
+          results.push({ change_index: index, ...(change.ref ? { ref: change.ref } : {}), id });
+          continue;
+        }
+        const commitment = commitments.find((item) => item.id === change.id) as FakeCommitment;
+        if (change.data.title !== undefined) commitment.title = change.data.title;
+        if (change.data.state !== undefined) commitment.state = change.data.state;
+        if (change.data.main_resource_id !== undefined) {
+          commitment.main_resource_id = change.data.main_resource_id;
+        }
+        if (change.data.supporting_resource_ids !== undefined) {
+          commitment.supporting_resource_ids = change.data.supporting_resource_ids;
+        }
+        syncCommitment(commitment);
+        results.push({ change_index: index, id: change.id });
+      }
+      return { applied: true, results };
+    },
+  };
+
+  return client;
+}

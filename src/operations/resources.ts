@@ -21,6 +21,7 @@ import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js
 import {
   writeError,
   type AppliedChange,
+  type CommitmentState,
   type ListResult,
   type ReadResult,
   type ResourceEvaluation,
@@ -295,6 +296,7 @@ export function getResource(
     .select({
       id: commitments.id,
       title: commitments.title,
+      state: commitments.state,
       role: commitmentResources.role,
       revision: commitments.revision,
     })
@@ -314,6 +316,7 @@ export function getResource(
     commitments: linked.map((commitment) => ({
       id: formatRecordId('commitment', commitment.id),
       title: commitment.title,
+      state: commitment.state as CommitmentState,
       role: commitment.role as 'main' | 'supporting',
     })),
   };

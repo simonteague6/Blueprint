@@ -220,7 +220,12 @@ export interface ResourceItem {
   note: string | null;
   saved_date: string;
   latest_evaluation: ResourceEvaluation | null;
-  commitments: Array<{ id: string; title: string; role: 'main' | 'supporting' }>;
+  commitments: Array<{
+    id: string;
+    title: string;
+    state: CommitmentState;
+    role: 'main' | 'supporting';
+  }>;
 }
 
 export interface CommitmentCounts {
