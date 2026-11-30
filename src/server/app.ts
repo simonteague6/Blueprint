@@ -1,5 +1,6 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import type { ListGoalsRequest } from '../operations/goals.js';
 import { applyChangesRequest } from '../operations/operations.js';
 import type { ListTopicsRequest } from '../operations/topics.js';
 import type { Operations } from '../operations/types.js';
@@ -21,6 +22,17 @@ function listTopicsRequest(url: URL): ListTopicsRequest {
   return request;
 }
 
+function listGoalsRequest(url: URL): ListGoalsRequest {
+  const request: ListGoalsRequest = {};
+  const query = url.searchParams.get('query');
+  if (query !== null) request.query = query;
+  const limit = url.searchParams.get('limit');
+  if (limit !== null) request.limit = Number(limit);
+  const cursor = url.searchParams.get('cursor');
+  if (cursor !== null) request.cursor = cursor;
+  return request;
+}
+
 function badRequest(message: string) {
   return { error: { code: 'VALIDATION_ERROR', message } };
 }
@@ -29,6 +41,16 @@ export function createApp(status: Status, operations: Operations): Hono {
   const app = new Hono();
 
   app.get('/api/status', (c) => c.json(StatusSchema.parse(status)));
+
+  app.get('/api/career-direction', (c) => c.json(operations.getCareerDirection()));
+
+  app.get('/api/goals', (c) => c.json(operations.listGoals(listGoalsRequest(new URL(c.req.url)))));
+
+  app.get('/api/goals/:id', (c) => {
+    const result = operations.getGoal(c.req.param('id'));
+    if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
+    return c.json(result);
+  });
 
   app.get('/api/topics', (c) =>
     c.json(operations.listTopics(listTopicsRequest(new URL(c.req.url)))),

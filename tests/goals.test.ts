@@ -45,6 +45,40 @@ describe('goals', () => {
     });
   });
 
+  it('returns each linked commitment with the fields a goal sheet shows', () => {
+    dataset = openTestDataset();
+    createGoal(dataset.operations);
+    const goalRead = readGoal(dataset.operations, 'goal_1');
+
+    expect(
+      dataset.operations.applyChanges({
+        read_tokens: [goalRead.read_token],
+        changes: [
+          {
+            op: 'create_commitment',
+            data: {
+              title: 'Data Structures',
+              type: 'university_course',
+              course_code: 'CS 2124',
+              state: 'active',
+              goal_ids: ['goal_1'],
+            },
+          },
+        ],
+      }),
+    ).toMatchObject({ applied: true });
+
+    expect(readGoal(dataset.operations, 'goal_1').item.commitments).toEqual([
+      {
+        id: 'commitment_1',
+        title: 'Data Structures',
+        type: 'university_course',
+        course_code: 'CS 2124',
+        state: 'active',
+      },
+    ]);
+  });
+
   it('accepts duplicate titles and allocates a new ID for each goal', () => {
     dataset = openTestDataset();
 

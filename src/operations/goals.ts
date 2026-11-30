@@ -17,6 +17,8 @@ import { paginateRequest } from './cursor.js';
 import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   type AppliedChange,
+  type CommitmentState,
+  type CommitmentType,
   type GoalFields,
   type GoalItem,
   type GoalSummary,
@@ -125,7 +127,14 @@ export function getGoal(
   if (!row) return goalNotFound();
 
   const linked = db
-    .select({ id: commitments.id, title: commitments.title, revision: commitments.revision })
+    .select({
+      id: commitments.id,
+      title: commitments.title,
+      type: commitments.type,
+      courseCode: commitments.courseCode,
+      state: commitments.state,
+      revision: commitments.revision,
+    })
     .from(commitmentGoals)
     .innerJoin(commitments, eq(commitmentGoals.commitmentId, commitments.id))
     .where(eq(commitmentGoals.goalId, goalId))
@@ -143,6 +152,9 @@ export function getGoal(
     commitments: linked.map((commitment) => ({
       id: formatRecordId('commitment', commitment.id),
       title: commitment.title,
+      type: commitment.type as CommitmentType,
+      course_code: commitment.courseCode,
+      state: commitment.state as CommitmentState,
     })),
   };
   return {

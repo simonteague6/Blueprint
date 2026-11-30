@@ -57,9 +57,17 @@ export interface GoalSummary {
   title: string;
 }
 
+export interface GoalCommitmentReference {
+  id: string;
+  title: string;
+  type: CommitmentType;
+  course_code: string | null;
+  state: CommitmentState;
+}
+
 export interface GoalItem extends GoalFields {
   id: string;
-  commitments: Array<{ id: string; title: string }>;
+  commitments: GoalCommitmentReference[];
 }
 
 export const COMMITMENT_TYPES = [

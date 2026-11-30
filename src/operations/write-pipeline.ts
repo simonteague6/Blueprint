@@ -30,6 +30,7 @@ import {
   type IdKind,
   type RefTable,
 } from './ids.js';
+import { CAREER_DIRECTION_MAX, GOAL_COMPONENT_MAX, GOAL_TITLE_MAX } from './limits.js';
 import { periodWrites, type ParsedPeriodChange, type RawPeriodChange } from './periods.js';
 import { readCoverage, type Coverage, type ReadTokenContext } from './read-token.js';
 import {
@@ -57,13 +58,13 @@ const isSingleLine = (value: string) => !value.includes('\n') && !value.includes
 const title = z
   .string()
   .min(1, 'title is required')
-  .max(140, 'title must be at most 140 characters')
+  .max(GOAL_TITLE_MAX, `title must be at most ${GOAL_TITLE_MAX} characters`)
   .refine(isSingleLine, 'title must be a single line');
 
 const smartComponent = (field: string) =>
   z
     .string()
-    .max(280, `${field} must be at most 280 characters`)
+    .max(GOAL_COMPONENT_MAX, `${field} must be at most ${GOAL_COMPONENT_MAX} characters`)
     .refine(isSingleLine, `${field} must be a single line`);
 
 const goalFields = z
@@ -157,7 +158,10 @@ const setCareerDirectionSchema = z
     op: z.literal('set_career_direction'),
     data: z
       .object({
-        text: z.string().max(1000, 'text must be at most 1000 characters').nullable(),
+        text: z
+          .string()
+          .max(CAREER_DIRECTION_MAX, `text must be at most ${CAREER_DIRECTION_MAX} characters`)
+          .nullable(),
       })
       .strict(),
   })
