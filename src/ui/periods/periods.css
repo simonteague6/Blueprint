@@ -8,8 +8,14 @@
   font-weight: 600;
 }
 
+.periods-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .period-new {
-  justify-self: start;
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
@@ -146,13 +152,16 @@
 
 .period-list {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .period-card {
   display: grid;
-  gap: 6px;
-  padding: 14px 18px;
+  align-content: start;
+  gap: 8px;
+  height: 100%;
+  padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -160,13 +169,14 @@
 
 .period-card-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
 
 .period-card-head h2 {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 500;
+  line-height: 1.3;
 }
 
 .period-edit {
@@ -189,8 +199,7 @@
 
 .period-dates {
   color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
 }
 
 .period-university {
@@ -203,17 +212,44 @@
   line-height: 18px;
 }
 
-.period-placements {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  color: var(--muted);
-  font-size: 12px;
+.period-commitments {
+  display: grid;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
 }
 
-.period-placements li::before {
-  content: '·';
-  margin-right: 6px;
+.period-commitments h3 {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.period-commitment-list {
+  display: grid;
+  gap: 5px;
+}
+
+.period-commitment {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.period-commitment-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.period-commitment-type {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .period-empty {
@@ -227,6 +263,10 @@
 }
 
 @media (max-width: 620px) {
+  .period-list {
+    grid-template-columns: 1fr;
+  }
+
   .period-dates-row {
     grid-template-columns: 1fr;
   }
