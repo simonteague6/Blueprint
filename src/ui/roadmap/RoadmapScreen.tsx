@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type {
   CommitmentItem,
   CommitmentState,
@@ -63,6 +63,10 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
   const [version, setVersion] = useState(0);
   const [periodForm, setPeriodForm] = useState<PeriodForm>();
   const [actionError, setActionError] = useState<string>();
+  const [focusPeriodId] = useState(
+    () => new URLSearchParams(location.search).get('period') ?? undefined,
+  );
+  const focusApplied = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,6 +122,28 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
       cancelled = true;
     };
   }, [client, dataVersion, version]);
+
+  useEffect(() => {
+    if (state.status !== 'ready' || focusPeriodId === undefined) return;
+    if (!state.data.ended.some((period) => period.id === focusPeriodId)) return;
+    setExpandedEnded((previous) => {
+      if (previous.has(focusPeriodId)) return previous;
+      const next = new Set(previous);
+      next.add(focusPeriodId);
+      return next;
+    });
+  }, [state, focusPeriodId]);
+
+  useEffect(() => {
+    if (state.status !== 'ready' || focusPeriodId === undefined || focusApplied.current) return;
+    const target = [...document.querySelectorAll<HTMLElement>('[data-period-id]')].find(
+      (element) => element.dataset.periodId === focusPeriodId,
+    );
+    if (target === undefined) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest' });
+    focusApplied.current = true;
+  }, [state, expandedEnded, focusPeriodId]);
 
   function toggleEnded(id: string) {
     setExpandedEnded((previous) => {
@@ -214,6 +240,7 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
           hideUniversity={hideUniversity}
           selectedId={selectedId}
           expandedEnded={expandedEnded}
+          focusPeriodId={focusPeriodId}
           onToggleUniversity={setHideUniversity}
           onSelect={select}
           onToggleEnded={toggleEnded}
@@ -233,6 +260,7 @@ interface RoadmapReadyProps {
   hideUniversity: boolean;
   selectedId: string | undefined;
   expandedEnded: ReadonlySet<string>;
+  focusPeriodId: string | undefined;
   onToggleUniversity(value: boolean): void;
   onSelect(id: string): void;
   onToggleEnded(id: string): void;
@@ -248,6 +276,7 @@ function Roadmap({
   hideUniversity,
   selectedId,
   expandedEnded,
+  focusPeriodId,
   onToggleUniversity,
   onSelect,
   onToggleEnded,
@@ -334,6 +363,7 @@ function Roadmap({
                   cards={cardsFor(period)}
                   today={ready.today}
                   selectedId={selectedId}
+                  focused={period.id === focusPeriodId}
                   onSelect={onSelect}
                   onEditPlacement={onEditPlacement}
                   onChangeState={onChangeState}
@@ -358,6 +388,7 @@ function Roadmap({
                 cards={cardsFor(period)}
                 today={ready.today}
                 selectedId={selectedId}
+                focused={period.id === focusPeriodId}
                 onSelect={onSelect}
                 onEditPlacement={onEditPlacement}
                 onChangeState={onChangeState}
@@ -396,6 +427,7 @@ interface PeriodColumnProps {
   cards: RoadmapCardData[];
   today: string;
   selectedId: string | undefined;
+  focused: boolean;
   onSelect(id: string): void;
   onEditPlacement(id: string): void;
   onChangeState(id: string, state: CommitmentState): void;
@@ -408,6 +440,7 @@ function PeriodColumn({
   cards,
   today,
   selectedId,
+  focused,
   onSelect,
   onEditPlacement,
   onChangeState,
@@ -420,7 +453,12 @@ function PeriodColumn({
       ? 'ended'
       : 'future';
   return (
-    <section className={`col ${status}`} aria-label={period.name}>
+    <section
+      className={`col ${status}${focused ? ' focused' : ''}`}
+      aria-label={period.name}
+      data-period-id={period.id}
+      tabIndex={-1}
+    >
       <header className="col-head">
         <h2>
           <button
