@@ -1,22 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StatusSchema, type Status } from '../shared/status.js';
+import { CommitmentsScreen } from './commitments/CommitmentsScreen.js';
+import { createHttpCommitmentsClient } from './commitments/client.js';
 import { GoalsScreen } from './goals/GoalsScreen.js';
 import { createHttpGoalsClient } from './goals/client.js';
 import { KnowledgeScreen } from './knowledge/KnowledgeScreen.js';
 import { createHttpKnowledgeClient } from './knowledge/client.js';
 import { createTopicStore } from './knowledge/topics.js';
+import { PeriodsScreen } from './periods/PeriodsScreen.js';
+import { createHttpPeriodsClient } from './periods/client.js';
 import { ResourcesScreen } from './resources/ResourcesScreen.js';
 import { createHttpResourcesClient } from './resources/client.js';
 
 const version =
   document.querySelector('meta[name="blueprint-version"]')?.getAttribute('content') ?? 'unknown';
 
-type Route = 'home' | 'knowledge' | 'goals' | 'resources';
+type Route = 'home' | 'knowledge' | 'goals' | 'resources' | 'commitments' | 'periods';
 
 function currentRoute(): Route {
   if (location.pathname === '/knowledge') return 'knowledge';
   if (location.pathname === '/goals') return 'goals';
   if (location.pathname === '/resources') return 'resources';
+  if (location.pathname === '/commitments') return 'commitments';
+  if (location.pathname === '/periods') return 'periods';
   return 'home';
 }
 
@@ -24,6 +30,8 @@ export function App() {
   const store = useMemo(() => createTopicStore(createHttpKnowledgeClient()), []);
   const goalsClient = useMemo(() => createHttpGoalsClient(), []);
   const resourcesClient = useMemo(() => createHttpResourcesClient(), []);
+  const commitmentsClient = useMemo(() => createHttpCommitmentsClient(), []);
+  const periodsClient = useMemo(() => createHttpPeriodsClient(), []);
   const route = currentRoute();
 
   return (
@@ -51,6 +59,20 @@ export function App() {
           >
             Resources
           </a>
+          <a
+            className="tab"
+            href="/commitments"
+            aria-current={route === 'commitments' ? 'page' : undefined}
+          >
+            Commitments
+          </a>
+          <a
+            className="tab"
+            href="/periods"
+            aria-current={route === 'periods' ? 'page' : undefined}
+          >
+            Periods
+          </a>
         </nav>
       </header>
 
@@ -61,6 +83,10 @@ export function App() {
           <GoalsScreen client={goalsClient} />
         ) : route === 'resources' ? (
           <ResourcesScreen client={resourcesClient} />
+        ) : route === 'commitments' ? (
+          <CommitmentsScreen client={commitmentsClient} />
+        ) : route === 'periods' ? (
+          <PeriodsScreen client={periodsClient} />
         ) : (
           <Home />
         )}

@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import type { ListCommitmentsRequest } from '../operations/commitments.js';
 import type { ListGoalsRequest } from '../operations/goals.js';
 import { applyChangesRequest } from '../operations/operations.js';
+import type { ListPeriodsRequest } from '../operations/periods.js';
 import type { ListResourcesRequest } from '../operations/resources.js';
 import type { ListTopicsRequest } from '../operations/topics.js';
 import type { Operations } from '../operations/types.js';
@@ -69,6 +70,21 @@ function listResourcesRequest(url: URL): ListResourcesRequest {
   return request;
 }
 
+function listPeriodsRequest(url: URL): ListPeriodsRequest {
+  const request: ListPeriodsRequest = {};
+  const query = url.searchParams.get('query');
+  if (query !== null) request.query = query;
+  for (const field of ['current', 'university'] as const) {
+    const value = url.searchParams.get(field);
+    if (value !== null) request[field] = value === 'true';
+  }
+  const limit = url.searchParams.get('limit');
+  if (limit !== null) request.limit = Number(limit);
+  const cursor = url.searchParams.get('cursor');
+  if (cursor !== null) request.cursor = cursor;
+  return request;
+}
+
 function badRequest(message: string) {
   return { error: { code: 'VALIDATION_ERROR', message } };
 }
@@ -109,6 +125,16 @@ export function createApp(status: Status, operations: Operations): Hono {
 
   app.get('/api/resources/:id', (c) => {
     const result = operations.getResource(c.req.param('id'));
+    if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
+    return c.json(result);
+  });
+
+  app.get('/api/periods', (c) =>
+    c.json(operations.listPeriods(listPeriodsRequest(new URL(c.req.url)))),
+  );
+
+  app.get('/api/periods/:id', (c) => {
+    const result = operations.getPeriod(c.req.param('id'));
     if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
     return c.json(result);
   });
