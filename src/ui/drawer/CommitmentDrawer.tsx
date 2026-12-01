@@ -22,7 +22,11 @@ import {
   COMMITMENT_TYPE_LABELS,
   COMMITMENT_WORKLOAD_LABELS,
 } from '../labels.js';
-import { CommitmentForm, type CommitmentValues } from '../commitments/CommitmentForm.js';
+import {
+  CommitmentForm,
+  type CommitmentSaveResult,
+  type CommitmentValues,
+} from '../commitments/CommitmentForm.js';
 import { createHttpCommitmentsClient } from '../commitments/client.js';
 import { formatCredits } from '../commitments/credits.js';
 import { PencilIcon } from '../PencilIcon.js';
@@ -33,6 +37,10 @@ import './drawer.css';
 export interface CommitmentDrawerApi {
   /** Opens any commitment by ID; every screen uses this one entry point. */
   open(commitmentId: string): void;
+  /** Opens a commitment with its metadata and placement form showing. */
+  openEdit(commitmentId: string): void;
+  /** Opens the same form empty so a new commitment can be created. */
+  openCreate(): void;
   close(): void;
   /** Increments after each applied write so screens reading the same record can refresh. */
   readonly dataVersion: number;
@@ -78,9 +86,21 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
     },
     [store],
   );
+  const openEdit = useCallback(
+    (id: string) => {
+      trigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      void store.openEdit(id);
+    },
+    [store],
+  );
+  const openCreate = useCallback(() => {
+    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    void store.openCreate();
+  }, [store]);
   const api = useMemo<CommitmentDrawerApi>(
-    () => ({ open, close, dataVersion }),
-    [open, close, dataVersion],
+    () => ({ open, openEdit, openCreate, close, dataVersion }),
+    [open, openEdit, openCreate, close, dataVersion],
   );
 
   // The ready drawer owns Escape so an open form can take it first.
@@ -102,8 +122,18 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
       {children}
       {state.status === 'ready' ? (
         <CommitmentDrawer
-          key={state.id}
+          key={`${state.id}:${state.mode}`}
           commitment={state.commitment}
+          periods={state.periods}
+          goals={state.goals}
+          resources={state.resources}
+          store={store}
+          initialEditing={state.mode === 'edit'}
+          onClose={close}
+        />
+      ) : state.status === 'create' ? (
+        <CreateCommitmentDrawer
+          key="new"
           periods={state.periods}
           goals={state.goals}
           resources={state.resources}
@@ -148,6 +178,7 @@ interface CommitmentDrawerProps {
     setState(state: CommitmentState): Promise<string | undefined>;
     update(values: CommitmentValues): Promise<string | { stale: true } | undefined>;
   };
+  initialEditing: boolean;
   onClose: () => void;
 }
 
@@ -157,13 +188,14 @@ function CommitmentDrawer({
   goals,
   resources,
   store,
+  initialEditing,
   onClose,
 }: CommitmentDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const pencilRef = useRef<HTMLButtonElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const wasEditing = useRef(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(initialEditing);
   const [epoch, setEpoch] = useState(0);
   const [notice, setNotice] = useState<string>();
   const [writing, setWriting] = useState(false);
@@ -324,6 +356,64 @@ function CommitmentDrawer({
             {error}
           </p>
         )}
+      </aside>
+    </div>
+  );
+}
+
+interface CreateCommitmentDrawerProps {
+  periods: PeriodSummary[];
+  goals: GoalSummary[];
+  resources: ResourceSummary[];
+  store: {
+    create(values: CommitmentValues): Promise<CommitmentSaveResult>;
+  };
+  onClose: () => void;
+}
+
+/** The drawer's create mode: the pencil form empty, with no compact detail to return to. */
+function CreateCommitmentDrawer({
+  periods,
+  goals,
+  resources,
+  store,
+  onClose,
+}: CreateCommitmentDrawerProps) {
+  const formRef = useRef<HTMLDivElement>(null);
+  const saved = useRef(false);
+
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('input, select')?.focus();
+  }, []);
+
+  async function save(values: CommitmentValues) {
+    const result = await store.create(values);
+    if (result === undefined) saved.current = true;
+    return result;
+  }
+
+  // The form calls onClose after a successful save too; the created record stays open.
+  function dismiss() {
+    if (!saved.current) onClose();
+  }
+
+  return (
+    <div className="drawer-backdrop">
+      <aside
+        className="commitment-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="New commitment"
+      >
+        <div ref={formRef}>
+          <CommitmentForm
+            periods={periods}
+            goals={goals}
+            resources={resources}
+            onSave={save}
+            onClose={dismiss}
+          />
+        </div>
       </aside>
     </div>
   );
