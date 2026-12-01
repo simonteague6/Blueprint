@@ -282,7 +282,7 @@ describe('Roadmap periods', () => {
       ['Same commitment · also in Overlap Sprint', 'Same commitment · also in Semester One'].sort(),
     );
 
-    await shared.first().focus();
+    await shared.first().locator('.rcard-open').focus();
     await app.page.keyboard.press('Enter');
     await drawer().waitFor();
     expect(await drawer().getAttribute('aria-label')).toBe('Shared Reading detail');
@@ -331,7 +331,7 @@ describe('Roadmap periods', () => {
   it('reruns its reads after a drawer write without a reload', async () => {
     await openRoadmap();
 
-    await card('Shared Reading').first().click();
+    await card('Shared Reading').first().locator('.rcard-open').click();
     await drawer().waitFor();
     await drawer()
       .getByRole('group', { name: 'State' })
@@ -361,7 +361,7 @@ describe('Roadmap periods', () => {
 
     await stub('Ended One').click();
     await app.page.getByRole('button', { name: 'Collapse Ended One' }).waitFor();
-    await card('University Course').click();
+    await card('University Course').locator('.rcard-open').click();
     await drawer().waitFor();
 
     expect(await app.page.locator('body').innerText()).not.toContain('—');

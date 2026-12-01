@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type {
   CommitmentItem,
+  CommitmentState,
   CommitmentSummary,
+  NoticeType,
+  PeriodFields,
   PeriodItem,
   PeriodSummary,
 } from '../../operations/types.js';
@@ -10,8 +13,11 @@ import { COMMITMENT_STATE_LABELS, COMMITMENT_WORKLOAD_LABELS } from '../labels.j
 import { messageOf } from '../message.js';
 import { typeMarker, useCommitmentDrawer } from '../drawer/CommitmentDrawer.js';
 import { formatPeriodRange } from '../periods/dates.js';
+import { PeriodEditor } from '../periods/PeriodEditor.js';
+import { refusalOf, type PeriodRefusal } from '../periods/periods.js';
 import { createHttpRoadmapClient, type RoadmapClient } from './client.js';
 import { comparePeriods, PeriodStrip } from './PeriodStrip.js';
+import '../periods/periods.css';
 import './roadmap.css';
 
 type Page<T> = { items: T[]; next_cursor: string | null } | { error: { message: string } };
@@ -28,6 +34,18 @@ type RoadmapState =
   | { status: 'error'; error: string }
   | { status: 'ready'; data: RoadmapData };
 
+type PeriodForm = { kind: 'create' } | { kind: 'edit'; period: PeriodItem };
+
+interface CardNotice {
+  kind: NoticeType;
+  periodName: string;
+}
+
+interface RoadmapCardData {
+  commitment: CommitmentItem;
+  notice: CardNotice | null;
+}
+
 export interface RoadmapScreenProps {
   client?: RoadmapClient;
   /** Bumped by the drawer after each write, so the board rereads without a reload. */
@@ -42,6 +60,9 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
   const [hideUniversity, setHideUniversity] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [expandedEnded, setExpandedEnded] = useState<ReadonlySet<string>>(() => new Set());
+  const [version, setVersion] = useState(0);
+  const [periodForm, setPeriodForm] = useState<PeriodForm>();
+  const [actionError, setActionError] = useState<string>();
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +117,7 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
     return () => {
       cancelled = true;
     };
-  }, [client, dataVersion]);
+  }, [client, dataVersion, version]);
 
   function toggleEnded(id: string) {
     setExpandedEnded((previous) => {
@@ -112,9 +133,77 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
     drawer.open(id);
   }
 
+  /** Start and Drop are ordinary state writes; the fresh read supplies the token. */
+  async function changeState(id: string, next: CommitmentState) {
+    setActionError(undefined);
+    try {
+      const read = await client.getCommitment(id);
+      if ('error' in read) {
+        setActionError(read.error.message);
+        return;
+      }
+      const result = await client.applyChanges({
+        read_tokens: [read.read_token],
+        changes: [{ op: 'update_commitment', id, data: { state: next } }],
+      });
+      if (!result.applied) {
+        setActionError(result.errors[0]?.message ?? 'Could not change the state.');
+        return;
+      }
+      setVersion((n) => n + 1);
+    } catch (cause) {
+      setActionError(messageOf(cause));
+    }
+  }
+
+  async function savePeriod(values: PeriodFields): Promise<PeriodRefusal | undefined> {
+    if (periodForm === undefined) return undefined;
+    try {
+      if (periodForm.kind === 'create') {
+        const result = await client.applyChanges({
+          read_tokens: [],
+          changes: [{ op: 'create_period', data: values }],
+        });
+        if (!result.applied) {
+          return refusalOf(result.errors[0]?.message ?? 'Could not save the period.');
+        }
+      } else {
+        const read = await client.getPeriod(periodForm.period.id);
+        if ('error' in read) return refusalOf(read.error.message);
+        const result = await client.applyChanges({
+          read_tokens: [read.read_token],
+          changes: [{ op: 'update_period', id: periodForm.period.id, data: values }],
+        });
+        if (!result.applied) {
+          return refusalOf(result.errors[0]?.message ?? 'Could not save the period.');
+        }
+      }
+      setPeriodForm(undefined);
+      setVersion((n) => n + 1);
+      return undefined;
+    } catch (cause) {
+      return refusalOf(messageOf(cause));
+    }
+  }
+
   return (
     <section className="roadmap" aria-label="Roadmap">
       <h1 className="sr-only">Roadmap</h1>
+      {periodForm === undefined ? null : (
+        <div className="roadmap-period-editor">
+          <PeriodEditor
+            key={periodForm.kind === 'edit' ? periodForm.period.id : 'new'}
+            initial={periodForm.kind === 'edit' ? periodForm.period : undefined}
+            onSave={savePeriod}
+            onClose={() => setPeriodForm(undefined)}
+          />
+        </div>
+      )}
+      {actionError === undefined ? null : (
+        <p className="roadmap-error" role="alert">
+          {actionError}
+        </p>
+      )}
       {state.status === 'loading' ? null : state.status === 'error' ? (
         <p className="roadmap-error" role="alert">
           Could not load the roadmap: {state.error}
@@ -128,6 +217,11 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
           onToggleUniversity={setHideUniversity}
           onSelect={select}
           onToggleEnded={toggleEnded}
+          onEditPlacement={(id) => drawer.openEdit(id)}
+          onChangeState={changeState}
+          onEditPeriod={(period) => setPeriodForm({ kind: 'edit', period })}
+          onCreatePeriod={() => setPeriodForm({ kind: 'create' })}
+          onCreateCommitment={drawer.openCreate}
         />
       )}
     </section>
@@ -142,6 +236,11 @@ interface RoadmapReadyProps {
   onToggleUniversity(value: boolean): void;
   onSelect(id: string): void;
   onToggleEnded(id: string): void;
+  onEditPlacement(id: string): void;
+  onChangeState(id: string, state: CommitmentState): void;
+  onEditPeriod(period: PeriodItem): void;
+  onCreatePeriod(): void;
+  onCreateCommitment(): void;
 }
 
 function Roadmap({
@@ -152,6 +251,11 @@ function Roadmap({
   onToggleUniversity,
   onSelect,
   onToggleEnded,
+  onEditPlacement,
+  onChangeState,
+  onEditPeriod,
+  onCreatePeriod,
+  onCreateCommitment,
 }: RoadmapReadyProps) {
   const endedIds = new Set(ready.ended.map((period) => period.id));
   const boardPeriods = [...ready.ended, ...ready.window].sort(comparePeriods);
@@ -168,8 +272,8 @@ function Roadmap({
     )
     .join(' ');
 
-  function cardsFor(period: PeriodItem): CommitmentItem[] {
-    const cards: CommitmentItem[] = [];
+  function cardsFor(period: PeriodItem): RoadmapCardData[] {
+    const cards: RoadmapCardData[] = [];
     const seen = new Set<string>();
     for (const reference of period.commitments) {
       if (seen.has(reference.id)) continue;
@@ -182,7 +286,11 @@ function Roadmap({
       ) {
         continue;
       }
-      cards.push(commitment);
+      cards.push({
+        commitment,
+        notice:
+          reference.notice === null ? null : { kind: reference.notice, periodName: period.name },
+      });
     }
     return cards;
   }
@@ -190,6 +298,12 @@ function Roadmap({
   return (
     <>
       <div className="roadmap-toolbar">
+        <button type="button" className="toolbar-action" onClick={onCreatePeriod}>
+          + New period
+        </button>
+        <button type="button" className="toolbar-action" onClick={onCreateCommitment}>
+          + New commitment
+        </button>
         <label className="toggle">
           <input
             type="checkbox"
@@ -221,6 +335,9 @@ function Roadmap({
                   today={ready.today}
                   selectedId={selectedId}
                   onSelect={onSelect}
+                  onEditPlacement={onEditPlacement}
+                  onChangeState={onChangeState}
+                  onEditPeriod={onEditPeriod}
                   onCollapse={() => onToggleEnded(period.id)}
                 />
               ) : (
@@ -242,6 +359,9 @@ function Roadmap({
                 today={ready.today}
                 selectedId={selectedId}
                 onSelect={onSelect}
+                onEditPlacement={onEditPlacement}
+                onChangeState={onChangeState}
+                onEditPeriod={onEditPeriod}
               />
             ),
           )}
@@ -257,9 +377,12 @@ function Roadmap({
             <RoadmapCard
               key={commitment.id}
               commitment={commitment}
+              notice={null}
               periodId={null}
               selected={commitment.id === selectedId}
               onSelect={onSelect}
+              onEditPlacement={onEditPlacement}
+              onChangeState={onChangeState}
             />
           ))}
         </div>
@@ -270,10 +393,13 @@ function Roadmap({
 
 interface PeriodColumnProps {
   period: PeriodItem;
-  cards: CommitmentItem[];
+  cards: RoadmapCardData[];
   today: string;
   selectedId: string | undefined;
   onSelect(id: string): void;
+  onEditPlacement(id: string): void;
+  onChangeState(id: string, state: CommitmentState): void;
+  onEditPeriod(period: PeriodItem): void;
   onCollapse?(): void;
 }
 
@@ -283,6 +409,9 @@ function PeriodColumn({
   today,
   selectedId,
   onSelect,
+  onEditPlacement,
+  onChangeState,
+  onEditPeriod,
   onCollapse,
 }: PeriodColumnProps) {
   const status = isCurrent(period, today)
@@ -293,7 +422,16 @@ function PeriodColumn({
   return (
     <section className={`col ${status}`} aria-label={period.name}>
       <header className="col-head">
-        <h2>{period.name}</h2>
+        <h2>
+          <button
+            type="button"
+            className="col-name"
+            title={`Edit ${period.name}`}
+            onClick={() => onEditPeriod(period)}
+          >
+            {period.name}
+          </button>
+        </h2>
         <span className="dates">{formatPeriodRange(period.start_date, period.end_date)}</span>
         {status === 'current' ? (
           <span className="current-mark">
@@ -316,13 +454,16 @@ function PeriodColumn({
         {cards.length === 0 ? (
           <p className="col-empty">Nothing placed</p>
         ) : (
-          cards.map((commitment) => (
+          cards.map(({ commitment, notice }) => (
             <RoadmapCard
               key={commitment.id}
               commitment={commitment}
+              notice={notice}
               periodId={period.id}
               selected={commitment.id === selectedId}
               onSelect={onSelect}
+              onEditPlacement={onEditPlacement}
+              onChangeState={onChangeState}
             />
           ))
         )}
@@ -356,39 +497,90 @@ function EndedStub({ period, count, onExpand }: EndedStubProps) {
 
 interface RoadmapCardProps {
   commitment: CommitmentItem;
+  notice: CardNotice | null;
   periodId: string | null;
   selected: boolean;
   onSelect(id: string): void;
+  onEditPlacement(id: string): void;
+  onChangeState(id: string, state: CommitmentState): void;
 }
 
-function RoadmapCard({ commitment, periodId, selected, onSelect }: RoadmapCardProps) {
+function RoadmapCard({
+  commitment,
+  notice,
+  periodId,
+  selected,
+  onSelect,
+  onEditPlacement,
+  onChangeState,
+}: RoadmapCardProps) {
   const otherPeriods = commitment.periods
     .filter((period) => period.id !== periodId)
     .map((period) => period.name);
+  const noticeText =
+    notice === null
+      ? null
+      : notice.kind === 'not_started'
+        ? 'Not started'
+        : `Unfinished · ${notice.periodName} ended`;
 
   return (
-    <button
-      type="button"
-      className={`rcard state-${commitment.state}${selected ? ' selected' : ''}`}
-      aria-pressed={selected}
-      onClick={() => onSelect(commitment.id)}
+    <article
+      className={`rcard state-${commitment.state}${selected ? ' selected' : ''}${notice === null ? '' : ' has-notice'}`}
     >
-      <span className="rcard-head">
-        <span className="rcard-title">{commitment.title}</span>
-        <span className={`state ${commitment.state}`}>
-          {COMMITMENT_STATE_LABELS[commitment.state]}
+      <button
+        type="button"
+        className="rcard-open"
+        aria-pressed={selected}
+        onClick={() => onSelect(commitment.id)}
+      >
+        <span className="rcard-head">
+          <span className="rcard-title">{commitment.title}</span>
+          <span className={`state ${commitment.state}`}>
+            {COMMITMENT_STATE_LABELS[commitment.state]}
+          </span>
         </span>
-      </span>
-      <span className="rcard-meta">
-        <span className="type">{typeMarker(commitment)}</span>
-        {commitment.workload === null ? null : (
-          <span className="workload">{COMMITMENT_WORKLOAD_LABELS[commitment.workload]}</span>
+        <span className="rcard-meta">
+          <span className="type">{typeMarker(commitment)}</span>
+          {commitment.workload === null ? null : (
+            <span className="workload">{COMMITMENT_WORKLOAD_LABELS[commitment.workload]}</span>
+          )}
+        </span>
+        {otherPeriods.length === 0 ? null : (
+          <span className="same">Same commitment · also in {otherPeriods.join(', ')}</span>
         )}
-      </span>
-      {otherPeriods.length === 0 ? null : (
-        <span className="same">Same commitment · also in {otherPeriods.join(', ')}</span>
+      </button>
+      {noticeText === null ? null : (
+        <div className="notice">
+          <span className="notice-text">{noticeText}</span>
+          <div className="notice-actions">
+            {commitment.state === 'active' ? null : (
+              <button
+                type="button"
+                className="notice-action primary"
+                onClick={() => onChangeState(commitment.id, 'active')}
+              >
+                Start
+              </button>
+            )}
+            <button
+              type="button"
+              className="notice-action"
+              onClick={() => onEditPlacement(commitment.id)}
+            >
+              Periods
+            </button>
+            <button
+              type="button"
+              className="notice-action"
+              onClick={() => onChangeState(commitment.id, 'dropped')}
+            >
+              Drop
+            </button>
+          </div>
+        </div>
       )}
-    </button>
+    </article>
   );
 }
 

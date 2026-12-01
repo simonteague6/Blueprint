@@ -9,31 +9,41 @@ import type { CommitmentSaveResult, CommitmentValues } from '../commitments/Comm
 import type { CommitmentsClient } from '../commitments/client.js';
 import { messageOf } from '../message.js';
 
+interface DrawerLists {
+  periods: PeriodSummary[];
+  goals: GoalSummary[];
+  resources: ResourceSummary[];
+  periodsToken: string;
+  goalsToken: string;
+  resourcesToken: string;
+}
+
 export type CommitmentDrawerState =
   | { status: 'closed' }
   | { status: 'loading'; id: string }
   | { status: 'error'; id: string; error: string }
-  | {
+  | ({
       status: 'ready';
+      mode: 'view' | 'edit';
       id: string;
       commitment: CommitmentItem;
-      periods: PeriodSummary[];
-      goals: GoalSummary[];
-      resources: ResourceSummary[];
-      periodsToken: string;
-      goalsToken: string;
-      resourcesToken: string;
-    };
+    } & DrawerLists)
+  | ({ status: 'create'; id: 'new' } & DrawerLists);
 
 export interface CommitmentDrawerStore {
   getState(): CommitmentDrawerState;
   subscribe(listener: () => void): () => void;
   open(id: string): Promise<void>;
+  /** Opens the record with the metadata and placement form already showing. */
+  openEdit(id: string): Promise<void>;
+  openCreate(): Promise<void>;
   close(): void;
   /** Applies one immediate state write; resolves to a refusal message, or undefined. */
   setState(state: CommitmentState): Promise<string | undefined>;
   /** Applies the draft as one write, reloading from the saved record on a stale refusal. */
   update(values: CommitmentValues): Promise<CommitmentSaveResult>;
+  /** Creates the draft through one write, then shows the created record. */
+  create(values: CommitmentValues): Promise<CommitmentSaveResult>;
 }
 
 /**
@@ -73,6 +83,43 @@ export function createCommitmentDrawerStore(
       data.credits = values.credits;
     }
     return data;
+  }
+
+  async function readLists(): Promise<DrawerLists> {
+    const [periods, goals, resources] = await Promise.all([
+      client.listPeriods(),
+      client.listGoals(),
+      client.listResources(),
+    ]);
+    if ('error' in periods) throw new Error(periods.error.message);
+    if ('error' in goals) throw new Error(goals.error.message);
+    if ('error' in resources) throw new Error(resources.error.message);
+    return {
+      periods: periods.items,
+      goals: goals.items,
+      resources: resources.items,
+      periodsToken: periods.read_token,
+      goalsToken: goals.read_token,
+      resourcesToken: resources.read_token,
+    };
+  }
+
+  async function openRecord(id: string, mode: 'view' | 'edit'): Promise<void> {
+    const run = ++openRun;
+    token = undefined;
+    commit({ status: 'loading', id });
+    try {
+      const [read, lists] = await Promise.all([client.getCommitment(id), readLists()]);
+      if (run !== openRun) return;
+      if ('error' in read) {
+        commit({ status: 'error', id, error: read.error.message });
+        return;
+      }
+      token = read.read_token;
+      commit({ status: 'ready', mode, id, commitment: read.item, ...lists });
+    } catch (cause) {
+      if (run === openRun) commit({ status: 'error', id, error: messageOf(cause) });
+    }
   }
 
   /** Only newly added links need their own read evidence; removals do not. */
@@ -115,38 +162,23 @@ export function createCommitmentDrawerStore(
     },
 
     async open(id) {
+      await openRecord(id, 'view');
+    },
+
+    async openEdit(id) {
+      await openRecord(id, 'edit');
+    },
+
+    async openCreate() {
       const run = ++openRun;
       token = undefined;
-      commit({ status: 'loading', id });
+      commit({ status: 'loading', id: 'new' });
       try {
-        const [read, periods, goals, resources] = await Promise.all([
-          client.getCommitment(id),
-          client.listPeriods(),
-          client.listGoals(),
-          client.listResources(),
-        ]);
+        const lists = await readLists();
         if (run !== openRun) return;
-        if ('error' in read) {
-          commit({ status: 'error', id, error: read.error.message });
-          return;
-        }
-        if ('error' in periods) throw new Error(periods.error.message);
-        if ('error' in goals) throw new Error(goals.error.message);
-        if ('error' in resources) throw new Error(resources.error.message);
-        token = read.read_token;
-        commit({
-          status: 'ready',
-          id,
-          commitment: read.item,
-          periods: periods.items,
-          goals: goals.items,
-          resources: resources.items,
-          periodsToken: periods.read_token,
-          goalsToken: goals.read_token,
-          resourcesToken: resources.read_token,
-        });
+        commit({ status: 'create', id: 'new', ...lists });
       } catch (cause) {
-        if (run === openRun) commit({ status: 'error', id, error: messageOf(cause) });
+        if (run === openRun) commit({ status: 'error', id: 'new', error: messageOf(cause) });
       }
     },
 
@@ -234,6 +266,62 @@ export function createCommitmentDrawerStore(
           commit({ ...state, commitment: reread.item });
         }
         onChanged(id);
+        return undefined;
+      } catch (cause) {
+        token = undefined;
+        return messageOf(cause);
+      }
+    },
+
+    async create(values) {
+      if (state.status !== 'create') return 'The new commitment is not open.';
+      const ready = state;
+      const run = openRun;
+      try {
+        const result = await client.applyChanges({
+          // The link records came from these list reads, so their tokens cover creation.
+          read_tokens: [ready.periodsToken, ready.goalsToken, ready.resourcesToken],
+          changes: [
+            {
+              op: 'create_commitment',
+              data: {
+                title: values.title,
+                type: values.type,
+                workload: values.workload,
+                course_code: values.course_code,
+                credits: values.credits,
+                period_ids: values.period_ids,
+                goal_ids: values.goal_ids,
+                main_resource_id: values.main_resource_id,
+                supporting_resource_ids: values.supporting_resource_ids,
+              },
+            },
+          ],
+        });
+        if (!result.applied) {
+          return result.errors[0]?.message ?? 'Could not save the commitment.';
+        }
+        const applied = result.results[0];
+        if (applied === undefined) return 'Could not save the commitment.';
+
+        const read = await client.getCommitment(applied.id);
+        if ('error' in read) return read.error.message;
+        token = read.read_token;
+        if (run === openRun) {
+          commit({
+            status: 'ready',
+            mode: 'view',
+            id: applied.id,
+            commitment: read.item,
+            periods: ready.periods,
+            goals: ready.goals,
+            resources: ready.resources,
+            periodsToken: ready.periodsToken,
+            goalsToken: ready.goalsToken,
+            resourcesToken: ready.resourcesToken,
+          });
+        }
+        onChanged(applied.id);
         return undefined;
       } catch (cause) {
         token = undefined;
