@@ -4,6 +4,7 @@ import type { ListCommitmentsRequest } from '../operations/commitments.js';
 import type { ListGoalsRequest } from '../operations/goals.js';
 import { applyChangesRequest } from '../operations/operations.js';
 import type { ListPeriodsRequest } from '../operations/periods.js';
+import type { ListResourcesRequest } from '../operations/resources.js';
 import type { ListTopicsRequest } from '../operations/topics.js';
 import type { Operations } from '../operations/types.js';
 import { uiDir } from '../paths.js';
@@ -54,6 +55,21 @@ function listCommitmentsRequest(url: URL): ListCommitmentsRequest {
   return request;
 }
 
+function listResourcesRequest(url: URL): ListResourcesRequest {
+  const request: ListResourcesRequest = {};
+  const query = url.searchParams.get('query');
+  if (query !== null) request.query = query;
+  const storedUrl = url.searchParams.get('url');
+  if (storedUrl !== null) request.url = storedUrl;
+  const evaluated = url.searchParams.get('evaluated');
+  if (evaluated === 'true' || evaluated === 'false') request.evaluated = evaluated === 'true';
+  const limit = url.searchParams.get('limit');
+  if (limit !== null) request.limit = Number(limit);
+  const cursor = url.searchParams.get('cursor');
+  if (cursor !== null) request.cursor = cursor;
+  return request;
+}
+
 function listPeriodsRequest(url: URL): ListPeriodsRequest {
   const request: ListPeriodsRequest = {};
   const query = url.searchParams.get('query');
@@ -94,6 +110,21 @@ export function createApp(status: Status, operations: Operations): Hono {
 
   app.get('/api/commitments/:id', (c) => {
     const result = operations.getCommitment(c.req.param('id'));
+    if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
+    return c.json(result);
+  });
+
+  app.get('/api/resources', (c) => {
+    const url = new URL(c.req.url);
+    const evaluated = url.searchParams.get('evaluated');
+    if (evaluated !== null && evaluated !== 'true' && evaluated !== 'false') {
+      return c.json(badRequest('evaluated must be true or false.'));
+    }
+    return c.json(operations.listResources(listResourcesRequest(url)));
+  });
+
+  app.get('/api/resources/:id', (c) => {
+    const result = operations.getResource(c.req.param('id'));
     if ('error' in result && result.error.code === 'NOT_FOUND') return c.json(result, 404);
     return c.json(result);
   });

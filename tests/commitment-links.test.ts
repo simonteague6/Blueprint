@@ -5,6 +5,7 @@ import { fixedToday } from '../src/shared/today.js';
 import { openTestDataset, type TestDataset } from './harness.js';
 import {
   applyChanges,
+  listResources,
   readCommitment,
   readGoal,
   readPeriod,
@@ -55,8 +56,7 @@ function createTopic(operations: Operations, name = 'SQL', extra: Record<string,
 }
 
 function createResource(operations: Operations, title: string) {
-  return succeed(operations, [{ op: 'create_resource', data: { title, saved_date: '2026-01-02' } }])
-    .results[0].id as string;
+  return succeed(operations, [{ op: 'create_resource', data: { title } }]).results[0].id as string;
 }
 
 function createCommitment(
@@ -179,10 +179,10 @@ describe('commitment links', () => {
       { id: 'commitment_1', title: 'Study databases' },
     ]);
     expect(readResource(operations, mainId).item.commitments).toEqual([
-      { id: 'commitment_1', title: 'Study databases', role: 'main' },
+      { id: 'commitment_1', title: 'Study databases', state: 'planned', role: 'main' },
     ]);
     expect(readResource(operations, supportingId).item.commitments).toEqual([
-      { id: 'commitment_1', title: 'Study databases', role: 'supporting' },
+      { id: 'commitment_1', title: 'Study databases', state: 'planned', role: 'supporting' },
     ]);
   });
 
@@ -698,6 +698,43 @@ describe('commitment links', () => {
     ).toMatchObject({ applied: false, errors: [{ code: 'STALE_READ' }] });
   });
 
+  it('requires fresh coverage of commitments linked to a deleted resource', () => {
+    dataset = openTestDataset();
+    const operations = dataset.operations;
+
+    const coveredId = createResource(operations, 'Covered');
+    createCommitment(operations, { main_resource_id: coveredId }, [
+      readResource(operations, coveredId).read_token,
+    ]);
+    const coveredRead = readResource(operations, coveredId);
+
+    succeed(operations, [{ op: 'delete_resource', id: coveredId }], [coveredRead.read_token]);
+    expect(operations.getResource(coveredId)).toMatchObject({ error: { code: 'NOT_FOUND' } });
+
+    const listedId = createResource(operations, 'Listed');
+    const commitmentId = createCommitment(operations, { main_resource_id: listedId }, [
+      readResource(operations, listedId).read_token,
+    ]);
+    const listed = listResources(operations);
+
+    expect(
+      apply(operations, [{ op: 'delete_resource', id: listedId }], [listed.read_token]),
+    ).toMatchObject({
+      applied: false,
+      errors: [{ change_index: 0, code: 'READ_REQUIRED' }],
+    });
+    expect(readCommitment(operations, commitmentId).item.resources).toEqual([
+      { id: listedId, title: 'Listed', role: 'main' },
+    ]);
+
+    succeed(
+      operations,
+      [{ op: 'delete_resource', id: listedId }],
+      [listed.read_token, readCommitment(operations, commitmentId).read_token],
+    );
+    expect(operations.getResource(listedId)).toMatchObject({ error: { code: 'NOT_FOUND' } });
+  });
+
   it('deletes a period and a resource, keeping the commitment and its other links', () => {
     dataset = openTestDataset();
     const operations = dataset.operations;
@@ -719,11 +756,14 @@ describe('commitment links', () => {
       ),
     );
     const periodRead = readPeriod(operations, periodId);
-    const mainRead = readResource(operations, mainId);
     const commitmentBefore = readCommitment(operations, commitmentId);
 
     succeed(operations, [{ op: 'delete_period', id: periodId }], [periodRead.read_token]);
-    succeed(operations, [{ op: 'delete_resource', id: mainId }], [mainRead.read_token]);
+    succeed(
+      operations,
+      [{ op: 'delete_resource', id: mainId }],
+      [readResource(operations, mainId).read_token],
+    );
 
     expect(operations.getPeriod(periodId)).toMatchObject({ error: { code: 'NOT_FOUND' } });
     expect(operations.getResource(mainId)).toMatchObject({ error: { code: 'NOT_FOUND' } });
@@ -732,7 +772,7 @@ describe('commitment links', () => {
       resources: [{ id: supportingId, title: 'Supporting', role: 'supporting' }],
     });
     expect(readResource(operations, supportingId).item.commitments).toEqual([
-      { id: commitmentId, title: 'Study databases', role: 'supporting' },
+      { id: commitmentId, title: 'Study databases', state: 'planned', role: 'supporting' },
     ]);
     expect(
       apply(

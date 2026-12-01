@@ -16,11 +16,18 @@ import {
 } from './ids.js';
 import { bumpRevision, type BumpedRevisions } from './revisions.js';
 import { calendarDate } from './dates.js';
+import {
+  EVALUATION_SECTION_MAX,
+  RESOURCE_NOTE_MAX,
+  RESOURCE_TITLE_MAX,
+  RESOURCE_URL_MAX,
+} from './limits.js';
 import { paginateRequest } from './cursor.js';
 import { coverPage, signReadToken, type ReadTokenContext } from './read-token.js';
 import {
   writeError,
   type AppliedChange,
+  type CommitmentState,
   type ListResult,
   type ReadResult,
   type ResourceEvaluation,
@@ -33,42 +40,55 @@ type ResourcesDatabase = BetterSQLite3Database;
 
 const isSingleLine = (value: string) => !value.includes('\n') && !value.includes('\r');
 
+/** Compact evaluation text: plain check marks such as U+2713 stay allowed. */
+const compactText = /[\p{Extended_Pictographic}—;]/u;
+
 const localDate = (field: string) =>
   calendarDate(field, `${field} must be a local date such as 2026-11-21`);
 
 const resourceTitle = z
   .string()
+  .refine(isSingleLine, 'title must be a single line')
+  .trim()
   .min(1, 'title must be a non-empty string')
-  .max(200, 'title must be at most 200 characters')
-  .refine(isSingleLine, 'title must be a single line');
+  .max(RESOURCE_TITLE_MAX, `title must be at most ${RESOURCE_TITLE_MAX} characters`);
 
 const resourceUrl = z
   .string()
   .min(1, 'url must be a non-empty string')
-  .max(2048, 'url must be at most 2048 characters');
+  .max(RESOURCE_URL_MAX, `url must be at most ${RESOURCE_URL_MAX} characters`);
 
 const resourceNote = z
   .string()
-  .max(280, 'note must be at most 280 characters')
+  .max(RESOURCE_NOTE_MAX, `note must be at most ${RESOURCE_NOTE_MAX} characters`)
   .refine(isSingleLine, 'note must be a single line');
 
 const prose = (field: string) =>
   z
     .string()
-    .max(280, `${field} must be at most 280 characters`)
-    .refine(isSingleLine, `${field} must be a single line`);
+    .max(EVALUATION_SECTION_MAX, `${field} must be at most ${EVALUATION_SECTION_MAX} characters`)
+    .refine(isSingleLine, `${field} must be a single line`)
+    .refine(
+      (value) => !compactText.test(value),
+      `${field} must not contain emoji, em dashes, or semicolons`,
+    );
 
 const inspectedPair = z
   .object({
     label: z
       .string()
+      .refine(isSingleLine, 'inspected label must be a single line')
+      .trim()
       .min(1, 'inspected label must be a non-empty string')
-      .max(200, 'inspected label must be at most 200 characters')
-      .refine(isSingleLine, 'inspected label must be a single line'),
+      .max(RESOURCE_TITLE_MAX, `inspected label must be at most ${RESOURCE_TITLE_MAX} characters`)
+      .refine(
+        (value) => !compactText.test(value),
+        'inspected label must not contain emoji, em dashes, or semicolons',
+      ),
     url: z
       .string()
       .min(1, 'inspected url must be a non-empty string')
-      .max(2048, 'inspected url must be at most 2048 characters'),
+      .max(RESOURCE_URL_MAX, `inspected url must be at most ${RESOURCE_URL_MAX} characters`),
   })
   .strict();
 
@@ -90,7 +110,6 @@ const createResourceData = z
     title: resourceTitle.nullable().optional(),
     url: resourceUrl.nullable().optional(),
     note: resourceNote.nullable().optional(),
-    saved_date: localDate('saved_date').optional(),
     latest_evaluation: evaluation.nullable().optional(),
   })
   .strict()
@@ -295,6 +314,7 @@ export function getResource(
     .select({
       id: commitments.id,
       title: commitments.title,
+      state: commitments.state,
       role: commitmentResources.role,
       revision: commitments.revision,
     })
@@ -314,6 +334,7 @@ export function getResource(
     commitments: linked.map((commitment) => ({
       id: formatRecordId('commitment', commitment.id),
       title: commitment.title,
+      state: commitment.state as CommitmentState,
       role: commitment.role as 'main' | 'supporting',
     })),
   };
@@ -363,7 +384,7 @@ function applyCreateResource(
       title: change.data.title ?? null,
       url: change.data.url ?? null,
       note: change.data.note ?? null,
-      savedDate: change.data.saved_date ?? today(),
+      savedDate: today(),
     })
     .returning({ id: resources.id })
     .get();

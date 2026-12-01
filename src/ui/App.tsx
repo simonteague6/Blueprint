@@ -9,15 +9,18 @@ import { createHttpKnowledgeClient } from './knowledge/client.js';
 import { createTopicStore } from './knowledge/topics.js';
 import { PeriodsScreen } from './periods/PeriodsScreen.js';
 import { createHttpPeriodsClient } from './periods/client.js';
+import { ResourcesScreen } from './resources/ResourcesScreen.js';
+import { createHttpResourcesClient } from './resources/client.js';
 
 const version =
   document.querySelector('meta[name="blueprint-version"]')?.getAttribute('content') ?? 'unknown';
 
-type Route = 'home' | 'knowledge' | 'goals' | 'commitments' | 'periods';
+type Route = 'home' | 'knowledge' | 'goals' | 'resources' | 'commitments' | 'periods';
 
 function currentRoute(): Route {
   if (location.pathname === '/knowledge') return 'knowledge';
   if (location.pathname === '/goals') return 'goals';
+  if (location.pathname === '/resources') return 'resources';
   if (location.pathname === '/commitments') return 'commitments';
   if (location.pathname === '/periods') return 'periods';
   return 'home';
@@ -26,6 +29,7 @@ function currentRoute(): Route {
 export function App() {
   const store = useMemo(() => createTopicStore(createHttpKnowledgeClient()), []);
   const goalsClient = useMemo(() => createHttpGoalsClient(), []);
+  const resourcesClient = useMemo(() => createHttpResourcesClient(), []);
   const commitmentsClient = useMemo(() => createHttpCommitmentsClient(), []);
   const periodsClient = useMemo(() => createHttpPeriodsClient(), []);
   const route = currentRoute();
@@ -50,6 +54,13 @@ export function App() {
           </a>
           <a
             className="tab"
+            href="/resources"
+            aria-current={route === 'resources' ? 'page' : undefined}
+          >
+            Resources
+          </a>
+          <a
+            className="tab"
             href="/commitments"
             aria-current={route === 'commitments' ? 'page' : undefined}
           >
@@ -70,6 +81,8 @@ export function App() {
           <KnowledgeScreen store={store} />
         ) : route === 'goals' ? (
           <GoalsScreen client={goalsClient} />
+        ) : route === 'resources' ? (
+          <ResourcesScreen client={resourcesClient} />
         ) : route === 'commitments' ? (
           <CommitmentsScreen client={commitmentsClient} />
         ) : route === 'periods' ? (
