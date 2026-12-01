@@ -36,9 +36,9 @@ export function AttachWorkForm({ commitments, onSave, onCancel }: AttachWorkForm
     return (
       <div className="resource-form resource-work-form" aria-labelledby={`${prefix}-heading`}>
         <h2 className="resource-form-title" id={`${prefix}-heading`}>
-          Attach to a commitment
+          Add to an existing commitment
         </h2>
-        <p className="resource-work-none">No commitments to attach to yet.</p>
+        <p className="resource-work-none">No commitments to add to yet.</p>
         <div className="resource-form-actions">
           <button type="button" onClick={onCancel}>
             Close
@@ -56,7 +56,7 @@ export function AttachWorkForm({ commitments, onSave, onCancel }: AttachWorkForm
       aria-labelledby={`${prefix}-heading`}
     >
       <h2 className="resource-form-title" id={`${prefix}-heading`}>
-        Attach to a commitment
+        Add to an existing commitment
       </h2>
       <div className="resource-field">
         <div className="resource-field-head">
