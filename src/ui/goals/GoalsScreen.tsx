@@ -187,7 +187,7 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
                   <input
                     id="new-goal"
                     value={newGoalTitle}
-                    placeholder="What do you want to do?"
+                    placeholder="Goal title"
                     onChange={(event) => setNewGoalTitle(event.target.value)}
                   />
                   <button type="submit">Add goal</button>

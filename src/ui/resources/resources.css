@@ -356,6 +356,26 @@
   font-size: 12.5px;
 }
 
+.resource-commitment-link {
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.resource-commitment-link:hover {
+  background: var(--raised);
+}
+
+.resource-commitment-link:hover .resource-commitment-title {
+  color: var(--accent);
+}
+
 .resource-commitment-title {
   overflow: hidden;
   white-space: nowrap;

@@ -151,19 +151,20 @@
 }
 
 .focus-resume {
+  display: -webkit-box;
   overflow: hidden;
   color: var(--muted);
   font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .focus-badges {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) 96px minmax(0, 1.6fr);
+  grid-template-columns: 200px 100px minmax(0, 1fr);
   gap: var(--gap);
   align-items: center;
-  margin-top: 8px;
+  margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--rule);
   font-size: 12px;
@@ -180,6 +181,17 @@
 }
 
 @media (max-width: 760px) {
+  .period-title {
+    flex-wrap: wrap;
+    column-gap: 12px;
+    row-gap: 2px;
+  }
+
+  .period-title .dates {
+    order: 1;
+    flex-basis: 100%;
+  }
+
   .focus-badges {
     grid-template-columns: 1fr 1fr;
   }

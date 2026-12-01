@@ -23,9 +23,10 @@
 
 .roadmap-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 16px;
+  gap: 10px 16px;
   margin-bottom: 18px;
 }
 
@@ -689,9 +690,17 @@
 }
 
 .undecided-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   margin-bottom: 10px;
   font-size: 14px;
   font-weight: 500;
+}
+
+.undecided-head .num {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .undecided-grid {
@@ -705,5 +714,9 @@
   .undecided-grid,
   .proj-grid {
     grid-template-columns: 1fr;
+  }
+
+  .ended-stub {
+    min-height: 96px;
   }
 }
