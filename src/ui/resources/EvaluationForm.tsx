@@ -94,9 +94,9 @@ export function EvaluationForm({ initial, onSave, onCancel }: EvaluationFormProp
       className="resource-form resource-eval-form"
       onSubmit={submit}
       noValidate
-      aria-labelledby={`${prefix}-title`}
+      aria-labelledby={`${prefix}-heading`}
     >
-      <h2 className="resource-form-title" id={`${prefix}-title`}>
+      <h2 className="resource-form-title" id={`${prefix}-heading`}>
         {initial === undefined ? 'Add evaluation' : 'Edit evaluation'}
       </h2>
       <div className="resource-field">

@@ -34,8 +34,8 @@ export function AttachWorkForm({ commitments, onSave, onCancel }: AttachWorkForm
 
   if (commitments.length === 0) {
     return (
-      <div className="resource-form resource-work-form" aria-labelledby={`${prefix}-title`}>
-        <h2 className="resource-form-title" id={`${prefix}-title`}>
+      <div className="resource-form resource-work-form" aria-labelledby={`${prefix}-heading`}>
+        <h2 className="resource-form-title" id={`${prefix}-heading`}>
           Attach to a commitment
         </h2>
         <p className="resource-work-none">No commitments to attach to yet.</p>
@@ -53,9 +53,9 @@ export function AttachWorkForm({ commitments, onSave, onCancel }: AttachWorkForm
       className="resource-form resource-work-form"
       onSubmit={submit}
       noValidate
-      aria-labelledby={`${prefix}-title`}
+      aria-labelledby={`${prefix}-heading`}
     >
-      <h2 className="resource-form-title" id={`${prefix}-title`}>
+      <h2 className="resource-form-title" id={`${prefix}-heading`}>
         Attach to a commitment
       </h2>
       <div className="resource-field">

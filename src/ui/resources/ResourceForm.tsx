@@ -62,9 +62,9 @@ export function ResourceForm({ initial, onSave, onCancel }: ResourceFormProps) {
       className="resource-form"
       onSubmit={submit}
       noValidate
-      aria-labelledby={`${prefix}-title`}
+      aria-labelledby={`${prefix}-heading`}
     >
-      <h2 className="resource-form-title" id={`${prefix}-title`}>
+      <h2 className="resource-form-title" id={`${prefix}-heading`}>
         {initial === undefined ? 'Add resource' : 'Edit resource'}
       </h2>
       {FIELDS.map(({ key, label, max }) => {
