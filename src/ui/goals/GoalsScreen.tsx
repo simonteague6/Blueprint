@@ -12,6 +12,8 @@ interface GoalsScreenProps {
   client: GoalsClient;
   /** The app-shell drawer consumes this selection; this screen only reports it. */
   onSelectCommitment?: (commitment: GoalCommitmentReference) => void;
+  /** Opens the commitment form with this goal; the app shell owns the route. */
+  onNewCommitment?: (goal: GoalItem) => void;
 }
 
 type FormTarget = { kind: 'create'; title: string } | { kind: 'edit'; id: string };
@@ -25,7 +27,7 @@ function deleteConfirmation(goal: GoalItem): string {
   return `Delete "${goal.title}"? Its ${links} commitment ${effect} removed. The commitments themselves are kept.`;
 }
 
-export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
+export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: GoalsScreenProps) {
   const store = useMemo(() => createGoalsStore(client), [client]);
   const state = useGoals(store);
   /** Undefined until the learner toggles a sheet; the first Goal starts expanded. */
@@ -157,6 +159,7 @@ export function GoalsScreen({ client, onSelectCommitment }: GoalsScreenProps) {
                   onSave={save}
                   onCancel={() => setForm(undefined)}
                   onDelete={() => void deleteGoal(goal)}
+                  onNewCommitment={() => onNewCommitment?.(goal)}
                   onSelectCommitment={select}
                 />
               );

@@ -5,9 +5,11 @@ import {
   type CommitmentItem,
   type CommitmentType,
   type CommitmentWorkload,
+  type GoalSummary,
   type PeriodSummary,
+  type ResourceSummary,
 } from '../../operations/types.js';
-import { COMMITMENT_TYPE_LABELS, COMMITMENT_WORKLOAD_LABELS } from '../labels.js';
+import { COMMITMENT_TYPE_LABELS, COMMITMENT_WORKLOAD_LABELS, resourceLabel } from '../labels.js';
 import { messageOf } from '../message.js';
 import { useEscape } from '../useEscape.js';
 import { formatCredits, parseCredits } from './credits.js';
@@ -20,6 +22,9 @@ export interface CommitmentValues {
   course_code: string | null;
   credits: number | null;
   period_ids: string[];
+  goal_ids: string[];
+  main_resource_id: string | null;
+  supporting_resource_ids: string[];
 }
 
 type Field = 'title' | 'type' | 'course_code' | 'credits';
@@ -31,17 +36,32 @@ interface Draft {
   course_code: string;
   credits: string;
   period_ids: string[];
+  goal_ids: string[];
+  main_resource_id: string;
+  supporting_resource_ids: string[];
 }
 
 export interface CommitmentFormProps {
   initial?: CommitmentItem;
   periods: PeriodSummary[];
+  goals: GoalSummary[];
+  resources: ResourceSummary[];
+  /** Goals to select when creating; ignored while editing. */
+  initialGoalIds?: string[];
   /** Resolves to a refusal message, or undefined once the write is saved. */
   onSave(values: CommitmentValues): Promise<string | undefined>;
   onClose(): void;
 }
 
-export function CommitmentForm({ initial, periods, onSave, onClose }: CommitmentFormProps) {
+export function CommitmentForm({
+  initial,
+  periods,
+  goals,
+  resources,
+  initialGoalIds,
+  onSave,
+  onClose,
+}: CommitmentFormProps) {
   const creating = initial === undefined;
   const [values, setValues] = useState<Draft>(() => ({
     title: initial?.title ?? '',
@@ -50,6 +70,12 @@ export function CommitmentForm({ initial, periods, onSave, onClose }: Commitment
     course_code: initial?.course_code ?? '',
     credits: initial?.credits == null ? '' : formatCredits(initial.credits),
     period_ids: initial?.periods.map((period) => period.id) ?? [],
+    goal_ids: initial?.goals.map((goal) => goal.id) ?? initialGoalIds ?? [],
+    main_resource_id: initial?.resources.find((resource) => resource.role === 'main')?.id ?? '',
+    supporting_resource_ids:
+      initial?.resources
+        .filter((resource) => resource.role === 'supporting')
+        .map((resource) => resource.id) ?? [],
   }));
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [refusal, setRefusal] = useState<string>();
@@ -93,6 +119,11 @@ export function CommitmentForm({ initial, periods, onSave, onClose }: Commitment
         course_code: university && code !== '' ? code : null,
         credits: university && credits !== undefined ? credits : null,
         period_ids: values.period_ids,
+        goal_ids: values.goal_ids,
+        main_resource_id: values.main_resource_id === '' ? null : values.main_resource_id,
+        supporting_resource_ids: values.supporting_resource_ids.filter(
+          (id) => id !== values.main_resource_id,
+        ),
       });
       if (message === undefined) onClose();
       else setRefusal(message);
@@ -119,6 +150,34 @@ export function CommitmentForm({ initial, periods, onSave, onClose }: Commitment
       period_ids: checked
         ? [...values.period_ids, id]
         : values.period_ids.filter((periodId) => periodId !== id),
+    });
+  }
+
+  function toggleGoal(id: string, checked: boolean) {
+    setValues({
+      ...values,
+      goal_ids: checked
+        ? [...values.goal_ids, id]
+        : values.goal_ids.filter((goalId) => goalId !== id),
+    });
+  }
+
+  function toggleSupportingResource(id: string, checked: boolean) {
+    setValues({
+      ...values,
+      supporting_resource_ids: checked
+        ? [...values.supporting_resource_ids, id]
+        : values.supporting_resource_ids.filter((resourceId) => resourceId !== id),
+    });
+  }
+
+  function chooseMainResource(id: string) {
+    setValues({
+      ...values,
+      main_resource_id: id,
+      supporting_resource_ids: values.supporting_resource_ids.filter(
+        (resourceId) => resourceId !== id,
+      ),
     });
   }
 
@@ -241,6 +300,61 @@ export function CommitmentForm({ initial, periods, onSave, onClose }: Commitment
           ))}
         </select>
       </div>
+
+      <fieldset className="commitment-placements-field">
+        <legend>Goals</legend>
+        {goals.length === 0 ? (
+          <p className="commitment-no-periods">No goals yet</p>
+        ) : (
+          goals.map((goal) => (
+            <label key={goal.id} className="commitment-check">
+              <input
+                type="checkbox"
+                checked={values.goal_ids.includes(goal.id)}
+                onChange={(event) => toggleGoal(goal.id, event.target.checked)}
+              />
+              {goal.title}
+            </label>
+          ))
+        )}
+      </fieldset>
+
+      <div className="commitment-field">
+        <label htmlFor={`${prefix}-main-resource`}>Main resource</label>
+        <select
+          id={`${prefix}-main-resource`}
+          name="main_resource"
+          value={values.main_resource_id}
+          onChange={(event) => chooseMainResource(event.target.value)}
+        >
+          <option value="">None</option>
+          {resources.map((resource) => (
+            <option key={resource.id} value={resource.id}>
+              {resourceLabel(resource)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <fieldset className="commitment-placements-field">
+        <legend>Supporting resources</legend>
+        {resources.length === 0 ? (
+          <p className="commitment-no-periods">No resources yet</p>
+        ) : (
+          resources
+            .filter((resource) => resource.id !== values.main_resource_id)
+            .map((resource) => (
+              <label key={resource.id} className="commitment-check">
+                <input
+                  type="checkbox"
+                  checked={values.supporting_resource_ids.includes(resource.id)}
+                  onChange={(event) => toggleSupportingResource(resource.id, event.target.checked)}
+                />
+                {resourceLabel(resource)}
+              </label>
+            ))
+        )}
+      </fieldset>
 
       <fieldset className="commitment-placements-field">
         <legend>Placements</legend>

@@ -1,21 +1,29 @@
 import type { ListCommitmentsRequest } from '../../operations/commitments.js';
+import type { ListGoalsRequest } from '../../operations/goals.js';
 import type { ApplyChangesRequest } from '../../operations/operations.js';
 import type { ListPeriodsRequest } from '../../operations/periods.js';
+import type { ListResourcesRequest } from '../../operations/resources.js';
 import type {
   ApplyChangesResult,
   CommitmentItem,
   CommitmentSummary,
+  GoalSummary,
   ListResult,
   PeriodListResult,
   ReadResult,
+  ResourceSummary,
 } from '../../operations/types.js';
+import { fetchGoals } from '../goals/client.js';
 import { createApplyChanges, readJson } from '../http.js';
 import { fetchPeriods } from '../periods/client.js';
+import { fetchResources } from '../resources/client.js';
 
 export interface CommitmentsClient {
   listCommitments(request?: ListCommitmentsRequest): Promise<ListResult<CommitmentSummary>>;
   getCommitment(id: string): Promise<ReadResult<CommitmentItem>>;
   listPeriods(request?: ListPeriodsRequest): Promise<PeriodListResult>;
+  listGoals(request?: ListGoalsRequest): Promise<ListResult<GoalSummary>>;
+  listResources(request?: ListResourcesRequest): Promise<ListResult<ResourceSummary>>;
   applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult>;
 }
 
@@ -46,6 +54,14 @@ export function createHttpCommitmentsClient(fetchImpl: typeof fetch = fetch): Co
 
     listPeriods(request: ListPeriodsRequest = {}) {
       return fetchPeriods(fetchImpl, request);
+    },
+
+    listGoals(request: ListGoalsRequest = {}) {
+      return fetchGoals(fetchImpl, request);
+    },
+
+    listResources(request: ListResourcesRequest = {}) {
+      return fetchResources(fetchImpl, request);
     },
 
     applyChanges: createApplyChanges(fetchImpl),

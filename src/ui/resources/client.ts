@@ -20,19 +20,27 @@ export interface ResourcesClient {
   applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult>;
 }
 
+/** The one /api/resources list request, shared with clients that also read resources. */
+export async function fetchResources(
+  fetchImpl: typeof fetch,
+  request: ListResourcesRequest = {},
+): Promise<ListResult<ResourceSummary>> {
+  const query = new URLSearchParams();
+  if (request.query !== undefined) query.set('query', request.query);
+  if (request.url !== undefined) query.set('url', request.url);
+  if (request.evaluated !== undefined) query.set('evaluated', String(request.evaluated));
+  if (request.limit !== undefined) query.set('limit', String(request.limit));
+  if (request.cursor !== undefined) query.set('cursor', request.cursor);
+  const search = query.toString();
+  return readJson<ListResult<ResourceSummary>>(
+    await fetchImpl(`/api/resources${search === '' ? '' : `?${search}`}`),
+  );
+}
+
 export function createHttpResourcesClient(fetchImpl: typeof fetch = fetch): ResourcesClient {
   return {
-    async listResources(request: ListResourcesRequest = {}) {
-      const query = new URLSearchParams();
-      if (request.query !== undefined) query.set('query', request.query);
-      if (request.url !== undefined) query.set('url', request.url);
-      if (request.evaluated !== undefined) query.set('evaluated', String(request.evaluated));
-      if (request.limit !== undefined) query.set('limit', String(request.limit));
-      if (request.cursor !== undefined) query.set('cursor', request.cursor);
-      const search = query.toString();
-      return readJson<ListResult<ResourceSummary>>(
-        await fetchImpl(`/api/resources${search === '' ? '' : `?${search}`}`),
-      );
+    listResources(request: ListResourcesRequest = {}) {
+      return fetchResources(fetchImpl, request);
     },
 
     async getResource(id: string) {

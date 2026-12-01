@@ -251,16 +251,33 @@
   font-size: 12.5px;
 }
 
-.goal-delete {
-  display: block;
-  height: 32px;
+.goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0 18px 12px;
+}
+
+.goal-new-commitment,
+.goal-delete {
+  height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--raised);
-  color: var(--danger-ink);
   font-size: 13px;
+}
+
+.goal-new-commitment {
+  color: var(--text);
+}
+
+.goal-new-commitment:hover {
+  border-color: var(--accent);
+}
+
+.goal-delete {
+  color: var(--danger-ink);
 }
 
 .goal-delete:hover {
