@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { CommitmentState } from '../../operations/types.js';
+import type { CommitmentState, CommitmentSummary } from '../../operations/types.js';
 import { COMMITMENT_STATE_LABELS } from '../labels.js';
 import { CommitmentDetail } from './CommitmentDetail.js';
 import { CommitmentForm, type CommitmentValues } from './CommitmentForm.js';
@@ -8,17 +8,38 @@ import type { CommitmentsClient } from './client.js';
 import { useCommitments } from './useCommitments.js';
 import './commitments.css';
 
-export function CommitmentsScreen({ client }: { client: CommitmentsClient }) {
+/** The one confirmation, naming what the write removes and what it keeps. */
+function deleteConfirmation(commitment: CommitmentSummary): string {
+  return `Delete "${commitment.title}"? The record, its placements, and its links are removed; its resources, goals, and periods are kept.`;
+}
+
+interface CommitmentsScreenProps {
+  client: CommitmentsClient;
+  /** Opens the create form with this goal already selected. */
+  initialGoalId?: string;
+}
+
+export function CommitmentsScreen({ client, initialGoalId }: CommitmentsScreenProps) {
   const store = useMemo(() => createCommitmentsStore(client), [client]);
   const state = useCommitments(store);
   const [actionError, setActionError] = useState<string>();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(initialGoalId !== undefined);
+  /** Only the form opened from a goal carries its preselection. */
+  const [initialGoalIds, setInitialGoalIds] = useState<string[] | undefined>(
+    initialGoalId === undefined ? undefined : [initialGoalId],
+  );
 
   useEffect(() => {
     setActionError(undefined);
-    setCreating(false);
+    setCreating(initialGoalId !== undefined);
+    setInitialGoalIds(initialGoalId === undefined ? undefined : [initialGoalId]);
     void store.load();
-  }, [store]);
+  }, [store, initialGoalId]);
+
+  function closeForm() {
+    setCreating(false);
+    setInitialGoalIds(undefined);
+  }
 
   async function open(id: string) {
     setActionError(undefined);
@@ -42,6 +63,14 @@ export function CommitmentsScreen({ client }: { client: CommitmentsClient }) {
     return store.create(values);
   }
 
+  async function remove(commitment: CommitmentSummary) {
+    if (!window.confirm(deleteConfirmation(commitment))) return;
+    setActionError(undefined);
+
+    const message = await store.remove(commitment.id);
+    if (message !== undefined) setActionError(message);
+  }
+
   const detail = state.status === 'ready' ? state.detail : undefined;
   const panelOpen = state.status === 'ready' && (creating || detail !== undefined);
 
@@ -57,6 +86,7 @@ export function CommitmentsScreen({ client }: { client: CommitmentsClient }) {
               onClick={() => {
                 setActionError(undefined);
                 store.close();
+                setInitialGoalIds(undefined);
                 setCreating(true);
               }}
             >
@@ -106,15 +136,21 @@ export function CommitmentsScreen({ client }: { client: CommitmentsClient }) {
         creating ? (
           <CommitmentForm
             periods={state.periods}
+            goals={state.goals}
+            resources={state.resources}
+            initialGoalIds={initialGoalIds}
             onSave={saveNew}
-            onClose={() => setCreating(false)}
+            onClose={closeForm}
           />
         ) : detail === undefined ? null : (
           <CommitmentDetail
             commitment={detail}
             periods={state.periods}
+            goals={state.goals}
+            resources={state.resources}
             onChangeState={(next) => changeState(detail.id, next)}
             onSave={(values) => saveEdit(detail.id, values)}
+            onDelete={() => void remove(detail)}
             onError={setActionError}
             onClose={() => {
               setActionError(undefined);

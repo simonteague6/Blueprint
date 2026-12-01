@@ -17,6 +17,7 @@ interface GoalSheetProps {
   onSave: (values: GoalFields) => Promise<string | undefined>;
   onCancel: () => void;
   onDelete: () => void;
+  onNewCommitment: () => void;
   onSelectCommitment: (commitment: GoalCommitmentReference) => void;
 }
 
@@ -31,6 +32,7 @@ export function GoalSheet({
   onSave,
   onCancel,
   onDelete,
+  onNewCommitment,
   onSelectCommitment,
 }: GoalSheetProps) {
   const bodyId = `goal-body-${goal.id}`;
@@ -120,9 +122,14 @@ export function GoalSheet({
           )}
 
           {expanded && !editing ? (
-            <button type="button" className="goal-delete" onClick={onDelete}>
-              Delete goal
-            </button>
+            <div className="goal-actions">
+              <button type="button" className="goal-new-commitment" onClick={onNewCommitment}>
+                New commitment for this goal
+              </button>
+              <button type="button" className="goal-delete" onClick={onDelete}>
+                Delete goal
+              </button>
+            </div>
           ) : null}
         </div>
       </article>

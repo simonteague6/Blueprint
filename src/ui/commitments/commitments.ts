@@ -2,7 +2,9 @@ import type {
   CommitmentItem,
   CommitmentState,
   CommitmentSummary,
+  GoalSummary,
   PeriodSummary,
+  ResourceSummary,
 } from '../../operations/types.js';
 import { messageOf } from '../message.js';
 import type { CommitmentsClient } from './client.js';
@@ -17,6 +19,10 @@ export type CommitmentsState =
       detail?: CommitmentItem;
       periods: PeriodSummary[];
       periodsToken: string | null;
+      goals: GoalSummary[];
+      goalsToken: string | null;
+      resources: ResourceSummary[];
+      resourcesToken: string | null;
     };
 
 export interface CommitmentsStore {
@@ -29,10 +35,12 @@ export interface CommitmentsStore {
   close(): void;
   /** Applies one immediate state write; resolves to a refusal message, or undefined. */
   setState(id: string, state: CommitmentState): Promise<string | undefined>;
-  /** Replaces the record's metadata and placement set in one write. */
+  /** Replaces the record's metadata and link sets in one write. */
   update(id: string, values: CommitmentValues): Promise<string | undefined>;
   /** Creates the record through independent creation and opens it. */
   create(values: CommitmentValues): Promise<string | undefined>;
+  /** Deletes the record and its links, keeping the linked records themselves. */
+  remove(id: string): Promise<string | undefined>;
 }
 
 function summaryOf(item: CommitmentItem): CommitmentSummary {
@@ -77,10 +85,7 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
    */
   async function requireToken(
     id: string,
-  ): Promise<
-    | { token: string | null; detail: CommitmentItem; periodsToken: string | null }
-    | { error: string }
-  > {
+  ): Promise<{ token: string | null; detail: CommitmentItem } | { error: string }> {
     if (state.status !== 'ready') return { error: 'The commitments are not loaded.' };
     if (state.detail?.id !== id) {
       const opened = await open(id);
@@ -92,8 +97,17 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
     return {
       token: tokens.get(id) ?? null,
       detail: state.detail,
-      periodsToken: state.periodsToken,
     };
+  }
+
+  /** Reuses the held evidence for the record, reading it again when there is none. */
+  async function ensureToken(id: string): Promise<{ token: string } | { error: string }> {
+    const held = tokens.get(id);
+    if (held !== undefined) return { token: held };
+
+    const fetched = await fetchItem(id);
+    if ('error' in fetched) return { error: fetched.error };
+    return { token: fetched.token };
   }
 
   async function open(id: string): Promise<string | undefined> {
@@ -113,12 +127,39 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
     const data: Record<string, unknown> = {
       workload: values.workload,
       period_ids: values.period_ids,
+      goal_ids: values.goal_ids,
+      main_resource_id: values.main_resource_id,
+      supporting_resource_ids: values.supporting_resource_ids,
     };
     if (values.type === 'university_course') {
       data.course_code = values.course_code;
       data.credits = values.credits;
     }
     return data;
+  }
+
+  /** Only newly added links need their own read evidence; removals do not. */
+  function linkTokens(values: CommitmentValues, current: CommitmentItem | undefined): string[] {
+    if (state.status !== 'ready') return [];
+    const linkedPeriods = new Set(current?.periods.map((period) => period.id) ?? []);
+    const linkedGoals = new Set(current?.goals.map((goal) => goal.id) ?? []);
+    const linkedResources = new Set(current?.resources.map((resource) => resource.id) ?? []);
+    const linked = new Set([
+      ...(values.main_resource_id === null ? [] : [values.main_resource_id]),
+      ...values.supporting_resource_ids,
+    ]);
+
+    const readTokens: string[] = [];
+    if (values.period_ids.some((id) => !linkedPeriods.has(id)) && state.periodsToken !== null) {
+      readTokens.push(state.periodsToken);
+    }
+    if (values.goal_ids.some((id) => !linkedGoals.has(id)) && state.goalsToken !== null) {
+      readTokens.push(state.goalsToken);
+    }
+    if ([...linked].some((id) => !linkedResources.has(id)) && state.resourcesToken !== null) {
+      readTokens.push(state.resourcesToken);
+    }
+    return readTokens;
   }
 
   return {
@@ -138,15 +179,26 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
       tokens.clear();
       commit({ status: 'loading' });
       try {
-        const [page, periods] = await Promise.all([client.listCommitments(), client.listPeriods()]);
+        const [page, periods, goals, resources] = await Promise.all([
+          client.listCommitments(),
+          client.listPeriods(),
+          client.listGoals(),
+          client.listResources(),
+        ]);
         if (run !== loadRun) return;
         if ('error' in page) throw new Error(page.error.message);
         if ('error' in periods) throw new Error(periods.error.message);
+        if ('error' in goals) throw new Error(goals.error.message);
+        if ('error' in resources) throw new Error(resources.error.message);
         commit({
           status: 'ready',
           commitments: page.items,
           periods: periods.items,
           periodsToken: periods.read_token,
+          goals: goals.items,
+          goalsToken: goals.read_token,
+          resources: resources.items,
+          resourcesToken: resources.read_token,
         });
       } catch (cause) {
         if (run !== loadRun) return;
@@ -208,11 +260,7 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
           current = fetched.item;
         }
 
-        // Only newly added placements need their own read evidence.
-        const placed = new Set(current.periods.map((period) => period.id));
-        const addsPlacement = values.period_ids.some((periodId) => !placed.has(periodId));
-        const readTokens =
-          addsPlacement && held.periodsToken !== null ? [token, held.periodsToken] : [token];
+        const readTokens = [token, ...linkTokens(values, current)];
         const result = await client.applyChanges({
           read_tokens: readTokens,
           changes: [{ op: 'update_commitment', id, data: updateData(values) }],
@@ -241,8 +289,7 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
           type: values.type,
           ...updateData(values),
         };
-        const readTokens =
-          values.period_ids.length > 0 && state.periodsToken !== null ? [state.periodsToken] : [];
+        const readTokens = linkTokens(values, undefined);
         const result = await client.applyChanges({
           read_tokens: readTokens,
           changes: [{ op: 'create_commitment', data }],
@@ -260,6 +307,41 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
           commitments: [...state.commitments, summaryOf(fetched.item)],
           detail: fetched.item,
         });
+        return undefined;
+      } catch (cause) {
+        return messageOf(cause);
+      }
+    },
+
+    async remove(id) {
+      try {
+        if (state.status !== 'ready') return 'The commitments are not loaded.';
+        if (!state.commitments.some((commitment) => commitment.id === id)) {
+          return 'This commitment no longer exists.';
+        }
+
+        const evidence = await ensureToken(id);
+        if ('error' in evidence) return evidence.error;
+
+        const result = await client.applyChanges({
+          read_tokens: [evidence.token],
+          changes: [{ op: 'delete_commitment', id }],
+        });
+        if (!result.applied) {
+          // A refusal invalidates the evidence; the next attempt rereads first.
+          tokens.delete(id);
+          return result.errors[0]?.message ?? 'Could not delete the commitment.';
+        }
+
+        tokens.delete(id);
+        ++openRun;
+        if (state.status === 'ready') {
+          commit({
+            ...state,
+            commitments: state.commitments.filter((commitment) => commitment.id !== id),
+            detail: state.detail?.id === id ? undefined : state.detail,
+          });
+        }
         return undefined;
       } catch (cause) {
         return messageOf(cause);

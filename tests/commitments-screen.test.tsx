@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { ApplyChangesRequest } from '../src/operations/operations.js';
 import type { Operations } from '../src/operations/types.js';
 import { fixedToday } from '../src/shared/today.js';
 import { CommitmentsScreen } from '../src/ui/commitments/CommitmentsScreen.js';
 import type { CommitmentsClient } from '../src/ui/commitments/client.js';
-import { listCommitments, listPeriods, readCommitment } from './helpers.js';
+import { listCommitments, listPeriods, readCommitment, readGoal, readResource } from './helpers.js';
 import { openTestDataset, type TestDataset } from './harness.js';
 
 const TODAY = fixedToday('2026-09-15');
@@ -22,6 +22,12 @@ function clientFor(getDataset: () => TestDataset): CommitmentsClient {
     },
     async listPeriods(request) {
       return getDataset().operations.listPeriods(request);
+    },
+    async listGoals(request) {
+      return getDataset().operations.listGoals(request);
+    },
+    async listResources(request) {
+      return getDataset().operations.listResources(request);
     },
     async applyChanges(request) {
       return getDataset().operations.applyChanges(request);
@@ -49,6 +55,40 @@ function seed(operations: Operations) {
         data: { name: 'Spring 2027', start_date: '2027-01-11', end_date: '2027-05-07' },
       },
       {
+        op: 'create_goal',
+        ref: 'systems',
+        data: {
+          title: 'Learn systems',
+          specific: 'Understand how storage engines work',
+          measurable: 'Explain the design in my own notes',
+          achievable: 'Two evenings a week',
+          relevant: 'It grounds the backend work',
+          target_timeframe: 'By the end of the year',
+        },
+      },
+      {
+        op: 'create_goal',
+        ref: 'portfolio',
+        data: {
+          title: 'Build a portfolio',
+          specific: 'Ship two projects',
+          measurable: 'Both are deployed',
+          achievable: 'One project a term',
+          relevant: 'It makes the learning visible',
+          target_timeframe: 'By next summer',
+        },
+      },
+      {
+        op: 'create_resource',
+        ref: 'materials',
+        data: { title: 'Course materials' },
+      },
+      {
+        op: 'create_resource',
+        ref: 'book',
+        data: { title: 'SICP book' },
+      },
+      {
         op: 'create_commitment',
         data: {
           title: 'Data Structures',
@@ -57,6 +97,9 @@ function seed(operations: Operations) {
           course_code: 'CS 2124',
           credits: 300,
           period_ids: [{ ref: 'fall' }, { ref: 'winter' }],
+          goal_ids: [{ ref: 'systems' }],
+          main_resource_id: { ref: 'materials' },
+          supporting_resource_ids: [{ ref: 'book' }],
         },
       },
       {
@@ -88,6 +131,7 @@ describe('commitments screen', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     dataset?.remove();
     dataset = undefined;
   });
@@ -111,6 +155,14 @@ describe('commitments screen', () => {
 
   function list() {
     return screen.getByRole('region', { name: 'Commitments list' });
+  }
+
+  function fact(panel: HTMLElement, label: string) {
+    const row = [...panel.querySelectorAll('.commitment-facts > div')].find(
+      (candidate) => candidate.querySelector('dt')?.textContent === label,
+    );
+    if (row === undefined) throw new Error(`The ${label} fact is missing.`);
+    return row.querySelector('dd')?.textContent ?? '';
   }
 
   async function openCommitment(title: string) {
@@ -712,5 +764,179 @@ describe('commitments screen', () => {
     expect(saved.started_date).toBe('2026-01-05');
     expect(saved.periods.map((period) => period.name)).toEqual(['Spring 2026']);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows linked goals and resources with their roles beside placements', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+
+    const linked = await openCommitment('Data Structures');
+    const goals = within(linked).getByRole('list', { name: 'Goals' });
+    expect(goals.textContent).toBe('Learn systems');
+    expect(fact(linked, 'Main resource')).toBe('Course materials');
+    expect(fact(linked, 'Supporting resources')).toBe('SICP book');
+    expect(fact(linked, 'Placements')).toContain('Fall 2026');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Read SICP/ }));
+    const unlinked = await screen.findByRole('region', { name: 'Commitment detail' });
+    await within(unlinked).findByRole('heading', { name: 'Read SICP' });
+
+    expect(fact(unlinked, 'Goals')).toBe('None');
+    expect(fact(unlinked, 'Main resource')).toBe('None');
+    expect(fact(unlinked, 'Supporting resources')).toBe('None');
+    expect(fact(unlinked, 'Placements')).toBe('Fall 2026');
+  });
+
+  it('replaces the goal and resource links from the edit form', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Edit Data Structures' }));
+    const form = within(panel).getByRole('form', { name: 'Edit commitment' });
+    expect(
+      (within(form).getByRole('checkbox', { name: 'Learn systems' }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(form).getByRole('checkbox', { name: 'SICP book' }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(form).getByRole('checkbox', { name: 'Build a portfolio' }) as HTMLInputElement)
+        .checked,
+    ).toBe(false);
+
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Learn systems' }));
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Build a portfolio' }));
+    fireEvent.change(within(form).getByLabelText('Main resource'), {
+      target: { value: 'resource_2' },
+    });
+
+    // The chosen main is offered as supporting only after it stops being main.
+    expect(within(form).queryByRole('checkbox', { name: 'SICP book' })).toBeNull();
+    expect(within(form).getByRole('checkbox', { name: 'Course materials' })).toBeTruthy();
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Course materials' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(within(panel).queryByRole('form')).toBeNull();
+    });
+    const saved = readCommitment(dataset!.operations, 'commitment_1').item;
+    expect(saved.goals.map((goal) => goal.title)).toEqual(['Build a portfolio']);
+    expect(saved.resources).toEqual([
+      { id: 'resource_1', title: 'Course materials', role: 'supporting' },
+      { id: 'resource_2', title: 'SICP book', role: 'main' },
+    ]);
+    expect(fact(panel, 'Goals')).toBe('Build a portfolio');
+    expect(fact(panel, 'Main resource')).toBe('SICP book');
+    expect(fact(panel, 'Supporting resources')).toBe('Course materials');
+  });
+
+  it('creates a commitment with a preselected goal and chosen resources', async () => {
+    const client = open();
+    render(<CommitmentsScreen client={client} initialGoalId="goal_1" />);
+
+    const form = await screen.findByRole('form', { name: 'New commitment' });
+    expect(
+      (within(form).getByRole('checkbox', { name: 'Learn systems' }) as HTMLInputElement).checked,
+    ).toBe(true);
+
+    fireEvent.change(within(form).getByLabelText('Title'), {
+      target: { value: 'Read the storage engine paper' },
+    });
+    fireEvent.change(within(form).getByLabelText('Type'), { target: { value: 'reading' } });
+    fireEvent.change(within(form).getByLabelText('Main resource'), {
+      target: { value: 'resource_1' },
+    });
+    expect(within(form).queryByRole('checkbox', { name: 'Course materials' })).toBeNull();
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'SICP book' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('form', { name: 'New commitment' })).toBeNull();
+    });
+    const created = listCommitments(dataset!.operations).items.find(
+      (commitment) => commitment.title === 'Read the storage engine paper',
+    );
+    expect(readCommitment(dataset!.operations, created!.id).item).toMatchObject({
+      goals: [{ id: 'goal_1', title: 'Learn systems' }],
+      resources: [
+        { id: 'resource_1', title: 'Course materials', role: 'main' },
+        { id: 'resource_2', title: 'SICP book', role: 'supporting' },
+      ],
+    });
+  });
+
+  it('deletes behind a confirm that names what goes and what stays', async () => {
+    const confirm = vi.fn((_message: string) => true);
+    vi.stubGlobal('confirm', confirm);
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Delete Data Structures' }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const confirmation = confirm.mock.calls[0]?.[0] as string;
+    expect(confirmation).toContain('record');
+    expect(confirmation).toContain('placements');
+    expect(confirmation).toContain('links');
+    expect(confirmation).toContain('resources, goals, and periods are kept');
+    expect(confirmation).toContain('Data Structures');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Commitment detail' })).toBeNull();
+    });
+    expect(screen.queryByRole('button', { name: /^Data Structures/ })).toBeNull();
+    expect(listCommitments(dataset!.operations).items.map((item) => item.title)).toEqual([
+      'Read SICP',
+      'Build Blueprint',
+    ]);
+    expect(readGoal(dataset!.operations, 'goal_1').item.title).toBe('Learn systems');
+    expect(readResource(dataset!.operations, 'resource_1').item.title).toBe('Course materials');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the commitment when the delete confirm is declined', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Delete Data Structures' }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(await within(panel).findByRole('heading', { name: 'Data Structures' })).toBeTruthy();
+    expect(readCommitment(dataset!.operations, 'commitment_1').item.title).toBe('Data Structures');
+  });
+
+  it('rereads a stale commitment before retrying the delete', async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    const client = open();
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Data Structures');
+
+    const current = readCommitment(dataset!.operations, 'commitment_1');
+    const changed = dataset!.operations.applyChanges({
+      read_tokens: [current.read_token],
+      changes: [{ op: 'update_commitment', id: 'commitment_1', data: { workload: 'light' } }],
+    });
+    expect(changed.applied).toBe(true);
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Delete Data Structures' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('changed since it was read');
+    expect(readCommitment(dataset!.operations, 'commitment_1').item.title).toBe('Data Structures');
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Delete Data Structures' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Commitment detail' })).toBeNull();
+    });
+    expect(
+      listCommitments(dataset!.operations).items.some(
+        (commitment) => commitment.title === 'Data Structures',
+      ),
+    ).toBe(false);
   });
 });
