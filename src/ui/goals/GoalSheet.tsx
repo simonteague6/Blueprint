@@ -1,33 +1,10 @@
-import type {
-  CommitmentState,
-  CommitmentType,
-  GoalCommitmentReference,
-  GoalFields,
-  GoalItem,
-} from '../../operations/types.js';
+import type { GoalCommitmentReference, GoalFields, GoalItem } from '../../operations/types.js';
+import { COMMITMENT_STATE_LABELS, COMMITMENT_TYPE_LABELS } from '../labels.js';
 import { GOAL_FIELDS } from './fields.js';
 import { GoalForm } from './GoalForm.js';
-import { PencilIcon } from './PencilIcon.js';
+import { PencilIcon } from '../PencilIcon.js';
 
 const SMART_FIELDS = GOAL_FIELDS.slice(1);
-
-const TYPE_LABELS: Record<CommitmentType, string> = {
-  university_course: 'University course',
-  course: 'Course',
-  certification: 'Certification',
-  reading: 'Reading',
-  video: 'Video',
-  practice: 'Practice',
-  project: 'Project',
-};
-
-const STATE_LABELS: Record<CommitmentState, string> = {
-  planned: 'Planned',
-  active: 'Active',
-  paused: 'Paused',
-  completed: 'Completed',
-  dropped: 'Dropped',
-};
 
 interface GoalSheetProps {
   goal: GoalItem;
@@ -131,10 +108,10 @@ export function GoalSheet({
                   >
                     <span className="gc-title">{commitment.title}</span>
                     <span className="type">
-                      {commitment.course_code ?? TYPE_LABELS[commitment.type]}
+                      {commitment.course_code ?? COMMITMENT_TYPE_LABELS[commitment.type]}
                     </span>
                     <span className={`state ${commitment.state}`}>
-                      {STATE_LABELS[commitment.state]}
+                      {COMMITMENT_STATE_LABELS[commitment.state]}
                     </span>
                   </button>
                 </li>
