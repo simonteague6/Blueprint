@@ -45,6 +45,17 @@ function linkHref(url: string): string {
   return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
 }
 
+/** The visible URL drops its query string and fragment; unparseable values stay as stored. */
+function displayUrl(url: string): string {
+  try {
+    new URL(linkHref(url));
+  } catch {
+    return url;
+  }
+  const end = url.search(/[?#]/);
+  return end === -1 ? url : url.slice(0, end);
+}
+
 function domainOf(url: string): string {
   try {
     return new URL(linkHref(url)).hostname;
@@ -361,8 +372,14 @@ function ResourceDetail({
         ) : null}
       </div>
       {resource.url === null ? null : (
-        <a className="resource-link" href={linkHref(resource.url)} target="_blank" rel="noreferrer">
-          {resource.url}
+        <a
+          className="resource-link"
+          href={linkHref(resource.url)}
+          title={resource.url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {displayUrl(resource.url)}
         </a>
       )}
       {resource.note === null ? null : <p className="resource-note">{resource.note}</p>}
@@ -371,10 +388,10 @@ function ResourceDetail({
       {canEdit ? (
         <div className="resource-work-actions">
           <button type="button" className="resource-work-choose" onClick={onChooseWork}>
-            Choose this as work
+            Make this a commitment
           </button>
           <button type="button" className="resource-work-attach" onClick={onAttachWork}>
-            Attach to a commitment
+            Add to an existing commitment
           </button>
         </div>
       ) : null}
