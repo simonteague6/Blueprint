@@ -85,7 +85,10 @@ function AppShell() {
             onSelectCommitment={(commitment) => drawer.open(commitment.id)}
           />
         ) : route === 'resources' ? (
-          <ResourcesScreen client={resourcesClient} />
+          <ResourcesScreen
+            client={resourcesClient}
+            onSelectCommitment={(commitmentId) => drawer.open(commitmentId)}
+          />
         ) : route === 'home' ? (
           <HomeScreen client={homeClient} dataVersion={drawer.dataVersion} />
         ) : (
