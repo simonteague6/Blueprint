@@ -8,12 +8,13 @@ import type {
   ReadResult,
 } from '../../operations/types.js';
 import type { ApplyChangesRequest } from '../../operations/operations.js';
+import type { ListPeriodsRequest } from '../../operations/periods.js';
 import { createHttpCommitmentsClient } from '../commitments/client.js';
 import { createHttpPeriodsClient } from '../periods/client.js';
 
 /** Roadmap composes the same reads and writes agents use; it needs no store of its own. */
 export interface RoadmapClient {
-  listPeriods(cursor?: string): Promise<PeriodListResult>;
+  listPeriods(request?: ListPeriodsRequest): Promise<PeriodListResult>;
   getPeriod(id: string): Promise<ReadResult<PeriodItem>>;
   listCommitments(cursor?: string): Promise<ListResult<CommitmentSummary>>;
   getCommitment(id: string): Promise<ReadResult<CommitmentItem>>;
@@ -24,8 +25,7 @@ export function createHttpRoadmapClient(fetchImpl: typeof fetch = fetch): Roadma
   const commitments = createHttpCommitmentsClient(fetchImpl);
   const periods = createHttpPeriodsClient(fetchImpl);
   return {
-    listPeriods: (cursor) =>
-      periods.listPeriods({ limit: 100, ...(cursor === undefined ? {} : { cursor }) }),
+    listPeriods: (request = {}) => periods.listPeriods({ limit: 100, ...request }),
     getPeriod: (id) => periods.getPeriod(id),
     listCommitments: (cursor) =>
       commitments.listCommitments({ limit: 100, ...(cursor === undefined ? {} : { cursor }) }),

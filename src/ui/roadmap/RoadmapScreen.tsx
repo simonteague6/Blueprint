@@ -7,11 +7,13 @@ import type {
   PeriodFields,
   PeriodItem,
   PeriodSummary,
+  UniversityTotals,
 } from '../../operations/types.js';
 import { localToday } from '../../shared/today.js';
 import { COMMITMENT_STATE_LABELS, COMMITMENT_WORKLOAD_LABELS } from '../labels.js';
 import { messageOf } from '../message.js';
 import { typeMarker, useCommitmentDrawer } from '../drawer/CommitmentDrawer.js';
+import { formatCredits } from '../commitments/credits.js';
 import { formatPeriodRange } from '../periods/dates.js';
 import { PeriodEditor } from '../periods/PeriodEditor.js';
 import { refusalOf, type PeriodRefusal } from '../periods/periods.js';
@@ -22,12 +24,22 @@ import './roadmap.css';
 
 type Page<T> = { items: T[]; next_cursor: string | null } | { error: { message: string } };
 
+interface ProjectionPeriod {
+  period: PeriodItem;
+  courses: CommitmentItem[];
+  totals: UniversityTotals;
+}
+
 interface RoadmapData {
   today: string;
   window: PeriodItem[];
   ended: PeriodItem[];
   commitments: Map<string, CommitmentItem>;
+  projection: ProjectionPeriod[];
+  grandTotal: UniversityTotals | undefined;
 }
+
+type RoadmapView = 'periods' | 'projection';
 
 type RoadmapState =
   | { status: 'loading' }
@@ -57,6 +69,7 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
   const client = useMemo(() => supplied ?? createHttpRoadmapClient(), [supplied]);
   const drawer = useCommitmentDrawer();
   const [state, setState] = useState<RoadmapState>({ status: 'loading' });
+  const [view, setView] = useState<RoadmapView>('periods');
   const [hideUniversity, setHideUniversity] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [expandedEnded, setExpandedEnded] = useState<ReadonlySet<string>>(() => new Set());
@@ -74,10 +87,12 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
     async function load() {
       setState({ status: 'loading' });
       try {
-        const [periods, summaries] = await Promise.all([
-          readAll((cursor) => client.listPeriods(cursor)),
+        const [periods, summaries, universityPeriods] = await Promise.all([
+          readAll((cursor) => client.listPeriods({ cursor })),
           readAll((cursor) => client.listCommitments(cursor)),
+          client.listPeriods({ university: true }),
         ]);
+        if ('error' in universityPeriods) throw new Error(universityPeriods.error.message);
         const today = localToday();
         const sorted = [...periods].sort(comparePeriods);
         const current = sorted.filter(
@@ -86,16 +101,24 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
         const future = sorted.filter((period) => period.start_date > today).slice(0, 2);
         const window = [...current, ...future].sort(comparePeriods);
         const endedCandidates = sorted.filter((period) => period.end_date < today);
-        const relevantPeriods = [...window, ...endedCandidates];
+        const projectionCandidates = sorted.filter(
+          (period) => period.university && period.end_date >= today,
+        );
+        const relevantPeriods = new Map<string, PeriodSummary>();
+        for (const period of [...window, ...endedCandidates, ...projectionCandidates]) {
+          relevantPeriods.set(period.id, period);
+        }
 
         const [periodReads, commitmentReads] = await Promise.all([
-          Promise.all(relevantPeriods.map((period) => client.getPeriod(period.id))),
+          Promise.all([...relevantPeriods.values()].map((period) => client.getPeriod(period.id))),
           Promise.all(summaries.map((summary) => client.getCommitment(summary.id))),
         ]);
         if (cancelled) return;
 
+        const periodItems = new Map<string, PeriodItem>();
         for (const read of periodReads) {
           if ('error' in read) throw new Error(read.error.message);
+          periodItems.set(read.item.id, read.item);
         }
         const commitments = new Map<string, CommitmentItem>();
         for (const read of commitmentReads) {
@@ -103,15 +126,37 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
           commitments.set(read.item.id, read.item);
         }
 
-        const windowItems = periodReads
-          .slice(0, window.length)
-          .map((read) => (read as { item: PeriodItem }).item);
-        const ended = periodReads
-          .slice(window.length)
-          .map((read) => (read as { item: PeriodItem }).item)
-          .filter(hasEndedLeftover);
+        const windowItems = window.flatMap((period) => {
+          const item = periodItems.get(period.id);
+          return item === undefined ? [] : [item];
+        });
+        const ended = endedCandidates.flatMap((period) => {
+          const item = periodItems.get(period.id);
+          return item === undefined || !hasEndedLeftover(item) ? [] : [item];
+        });
+        const projection = projectionCandidates.flatMap((summary) => {
+          const period = periodItems.get(summary.id);
+          const totals = period?.university_totals;
+          if (period === undefined || totals === undefined) return [];
+          const courses = period.commitments.flatMap((reference) => {
+            if (reference.type !== 'university_course') return [];
+            const commitment = commitments.get(reference.id);
+            return commitment === undefined || commitment.state === 'dropped' ? [] : [commitment];
+          });
+          return courses.length === 0 ? [] : [{ period, courses, totals }];
+        });
 
-        setState({ status: 'ready', data: { today, window: windowItems, ended, commitments } });
+        setState({
+          status: 'ready',
+          data: {
+            today,
+            window: windowItems,
+            ended,
+            commitments,
+            projection,
+            grandTotal: universityPeriods.university_grand_total,
+          },
+        });
       } catch (cause) {
         if (!cancelled) setState({ status: 'error', error: messageOf(cause) });
       }
@@ -237,10 +282,12 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
       ) : (
         <Roadmap
           ready={state.data}
+          view={view}
           hideUniversity={hideUniversity}
           selectedId={selectedId}
           expandedEnded={expandedEnded}
           focusPeriodId={focusPeriodId}
+          onView={setView}
           onToggleUniversity={setHideUniversity}
           onSelect={select}
           onToggleEnded={toggleEnded}
@@ -257,10 +304,12 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
 
 interface RoadmapReadyProps {
   ready: RoadmapData;
+  view: RoadmapView;
   hideUniversity: boolean;
   selectedId: string | undefined;
   expandedEnded: ReadonlySet<string>;
   focusPeriodId: string | undefined;
+  onView(view: RoadmapView): void;
   onToggleUniversity(value: boolean): void;
   onSelect(id: string): void;
   onToggleEnded(id: string): void;
@@ -273,10 +322,12 @@ interface RoadmapReadyProps {
 
 function Roadmap({
   ready,
+  view,
   hideUniversity,
   selectedId,
   expandedEnded,
   focusPeriodId,
+  onView,
   onToggleUniversity,
   onSelect,
   onToggleEnded,
@@ -327,99 +378,215 @@ function Roadmap({
   return (
     <>
       <div className="roadmap-toolbar">
+        <div className="segmented" role="tablist" aria-label="Roadmap view">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'periods'}
+            onClick={() => onView('periods')}
+          >
+            Periods
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'projection'}
+            onClick={() => onView('projection')}
+          >
+            University projection
+          </button>
+        </div>
         <button type="button" className="toolbar-action" onClick={onCreatePeriod}>
           + New period
         </button>
         <button type="button" className="toolbar-action" onClick={onCreateCommitment}>
           + New commitment
         </button>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={hideUniversity}
-            onChange={(event) => onToggleUniversity(event.currentTarget.checked)}
-          />
-          <span className="switch" aria-hidden="true" />
-          <span>Hide university courses</span>
-        </label>
+        {view === 'periods' ? (
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={hideUniversity}
+              onChange={(event) => onToggleUniversity(event.currentTarget.checked)}
+            />
+            <span className="switch" aria-hidden="true" />
+            <span>Hide university courses</span>
+          </label>
+        ) : null}
       </div>
 
-      <PeriodStrip periods={stripPeriods} today={ready.today} />
-
-      {boardPeriods.length === 0 ? (
-        <p className="empty-window">No periods in this window</p>
+      {view === 'projection' ? (
+        <Projection
+          periods={ready.projection}
+          grandTotal={ready.grandTotal}
+          today={ready.today}
+          selectedId={selectedId}
+          onSelect={onSelect}
+        />
       ) : (
-        <div
-          className="board"
-          style={{ '--board-template': template } as CSSProperties}
-          aria-label="Periods"
-        >
-          {boardPeriods.map((period) =>
-            endedIds.has(period.id) ? (
-              expandedEnded.has(period.id) ? (
-                <PeriodColumn
-                  key={period.id}
-                  period={period}
-                  cards={cardsFor(period)}
-                  today={ready.today}
-                  selectedId={selectedId}
-                  focused={period.id === focusPeriodId}
+        <>
+          <PeriodStrip periods={stripPeriods} today={ready.today} />
+
+          {boardPeriods.length === 0 ? (
+            <p className="empty-window">No periods in this window</p>
+          ) : (
+            <div
+              className="board"
+              style={{ '--board-template': template } as CSSProperties}
+              aria-label="Periods"
+            >
+              {boardPeriods.map((period) =>
+                endedIds.has(period.id) ? (
+                  expandedEnded.has(period.id) ? (
+                    <PeriodColumn
+                      key={period.id}
+                      period={period}
+                      cards={cardsFor(period)}
+                      today={ready.today}
+                      selectedId={selectedId}
+                      focused={period.id === focusPeriodId}
+                      onSelect={onSelect}
+                      onEditPlacement={onEditPlacement}
+                      onChangeState={onChangeState}
+                      onEditPeriod={onEditPeriod}
+                      onCollapse={() => onToggleEnded(period.id)}
+                    />
+                  ) : (
+                    <EndedStub
+                      key={period.id}
+                      period={period}
+                      count={
+                        period.commitments.filter(
+                          (reference) => reference.notice === 'ended_leftover',
+                        ).length
+                      }
+                      onExpand={() => onToggleEnded(period.id)}
+                    />
+                  )
+                ) : (
+                  <PeriodColumn
+                    key={period.id}
+                    period={period}
+                    cards={cardsFor(period)}
+                    today={ready.today}
+                    selectedId={selectedId}
+                    focused={period.id === focusPeriodId}
+                    onSelect={onSelect}
+                    onEditPlacement={onEditPlacement}
+                    onChangeState={onChangeState}
+                    onEditPeriod={onEditPeriod}
+                  />
+                ),
+              )}
+            </div>
+          )}
+
+          <section className="undecided-row" aria-label="No period decided">
+            <h2 className="undecided-head">
+              No period decided <span className="num">{undecided.length}</span>
+            </h2>
+            <div className="undecided-grid">
+              {undecided.map((commitment) => (
+                <RoadmapCard
+                  key={commitment.id}
+                  commitment={commitment}
+                  notice={null}
+                  periodId={null}
+                  selected={commitment.id === selectedId}
                   onSelect={onSelect}
                   onEditPlacement={onEditPlacement}
                   onChangeState={onChangeState}
-                  onEditPeriod={onEditPeriod}
-                  onCollapse={() => onToggleEnded(period.id)}
                 />
-              ) : (
-                <EndedStub
-                  key={period.id}
-                  period={period}
-                  count={
-                    period.commitments.filter((reference) => reference.notice === 'ended_leftover')
-                      .length
-                  }
-                  onExpand={() => onToggleEnded(period.id)}
-                />
-              )
-            ) : (
-              <PeriodColumn
-                key={period.id}
-                period={period}
-                cards={cardsFor(period)}
-                today={ready.today}
-                selectedId={selectedId}
-                focused={period.id === focusPeriodId}
-                onSelect={onSelect}
-                onEditPlacement={onEditPlacement}
-                onChangeState={onChangeState}
-                onEditPeriod={onEditPeriod}
-              />
-            ),
-          )}
-        </div>
+              ))}
+            </div>
+          </section>
+        </>
       )}
-
-      <section className="undecided-row" aria-label="No period decided">
-        <h2 className="undecided-head">
-          No period decided <span className="num">{undecided.length}</span>
-        </h2>
-        <div className="undecided-grid">
-          {undecided.map((commitment) => (
-            <RoadmapCard
-              key={commitment.id}
-              commitment={commitment}
-              notice={null}
-              periodId={null}
-              selected={commitment.id === selectedId}
-              onSelect={onSelect}
-              onEditPlacement={onEditPlacement}
-              onChangeState={onChangeState}
-            />
-          ))}
-        </div>
-      </section>
     </>
   );
+}
+
+interface ProjectionProps {
+  periods: ProjectionPeriod[];
+  grandTotal: UniversityTotals | undefined;
+  today: string;
+  selectedId: string | undefined;
+  onSelect(id: string): void;
+}
+
+/** The University projection view: marked, not-ended periods and their credit reads. */
+function Projection({ periods, grandTotal, today, selectedId, onSelect }: ProjectionProps) {
+  if (periods.length === 0) {
+    return <p className="empty-window">No university courses in marked periods</p>;
+  }
+
+  return (
+    <div className="projection">
+      {grandTotal === undefined ? null : (
+        <div className="proj-summary">
+          {grandTotal.missing === 0 ? null : (
+            <p className="proj-unknown">{unknownCredits(grandTotal.missing)}</p>
+          )}
+          <p className="proj-total">
+            <span className="num">{formatCredits(grandTotal.credits)}</span>{' '}
+            {grandTotal.credits === 100 ? 'credit' : 'credits'} across{' '}
+            {periods.length === 1 ? '1 period' : `${periods.length} periods`}
+          </p>
+        </div>
+      )}
+      <div className="proj-grid" style={{ '--proj-cols': periods.length } as CSSProperties}>
+        {periods.map(({ period, courses, totals }) => (
+          <section
+            key={period.id}
+            className={`proj-col${isCurrent(period, today) ? ' current' : ''}`}
+            aria-label={period.name}
+            data-period-id={period.id}
+          >
+            <header className="col-head">
+              <h2>{period.name}</h2>
+              <span className="dates">{creditsText(totals.credits)}</span>
+              {totals.missing === 0 ? null : (
+                <span className="proj-unknown">{unknownCredits(totals.missing)}</span>
+              )}
+              {isCurrent(period, today) ? (
+                <span className="current-mark">
+                  <i aria-hidden="true" />
+                  Current
+                </span>
+              ) : null}
+            </header>
+            <ul>
+              {courses.map((course) => (
+                <li key={course.id}>
+                  <button
+                    type="button"
+                    className={`proj-row${course.id === selectedId ? ' selected' : ''}`}
+                    aria-pressed={course.id === selectedId}
+                    onClick={() => onSelect(course.id)}
+                  >
+                    <span className="code">{course.course_code ?? 'No code'}</span>
+                    <span className="ptitle">{course.title}</span>
+                    <span className={`num cr${course.credits === null ? ' unknown' : ''}`}>
+                      {course.credits === null ? 'Unknown' : creditsText(course.credits)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function creditsText(hundredths: number): string {
+  const credits = formatCredits(hundredths);
+  return `${credits} ${credits === '1' ? 'credit' : 'credits'}`;
+}
+
+function unknownCredits(missing: number): string {
+  return `${missing} ${missing === 1 ? 'credit' : 'credits'} unknown`;
 }
 
 interface PeriodColumnProps {
