@@ -9,6 +9,7 @@ import { createHttpKnowledgeClient } from './knowledge/client.js';
 import { createTopicStore } from './knowledge/topics.js';
 import { ResourcesScreen } from './resources/ResourcesScreen.js';
 import { createHttpResourcesClient } from './resources/client.js';
+import { RoadmapScreen } from './roadmap/RoadmapScreen.js';
 
 type Route = 'home' | 'roadmap' | 'resources' | 'knowledge' | 'goals';
 
@@ -88,17 +89,9 @@ function AppShell() {
         ) : route === 'home' ? (
           <HomeScreen client={homeClient} dataVersion={drawer.dataVersion} />
         ) : (
-          <Placeholder name={view.label} />
+          <RoadmapScreen dataVersion={drawer.dataVersion} />
         )}
       </main>
     </div>
-  );
-}
-
-function Placeholder({ name }: { name: string }) {
-  return (
-    <section className="placeholder" aria-label={name}>
-      <h1>{name}</h1>
-    </section>
   );
 }

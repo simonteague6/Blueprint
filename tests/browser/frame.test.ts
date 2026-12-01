@@ -167,7 +167,7 @@ describe('served app frame', () => {
     );
   });
 
-  it('mounts a composed Home and keeps Roadmap a quiet placeholder', async () => {
+  it('mounts a composed Home and Roadmap', async () => {
     await open('/');
     expect(await app.page.locator('main section[aria-label="Home"]').count()).toBe(1);
     expect(await app.page.locator('.focus-card').count()).toBe(0);
@@ -179,7 +179,7 @@ describe('served app frame', () => {
     expect(await app.page.locator('main section[aria-label="Roadmap"] h1').textContent()).toBe(
       'Roadmap',
     );
-    expect(await app.page.locator('main section').count()).toBe(1);
+    expect(await app.page.locator('main > section').count()).toBe(1);
     expect(await app.page.locator('.commitments-screen, .periods-screen').count()).toBe(0);
 
     for (const [path, label] of ROUTES) {

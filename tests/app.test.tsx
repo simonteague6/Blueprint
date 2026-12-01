@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { App } from '../src/ui/App.js';
 
 const originalFetch = globalThis.fetch;
@@ -251,16 +251,15 @@ describe('app shell', () => {
     expect(screen.queryByText(/Version/)).toBeNull();
   });
 
-  it('renders a quiet Roadmap placeholder on its route', () => {
+  it('renders the Roadmap period window on its route', async () => {
     window.history.pushState({}, '', '/roadmap');
-    const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    globalThis.fetch = (async () => jsonResponse(EMPTY_LIST)) as typeof fetch;
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: 'Roadmap' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Roadmap' })).toBeTruthy();
+    expect(await screen.findByText(/No period decided/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Roadmap' }).getAttribute('aria-current')).toBe('page');
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('opens the knowledge screen on the knowledge route', async () => {
