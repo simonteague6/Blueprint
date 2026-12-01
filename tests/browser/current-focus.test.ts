@@ -193,7 +193,8 @@ describe('Current Focus', () => {
       await panel.getByRole('group', { name: 'State' }).getByRole('button').allTextContents(),
     ).toEqual(['Planned', 'Active', 'Paused', 'Completed', 'Dropped']);
     expect(await panel.locator('form, input, select, textarea').count()).toBe(0);
-    expect(await panel.getByRole('button', { name: /Save|Cancel|Edit|Delete/ }).count()).toBe(0);
+    expect(await panel.getByRole('button', { name: 'Edit Data Structures' }).count()).toBe(1);
+    expect(await panel.getByRole('button', { name: /Save|Cancel|Delete/ }).count()).toBe(0);
 
     const box = await panel.boundingBox();
     const viewport = app.page.viewportSize();

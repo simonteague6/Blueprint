@@ -36,6 +36,13 @@
   overflow-wrap: anywhere;
 }
 
+.drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.drawer-pencil,
 .drawer-close {
   display: grid;
   place-items: center;
@@ -45,13 +52,22 @@
   border-radius: var(--radius-control);
   background: var(--pill-bg);
   color: var(--pill-ink);
-  font-size: 17px;
   line-height: 1;
 }
 
+.drawer-close {
+  font-size: 17px;
+}
+
+.drawer-pencil:hover,
 .drawer-close:hover {
   color: var(--text);
   border-color: var(--border-strong);
+}
+
+.drawer-note {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .drawer-type {
