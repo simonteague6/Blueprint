@@ -29,6 +29,41 @@
   margin-bottom: 18px;
 }
 
+.roadmap-toolbar .segmented {
+  margin-right: auto;
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--pill-bg);
+}
+
+.segmented button {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.segmented button[aria-selected='true'] {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.segmented button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .toolbar-action {
   height: 30px;
   padding: 0 11px;
@@ -544,6 +579,107 @@
   font-size: 11px;
 }
 
+/* ---------- university projection ---------- */
+
+.proj-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--proj-cols, 4), minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+.proj-col {
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 2px solid var(--border);
+}
+
+.proj-col.current {
+  border-top-color: var(--accent);
+}
+
+.proj-col ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proj-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.proj-row:hover {
+  background: var(--raised);
+}
+
+.proj-row.selected {
+  border-color: var(--accent);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.proj-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.proj-row .ptitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.proj-row .code {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.proj-row .cr {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.proj-row .cr.unknown {
+  color: var(--warn-ink);
+  font-style: italic;
+}
+
+.proj-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.proj-total {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.proj-total .num {
+  color: var(--text);
+}
+
+.proj-unknown {
+  color: var(--warn-ink);
+  font-size: 11.5px;
+}
+
 /* ---------- undecided ---------- */
 
 .undecided-row {
@@ -566,7 +702,8 @@
 
 @media (max-width: 760px) {
   .board,
-  .undecided-grid {
+  .undecided-grid,
+  .proj-grid {
     grid-template-columns: 1fr;
   }
 }
