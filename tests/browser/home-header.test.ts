@@ -312,7 +312,7 @@ describe('Home period header', () => {
 
     await app.page.getByRole('link', { name: 'Roadmap' }).click();
     await app.page.locator('.roadmap .board').waitFor();
-    await app.page.locator('.rcard', { hasText: 'Planned Current' }).click();
+    await app.page.locator('.rcard', { hasText: 'Planned Current' }).locator('.rcard-open').click();
     await drawer().waitFor();
     await setDrawerState('Active');
     await drawer().getByRole('button', { name: 'Close Planned Current' }).click();
@@ -324,7 +324,7 @@ describe('Home period header', () => {
 
     await app.page.getByRole('link', { name: 'Roadmap' }).click();
     await app.page.locator('.roadmap .board').waitFor();
-    await app.page.locator('.rcard', { hasText: 'Planned Current' }).click();
+    await app.page.locator('.rcard', { hasText: 'Planned Current' }).locator('.rcard-open').click();
     await drawer().waitFor();
     await setDrawerState('Planned');
     await drawer().getByRole('button', { name: 'Close Planned Current' }).click();
