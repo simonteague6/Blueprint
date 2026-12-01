@@ -17,17 +17,25 @@ export interface GoalsClient {
   applyChanges(request: ApplyChangesRequest): Promise<ApplyChangesResult>;
 }
 
+/** The one /api/goals list request, shared with clients that also read goals. */
+export async function fetchGoals(
+  fetchImpl: typeof fetch,
+  request: ListGoalsRequest = {},
+): Promise<ListResult<GoalSummary>> {
+  const query = new URLSearchParams();
+  if (request.query !== undefined) query.set('query', request.query);
+  if (request.limit !== undefined) query.set('limit', String(request.limit));
+  if (request.cursor !== undefined) query.set('cursor', request.cursor);
+  const search = query.toString();
+  return readJson<ListResult<GoalSummary>>(
+    await fetchImpl(`/api/goals${search === '' ? '' : `?${search}`}`),
+  );
+}
+
 export function createHttpGoalsClient(fetchImpl: typeof fetch = fetch): GoalsClient {
   return {
-    async listGoals(request: ListGoalsRequest = {}) {
-      const query = new URLSearchParams();
-      if (request.query !== undefined) query.set('query', request.query);
-      if (request.limit !== undefined) query.set('limit', String(request.limit));
-      if (request.cursor !== undefined) query.set('cursor', request.cursor);
-      const search = query.toString();
-      return readJson<ListResult<GoalSummary>>(
-        await fetchImpl(`/api/goals${search === '' ? '' : `?${search}`}`),
-      );
+    listGoals(request: ListGoalsRequest = {}) {
+      return fetchGoals(fetchImpl, request);
     },
 
     async getGoal(id: string) {

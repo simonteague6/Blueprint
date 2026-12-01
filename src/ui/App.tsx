@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { GoalItem } from '../operations/types.js';
 import { StatusSchema, type Status } from '../shared/status.js';
 import { CommitmentsScreen } from './commitments/CommitmentsScreen.js';
 import { createHttpCommitmentsClient } from './commitments/client.js';
@@ -32,7 +33,27 @@ export function App() {
   const resourcesClient = useMemo(() => createHttpResourcesClient(), []);
   const commitmentsClient = useMemo(() => createHttpCommitmentsClient(), []);
   const periodsClient = useMemo(() => createHttpPeriodsClient(), []);
-  const route = currentRoute();
+  const [route, setRoute] = useState<Route>(currentRoute);
+  const [newCommitmentGoalId, setNewCommitmentGoalId] = useState<string>();
+
+  useEffect(() => {
+    const syncRoute = () => setRoute(currentRoute());
+    window.addEventListener('popstate', syncRoute);
+    return () => window.removeEventListener('popstate', syncRoute);
+  }, []);
+
+  /** Moves to another screen without reloading, so a cross-screen selection survives. */
+  function navigate(next: Route) {
+    window.history.pushState({}, '', `/${next === 'home' ? '' : next}`);
+    setRoute(next);
+  }
+
+  function newCommitmentForGoal(goal: GoalItem) {
+    setNewCommitmentGoalId(goal.id);
+    navigate('commitments');
+  }
+
+  const clearNewCommitmentGoal = useCallback(() => setNewCommitmentGoalId(undefined), []);
 
   return (
     <div className="app">
@@ -80,11 +101,15 @@ export function App() {
         {route === 'knowledge' ? (
           <KnowledgeScreen store={store} />
         ) : route === 'goals' ? (
-          <GoalsScreen client={goalsClient} />
+          <GoalsScreen client={goalsClient} onNewCommitment={newCommitmentForGoal} />
         ) : route === 'resources' ? (
           <ResourcesScreen client={resourcesClient} />
         ) : route === 'commitments' ? (
-          <CommitmentsScreen client={commitmentsClient} />
+          <CommitmentsScreen
+            client={commitmentsClient}
+            initialGoalId={newCommitmentGoalId}
+            onInitialGoalConsumed={clearNewCommitmentGoal}
+          />
         ) : route === 'periods' ? (
           <PeriodsScreen client={periodsClient} />
         ) : (

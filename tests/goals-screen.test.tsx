@@ -165,6 +165,17 @@ describe('goals screen', () => {
     expect(chip.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('reports the goal a new commitment should start from', async () => {
+    const client = createFakeGoalsClient([backendGoal, readingGoal]);
+    const onNewCommitment = vi.fn();
+    render(<GoalsScreen client={client} onNewCommitment={onNewCommitment} />);
+    await screen.findByText('Ship the backend');
+
+    fireEvent.click(screen.getByRole('button', { name: 'New commitment for this goal' }));
+
+    expect(onNewCommitment).toHaveBeenCalledWith(backendGoal);
+  });
+
   it('offers Add direction when unset and saves the text', async () => {
     const client = createFakeGoalsClient([backendGoal], null);
     render(<GoalsScreen client={client} />);

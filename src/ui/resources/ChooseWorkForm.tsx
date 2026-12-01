@@ -51,7 +51,7 @@ export function ChooseWorkForm({ resourceLabel, onSave, onCancel }: ChooseWorkFo
       aria-labelledby={`${prefix}-heading`}
     >
       <h2 className="resource-form-title" id={`${prefix}-heading`}>
-        Choose this as work
+        Make this a commitment
       </h2>
       <p className="resource-work-main">Main resource: {resourceLabel}</p>
 

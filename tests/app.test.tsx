@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { App } from '../src/ui/App.js';
 
@@ -97,7 +97,11 @@ describe('app shell', () => {
 
   it('opens the commitments screen on the commitments route', async () => {
     globalThis.fetch = (async (input: string | URL | Request) => {
-      if (String(input) === '/api/periods') {
+      if (
+        String(input) === '/api/periods' ||
+        String(input) === '/api/goals' ||
+        String(input) === '/api/resources'
+      ) {
         return jsonResponse({ items: [], read_token: 'token', next_cursor: null });
       }
       if (String(input) === '/api/commitments') {
@@ -213,6 +217,82 @@ describe('app shell', () => {
     expect(screen.getByRole('link', { name: 'Resources' }).getAttribute('aria-current')).toBe(
       'page',
     );
+  });
+
+  it('starts a new commitment from a goal with that goal preselected', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === '/api/goals') {
+        return jsonResponse({
+          items: [{ id: 'goal_1', title: 'Ship the backend' }],
+          read_token: 'token',
+          next_cursor: null,
+        });
+      }
+      if (url === '/api/career-direction') {
+        return jsonResponse({
+          item: { id: 'career_direction', text: null },
+          read_token: 'token',
+        });
+      }
+      if (url === '/api/goals/goal_1') {
+        return jsonResponse({
+          item: {
+            id: 'goal_1',
+            title: 'Ship the backend',
+            specific: 'Build the persistence layer.',
+            measurable: 'Reads and writes work.',
+            achievable: 'One month of evenings.',
+            relevant: 'It unblocks every screen.',
+            target_timeframe: 'By February.',
+            commitments: [],
+          },
+          read_token: 'token',
+        });
+      }
+      if (url === '/api/commitments' || url === '/api/periods') {
+        return jsonResponse({ items: [], read_token: 'token', next_cursor: null });
+      }
+      if (url === '/api/resources') {
+        return jsonResponse({
+          items: [
+            {
+              id: 'resource_1',
+              title: 'Course materials',
+              url: null,
+              saved_date: '2026-09-01',
+              evaluated: false,
+            },
+          ],
+          read_token: 'token',
+          next_cursor: null,
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, 404);
+    }) as typeof fetch;
+    window.history.pushState({}, '', '/goals');
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New commitment for this goal' }));
+
+    const form = await screen.findByRole('form', { name: 'New commitment' });
+    const goal = screen.getByRole('checkbox', { name: 'Ship the backend' });
+    expect((goal as HTMLInputElement).checked).toBe(true);
+    expect(window.location.pathname).toBe('/commitments');
+    expect(form).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'New commitment' })).toBeNull();
+
+    window.history.pushState({}, '', '/goals');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await screen.findByRole('heading', { name: 'Goals' });
+
+    window.history.pushState({}, '', '/commitments');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByRole('heading', { name: 'Commitments' })).toBeTruthy();
+    expect(screen.queryByRole('form', { name: 'New commitment' })).toBeNull();
   });
 
   it('keeps the status page on the root route', async () => {

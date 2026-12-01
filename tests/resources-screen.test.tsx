@@ -146,6 +146,61 @@ describe('resources screen', () => {
     expect(client.resources[0]?.url).toBe('docs.python.org/library');
   });
 
+  it('hides the query and fragment in the detail link while linking to the full URL', async () => {
+    const article: ResourceItem = {
+      ...systemsReading,
+      id: 'resource_3',
+      title: 'Web article',
+      url: 'https://example.com/post?id=7#notes',
+    };
+    const client = createFakeResourcesClient([article]);
+    render(<ResourcesScreen client={client} />);
+
+    await screen.findByRole('button', { name: /Web article/ });
+    const detail = screen.getByRole('article', { name: 'Web article' });
+    const link = within(detail).getByRole('link', { name: 'https://example.com/post' });
+
+    expect(link.getAttribute('href')).toBe('https://example.com/post?id=7#notes');
+    expect(link.getAttribute('title')).toBe('https://example.com/post?id=7#notes');
+    expect(within(detail).queryByText('https://example.com/post?id=7#notes')).toBeNull();
+  });
+
+  it('keeps the scheme-less URL visible when it hides the query and fragment', async () => {
+    const article: ResourceItem = {
+      ...systemsReading,
+      id: 'resource_3',
+      title: 'Python library',
+      url: 'docs.python.org/library?highlight=os#os',
+    };
+    const client = createFakeResourcesClient([article]);
+    render(<ResourcesScreen client={client} />);
+
+    await screen.findByRole('button', { name: /Python library/ });
+    const detail = screen.getByRole('article', { name: 'Python library' });
+    const link = within(detail).getByRole('link', { name: 'docs.python.org/library' });
+
+    expect(link.getAttribute('href')).toBe('https://docs.python.org/library?highlight=os#os');
+    expect(link.getAttribute('title')).toBe('docs.python.org/library?highlight=os#os');
+  });
+
+  it('falls back to the raw string when the stored URL cannot be parsed', async () => {
+    const broken: ResourceItem = {
+      ...systemsReading,
+      id: 'resource_3',
+      title: 'Broken link',
+      url: 'https://not a url/post?x=1',
+    };
+    const client = createFakeResourcesClient([broken]);
+    render(<ResourcesScreen client={client} />);
+
+    await screen.findByRole('button', { name: /Broken link/ });
+    const detail = screen.getByRole('article', { name: 'Broken link' });
+    const link = within(detail).getByRole('link', { name: 'https://not a url/post?x=1' });
+
+    expect(link.getAttribute('href')).toBe('https://not a url/post?x=1');
+    expect(link.getAttribute('title')).toBe('https://not a url/post?x=1');
+  });
+
   it('adds resources with a title, a URL, or both, and keeps them after a reload', async () => {
     const client = createFakeResourcesClient([]);
     const view = render(<ResourcesScreen client={client} />);
@@ -523,7 +578,7 @@ describe('resources screen', () => {
     expect(screen.getByRole('button', { name: /Database course/ })).toBeTruthy();
   });
 
-  it('chooses a resource as work as one planned commitment linked as main', async () => {
+  it('makes a resource a planned commitment linked as main', async () => {
     const unlinkedResource: ResourceItem = {
       id: 'resource_3',
       title: 'Rust book',
@@ -537,7 +592,7 @@ describe('resources screen', () => {
     render(<ResourcesScreen client={client} />);
     await screen.findByRole('button', { name: /Rust book/ });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Choose this as work' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make this a commitment' }));
     expect(screen.getByText('Main resource: Rust book')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Study Rust' } });
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'reading' } });
@@ -567,7 +622,7 @@ describe('resources screen', () => {
     await screen.findByRole('button', { name: /Systems reading list/ });
 
     fireEvent.click(screen.getByRole('button', { name: /Systems reading list/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to an existing commitment' }));
 
     const commitment = await screen.findByLabelText('Commitment');
     fireEvent.change(commitment, { target: { value: 'commitment_1' } });
@@ -596,7 +651,7 @@ describe('resources screen', () => {
     render(<ResourcesScreen client={client} />);
     await screen.findByRole('button', { name: /Database course/ });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to an existing commitment' }));
     fireEvent.change(await screen.findByLabelText('Commitment'), {
       target: { value: 'commitment_2' },
     });
@@ -648,7 +703,7 @@ describe('resources screen', () => {
     render(<ResourcesScreen client={client} />);
     await screen.findByRole('button', { name: /Database course/ });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to an existing commitment' }));
     await screen.findByLabelText('Commitment');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -667,11 +722,11 @@ describe('resources screen', () => {
     render(<ResourcesScreen client={client} />);
     await screen.findByRole('button', { name: /Systems reading list/ });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to an existing commitment' }));
 
-    expect(await screen.findByText('No commitments to attach to yet.')).toBeTruthy();
+    expect(await screen.findByText('No commitments to add to yet.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByText('No commitments to attach to yet.')).toBeNull();
+    expect(screen.queryByText('No commitments to add to yet.')).toBeNull();
     expect(client.commitments).toEqual([]);
   });
 
@@ -680,7 +735,7 @@ describe('resources screen', () => {
     render(<ResourcesScreen client={client} />);
     await screen.findByRole('button', { name: /Database course/ });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to an existing commitment' }));
     fireEvent.change(await screen.findByLabelText('Commitment'), {
       target: { value: 'commitment_2' },
     });
@@ -698,13 +753,17 @@ describe('resources screen', () => {
     });
   });
 
-  it('names each editor after its purpose and heads the commitments section', async () => {
+  it('names each action and editor after its purpose and heads the commitments section', async () => {
     const client = createFakeResourcesClient([databaseCourse, systemsReading]);
     render(<ResourcesScreen client={client} />);
     await screen.findByRole('button', { name: /Database course/ });
 
     const detail = screen.getByRole('article', { name: 'Database course' });
     expect(within(detail).getByRole('heading', { level: 3, name: 'Commitments' })).toBeTruthy();
+    expect(within(detail).getByRole('button', { name: 'Make this a commitment' })).toBeTruthy();
+    expect(
+      within(detail).getByRole('button', { name: 'Add to an existing commitment' }),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add resource' }));
     expect(screen.getByRole('form', { name: 'Add resource' })).toBeTruthy();
@@ -718,12 +777,12 @@ describe('resources screen', () => {
     expect(screen.getByRole('form', { name: 'Edit evaluation' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Choose this as work' }));
-    expect(screen.getByRole('form', { name: 'Choose this as work' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Make this a commitment' }));
+    expect(screen.getByRole('form', { name: 'Make this a commitment' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Attach to a commitment' }));
-    expect(await screen.findByRole('form', { name: 'Attach to a commitment' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to an existing commitment' }));
+    expect(await screen.findByRole('form', { name: 'Add to an existing commitment' })).toBeTruthy();
   });
 
   it('keeps the Add resource heading and title field ids distinct', async () => {

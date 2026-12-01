@@ -5,6 +5,7 @@ import type {
   ResourceEvaluation,
   ResourceItem,
 } from '../../operations/types.js';
+import { resourceLabel } from '../labels.js';
 import { PencilIcon } from '../PencilIcon.js';
 import { AttachWorkForm } from './AttachWorkForm.js';
 import { ChooseWorkForm } from './ChooseWorkForm.js';
@@ -45,16 +46,23 @@ function linkHref(url: string): string {
   return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
 }
 
+/** The visible URL drops its query string and fragment; unparseable values stay as stored. */
+function displayUrl(url: string): string {
+  try {
+    new URL(linkHref(url));
+  } catch {
+    return url;
+  }
+  const end = url.search(/[?#]/);
+  return end === -1 ? url : url.slice(0, end);
+}
+
 function domainOf(url: string): string {
   try {
     return new URL(linkHref(url)).hostname;
   } catch {
     return url;
   }
-}
-
-function labelOf(resource: ResourceItem): string {
-  return resource.title ?? resource.url ?? 'Untitled resource';
 }
 
 function formatDate(date: string): string {
@@ -68,7 +76,7 @@ function formatDate(date: string): string {
 
 /** The one confirmation, naming what the write removes and what it keeps. */
 function deleteConfirmation(resource: ResourceItem): string {
-  return `Delete "${labelOf(resource)}"? Its evaluation goes with it. Commitments using it are kept, with their other resource links.`;
+  return `Delete "${resourceLabel(resource)}"? Its evaluation goes with it. Commitments using it are kept, with their other resource links.`;
 }
 
 export function ResourcesScreen({ client }: ResourcesScreenProps) {
@@ -235,7 +243,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
                 type="button"
                 className="resource-row"
                 aria-pressed={resource.id === selected?.id}
-                title={labelOf(resource)}
+                title={resourceLabel(resource)}
                 onClick={() => {
                   setSelectedId(resource.id);
                   setEvaluationId(undefined);
@@ -243,7 +251,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
                 }}
               >
                 <span className="resource-id">
-                  <span className="resource-name">{labelOf(resource)}</span>
+                  <span className="resource-name">{resourceLabel(resource)}</span>
                   {resource.url === null ? null : (
                     <span className="resource-domain">{domainOf(resource.url)}</span>
                   )}
@@ -281,7 +289,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
               workEditor={
                 workForm?.resourceId !== selected.id ? undefined : workForm.kind === 'choose' ? (
                   <ChooseWorkForm
-                    resourceLabel={labelOf(selected)}
+                    resourceLabel={resourceLabel(selected)}
                     onSave={saveChosenWork}
                     onCancel={() => setWorkForm(undefined)}
                   />
@@ -336,9 +344,9 @@ function ResourceDetail({
   editor,
 }: ResourceDetailProps) {
   return (
-    <article className="resource-detail" aria-label={labelOf(resource)}>
+    <article className="resource-detail" aria-label={resourceLabel(resource)}>
       <div className="resource-detail-head">
-        <h2>{labelOf(resource)}</h2>
+        <h2>{resourceLabel(resource)}</h2>
         {canEdit ? (
           <div className="resource-detail-actions">
             <button
@@ -361,8 +369,14 @@ function ResourceDetail({
         ) : null}
       </div>
       {resource.url === null ? null : (
-        <a className="resource-link" href={linkHref(resource.url)} target="_blank" rel="noreferrer">
-          {resource.url}
+        <a
+          className="resource-link"
+          href={linkHref(resource.url)}
+          title={resource.url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {displayUrl(resource.url)}
         </a>
       )}
       {resource.note === null ? null : <p className="resource-note">{resource.note}</p>}
@@ -371,10 +385,10 @@ function ResourceDetail({
       {canEdit ? (
         <div className="resource-work-actions">
           <button type="button" className="resource-work-choose" onClick={onChooseWork}>
-            Choose this as work
+            Make this a commitment
           </button>
           <button type="button" className="resource-work-attach" onClick={onAttachWork}>
-            Attach to a commitment
+            Add to an existing commitment
           </button>
         </div>
       ) : null}

@@ -113,6 +113,7 @@
 }
 
 .commitment-edit,
+.commitment-delete,
 .commitment-close {
   display: grid;
   place-items: center;
@@ -128,11 +129,21 @@
   font-size: 17px;
 }
 
+.commitment-delete {
+  color: var(--danger-ink);
+  font-size: 12px;
+}
+
 .commitment-edit:hover,
 .commitment-close:hover {
   border-color: var(--border);
   background: var(--raised);
   color: var(--text);
+}
+
+.commitment-delete:hover {
+  border-color: var(--danger-ink);
+  background: var(--raised);
 }
 
 .commitment-badges {
