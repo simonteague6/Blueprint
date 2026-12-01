@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { PeriodSummary } from '../../operations/types.js';
 
 const DAY = 86_400_000;
@@ -27,13 +27,15 @@ function shortPeriodName(name: string): string {
 export interface PeriodStripProps {
   periods: readonly PeriodSummary[];
   today: string;
+  /** Optional row beneath the plot, positioned at each bar's start. */
+  notes?: (period: PeriodSummary) => ReactNode;
 }
 
 /**
  * The timeline strip: one lane per overlapping group, clamped month ticks, and a
  * today marker over the reviewed window. Ended leftovers stay on the strip.
  */
-export function PeriodStrip({ periods, today }: PeriodStripProps) {
+export function PeriodStrip({ periods, today, notes }: PeriodStripProps) {
   if (periods.length === 0) return null;
 
   const min = Math.min(...periods.map((period) => toMs(period.start_date)), toMs(today));
@@ -65,6 +67,16 @@ export function PeriodStrip({ periods, today }: PeriodStripProps) {
     if (lane === undefined) lanes.push([period]);
     else lane.push(period);
   });
+
+  const noteItems =
+    notes === undefined
+      ? []
+      : periods.flatMap((period) => {
+          const note = notes(period);
+          return note === null || note === undefined || note === false
+            ? []
+            : [{ id: period.id, at: pct(period.start_date), note }];
+        });
 
   return (
     <section className="roadmap-timeline" aria-label="Period timeline">
@@ -138,6 +150,15 @@ export function PeriodStrip({ periods, today }: PeriodStripProps) {
             <span className="sr-only">Today {dayLabel(today)}</span>
           </div>
         </div>
+        {noteItems.length === 0 ? null : (
+          <div className="notes">
+            {noteItems.map((item) => (
+              <span key={item.id} className="note-at" style={{ left: `${item.at}%` }}>
+                {item.note}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

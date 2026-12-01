@@ -2,6 +2,94 @@
   padding-top: 12px;
 }
 
+.period {
+  margin-bottom: 32px;
+}
+
+.period-heads {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 18px;
+}
+
+.period-title {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.period-title h1 {
+  font-size: var(--fs-title);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.period-title h2 {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.period-title .dates {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.period-title .left {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.period-title .left .num {
+  margin-right: 4px;
+  color: var(--text);
+  font-size: var(--fs-kpi);
+  letter-spacing: -0.02em;
+}
+
+.period-title.sub .left .num {
+  font-size: 18px;
+}
+
+.also-current {
+  color: var(--accent);
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.period-empty {
+  margin-bottom: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.period-title .notice-count {
+  align-self: center;
+  margin-left: 4px;
+}
+
+.period .notice-count {
+  display: inline-flex;
+  align-items: center;
+  color: var(--warn-ink);
+  text-decoration: none;
+}
+
+.next-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.next-periods .num {
+  color: var(--text);
+}
+
 .home-empty {
   max-width: var(--narrow);
   margin: 0 auto;

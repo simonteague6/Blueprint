@@ -103,7 +103,7 @@ function mockHome() {
         next_cursor: null,
       });
     }
-    if (url === '/api/periods') {
+    if (url.startsWith('/api/periods')) {
       return jsonResponse({ items: [], read_token: 'token', next_cursor: null });
     }
     if (url === '/api/commitments/commitment_1') {
