@@ -1,40 +1,33 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { GoalItem } from '../operations/types.js';
-import { StatusSchema, type Status } from '../shared/status.js';
-import { CommitmentsScreen } from './commitments/CommitmentsScreen.js';
-import { createHttpCommitmentsClient } from './commitments/client.js';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { GoalsScreen } from './goals/GoalsScreen.js';
 import { createHttpGoalsClient } from './goals/client.js';
 import { KnowledgeScreen } from './knowledge/KnowledgeScreen.js';
 import { createHttpKnowledgeClient } from './knowledge/client.js';
 import { createTopicStore } from './knowledge/topics.js';
-import { PeriodsScreen } from './periods/PeriodsScreen.js';
-import { createHttpPeriodsClient } from './periods/client.js';
 import { ResourcesScreen } from './resources/ResourcesScreen.js';
 import { createHttpResourcesClient } from './resources/client.js';
 
-const version =
-  document.querySelector('meta[name="blueprint-version"]')?.getAttribute('content') ?? 'unknown';
+type Route = 'home' | 'roadmap' | 'resources' | 'knowledge' | 'goals';
 
-type Route = 'home' | 'knowledge' | 'goals' | 'resources' | 'commitments' | 'periods';
+const ROUTES: ReadonlyArray<{ id: Route; label: string; path: string }> = [
+  { id: 'home', label: 'Home', path: '/' },
+  { id: 'roadmap', label: 'Roadmap', path: '/roadmap' },
+  { id: 'resources', label: 'Resources', path: '/resources' },
+  { id: 'knowledge', label: 'Knowledge', path: '/knowledge' },
+  { id: 'goals', label: 'Goals', path: '/goals' },
+];
 
 function currentRoute(): Route {
-  if (location.pathname === '/knowledge') return 'knowledge';
-  if (location.pathname === '/goals') return 'goals';
-  if (location.pathname === '/resources') return 'resources';
-  if (location.pathname === '/commitments') return 'commitments';
-  if (location.pathname === '/periods') return 'periods';
-  return 'home';
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  return ROUTES.find((route) => route.path === path)?.id ?? 'home';
 }
 
 export function App() {
   const store = useMemo(() => createTopicStore(createHttpKnowledgeClient()), []);
   const goalsClient = useMemo(() => createHttpGoalsClient(), []);
   const resourcesClient = useMemo(() => createHttpResourcesClient(), []);
-  const commitmentsClient = useMemo(() => createHttpCommitmentsClient(), []);
-  const periodsClient = useMemo(() => createHttpPeriodsClient(), []);
   const [route, setRoute] = useState<Route>(currentRoute);
-  const [newCommitmentGoalId, setNewCommitmentGoalId] = useState<string>();
+  const view = ROUTES.find((candidate) => candidate.id === route) ?? ROUTES[0];
 
   useEffect(() => {
     const syncRoute = () => setRoute(currentRoute());
@@ -42,101 +35,52 @@ export function App() {
     return () => window.removeEventListener('popstate', syncRoute);
   }, []);
 
-  /** Moves to another screen without reloading, so a cross-screen selection survives. */
-  function navigate(next: Route) {
-    window.history.pushState({}, '', `/${next === 'home' ? '' : next}`);
+  useEffect(() => {
+    document.title = `${view.label} · Blueprint`;
+  }, [view.label]);
+
+  function navigate(event: MouseEvent<HTMLAnchorElement>, next: Route) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    window.history.pushState({}, '', ROUTES.find((candidate) => candidate.id === next)?.path);
     setRoute(next);
   }
 
-  function newCommitmentForGoal(goal: GoalItem) {
-    setNewCommitmentGoalId(goal.id);
-    navigate('commitments');
-  }
-
-  const clearNewCommitmentGoal = useCallback(() => setNewCommitmentGoalId(undefined), []);
-
   return (
-    <div className="app">
-      <header className="top">
-        <span className="mark">Blueprint</span>
-        <nav className="tabs" aria-label="Main">
-          <a className="tab" href="/" aria-current={route === 'home' ? 'page' : undefined}>
-            Home
-          </a>
+    <div className="app" data-view={route}>
+      <nav className="tabs" aria-label="Main">
+        {ROUTES.map((candidate) => (
           <a
+            key={candidate.id}
             className="tab"
-            href="/knowledge"
-            aria-current={route === 'knowledge' ? 'page' : undefined}
+            href={candidate.path}
+            aria-current={route === candidate.id ? 'page' : undefined}
+            onClick={(event) => navigate(event, candidate.id)}
           >
-            Knowledge
+            {candidate.label}
           </a>
-          <a className="tab" href="/goals" aria-current={route === 'goals' ? 'page' : undefined}>
-            Goals
-          </a>
-          <a
-            className="tab"
-            href="/resources"
-            aria-current={route === 'resources' ? 'page' : undefined}
-          >
-            Resources
-          </a>
-          <a
-            className="tab"
-            href="/commitments"
-            aria-current={route === 'commitments' ? 'page' : undefined}
-          >
-            Commitments
-          </a>
-          <a
-            className="tab"
-            href="/periods"
-            aria-current={route === 'periods' ? 'page' : undefined}
-          >
-            Periods
-          </a>
-        </nav>
-      </header>
+        ))}
+      </nav>
 
       <main className="view">
         {route === 'knowledge' ? (
           <KnowledgeScreen store={store} />
         ) : route === 'goals' ? (
-          <GoalsScreen client={goalsClient} onNewCommitment={newCommitmentForGoal} />
+          <GoalsScreen client={goalsClient} />
         ) : route === 'resources' ? (
           <ResourcesScreen client={resourcesClient} />
-        ) : route === 'commitments' ? (
-          <CommitmentsScreen
-            client={commitmentsClient}
-            initialGoalId={newCommitmentGoalId}
-            onInitialGoalConsumed={clearNewCommitmentGoal}
-          />
-        ) : route === 'periods' ? (
-          <PeriodsScreen client={periodsClient} />
         ) : (
-          <Home />
+          <Placeholder name={view.label} />
         )}
       </main>
     </div>
   );
 }
 
-function Home() {
-  const [status, setStatus] = useState<Status>();
-  const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    fetch('/api/status')
-      .then((response) => response.json())
-      .then((data) => setStatus(StatusSchema.parse(data)))
-      .catch((cause: unknown) => setError(String(cause)));
-  }, []);
-
+function Placeholder({ name }: { name: string }) {
   return (
-    <section className="home" aria-label="Home">
-      <h1>Home</h1>
-      <p>Version {version}</p>
-      {status ? <p>Data directory: {status.dataDir}</p> : null}
-      {error ? <p role="alert">Could not read status: {error}</p> : null}
+    <section className="placeholder" aria-label={name}>
+      <h1>{name}</h1>
     </section>
   );
 }

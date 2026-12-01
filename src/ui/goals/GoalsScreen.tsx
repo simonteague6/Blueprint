@@ -159,7 +159,9 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
                   onSave={save}
                   onCancel={() => setForm(undefined)}
                   onDelete={() => void deleteGoal(goal)}
-                  onNewCommitment={() => onNewCommitment?.(goal)}
+                  onNewCommitment={
+                    onNewCommitment === undefined ? undefined : () => onNewCommitment(goal)
+                  }
                   onSelectCommitment={select}
                 />
               );
