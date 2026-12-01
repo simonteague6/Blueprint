@@ -55,6 +55,8 @@ export interface CommitmentFormProps {
   resources: ResourceSummary[];
   /** Goals to select when creating; ignored while editing. */
   initialGoalIds?: string[];
+  /** Set false when the host surface already shows a close control. */
+  showClose?: boolean;
   onSave(values: CommitmentValues): Promise<CommitmentSaveResult>;
   onClose(): void;
 }
@@ -65,6 +67,7 @@ export function CommitmentForm({
   goals,
   resources,
   initialGoalIds,
+  showClose = true,
   onSave,
   onClose,
 }: CommitmentFormProps) {
@@ -196,14 +199,16 @@ export function CommitmentForm({
     >
       <div className="commitment-form-head">
         <h3>{creating ? 'New commitment' : 'Edit commitment'}</h3>
-        <button
-          type="button"
-          className="commitment-form-close"
-          aria-label="Close"
-          onClick={onClose}
-        >
-          ×
-        </button>
+        {showClose ? (
+          <button
+            type="button"
+            className="commitment-form-close"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        ) : null}
       </div>
 
       {creating ? (

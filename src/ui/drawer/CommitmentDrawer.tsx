@@ -39,8 +39,8 @@ export interface CommitmentDrawerApi {
   open(commitmentId: string): void;
   /** Opens a commitment with its metadata and placement form showing. */
   openEdit(commitmentId: string): void;
-  /** Opens the same form empty so a new commitment can be created. */
-  openCreate(): void;
+  /** Opens the same form empty, optionally with goals already selected. */
+  openCreate(initialGoalIds?: string[]): void;
   close(): void;
   /** Increments after each applied write so screens reading the same record can refresh. */
   readonly dataVersion: number;
@@ -94,10 +94,14 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
     },
     [store],
   );
-  const openCreate = useCallback(() => {
-    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    void store.openCreate();
-  }, [store]);
+  const openCreate = useCallback(
+    (initialGoalIds?: string[]) => {
+      trigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      void store.openCreate(initialGoalIds);
+    },
+    [store],
+  );
   const api = useMemo<CommitmentDrawerApi>(
     () => ({ open, openEdit, openCreate, close, dataVersion }),
     [open, openEdit, openCreate, close, dataVersion],
@@ -137,6 +141,7 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
           periods={state.periods}
           goals={state.goals}
           resources={state.resources}
+          initialGoalIds={state.initialGoalIds}
           store={store}
           onClose={close}
         />
@@ -302,6 +307,7 @@ function CommitmentDrawer({
                 periods={periods}
                 goals={goals}
                 resources={resources}
+                showClose={false}
                 onSave={save}
                 onClose={cancelEdit}
               />
@@ -365,6 +371,7 @@ interface CreateCommitmentDrawerProps {
   periods: PeriodSummary[];
   goals: GoalSummary[];
   resources: ResourceSummary[];
+  initialGoalIds: string[];
   store: {
     create(values: CommitmentValues): Promise<CommitmentSaveResult>;
   };
@@ -376,6 +383,7 @@ function CreateCommitmentDrawer({
   periods,
   goals,
   resources,
+  initialGoalIds,
   store,
   onClose,
 }: CreateCommitmentDrawerProps) {
@@ -410,6 +418,7 @@ function CreateCommitmentDrawer({
             periods={periods}
             goals={goals}
             resources={resources}
+            initialGoalIds={initialGoalIds}
             onSave={save}
             onClose={dismiss}
           />

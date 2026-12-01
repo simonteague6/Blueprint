@@ -194,7 +194,7 @@ describe('Roadmap periods', () => {
     expect(await lanes.count()).toBe(2);
     const texts = await lanes.allTextContents();
     const semesterLane = texts.findIndex((text) => text.includes('Semester One'));
-    const overlapLane = texts.findIndex((text) => text.includes('Overlap Sprint'));
+    const overlapLane = texts.findIndex((text) => text.includes('Overlap'));
     expect(semesterLane).not.toBe(-1);
     expect(overlapLane).not.toBe(-1);
     expect(semesterLane).not.toBe(overlapLane);
@@ -249,7 +249,7 @@ describe('Roadmap periods', () => {
     expect(await app.page.locator('.ended-stub', { hasText: 'Ended Empty' }).count()).toBe(0);
   });
 
-  it('shows active, planned, and paused cards with their markers', async () => {
+  it('shows every state as a card with its markers', async () => {
     await openRoadmap();
 
     const university = card('University Course');
@@ -268,8 +268,8 @@ describe('Roadmap periods', () => {
     expect(await planned.locator('.workload').count()).toBe(0);
 
     expect(await card('Paused Paper').locator('.state').textContent()).toBe('Paused');
-    expect(await card('Finished Course').count()).toBe(0);
-    expect(await card('Dropped Project').count()).toBe(0);
+    expect(await card('Finished Course').locator('.state').textContent()).toBe('Completed');
+    expect(await card('Dropped Project').locator('.state').textContent()).toBe('Dropped');
   });
 
   it('renders one card per placement, highlights every appearance, and names the other period', async () => {

@@ -83,6 +83,7 @@ function AppShell() {
           <GoalsScreen
             client={goalsClient}
             onSelectCommitment={(commitment) => drawer.open(commitment.id)}
+            onNewCommitment={(goal) => drawer.openCreate([goal.id])}
           />
         ) : route === 'resources' ? (
           <ResourcesScreen

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type {
   CommitmentItem,
   CommitmentState,
-  CommitmentSummary,
   NoticeType,
   PeriodFields,
   PeriodItem,
@@ -295,7 +294,7 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
           onChangeState={changeState}
           onEditPeriod={(period) => setPeriodForm({ kind: 'edit', period })}
           onCreatePeriod={() => setPeriodForm({ kind: 'create' })}
-          onCreateCommitment={drawer.openCreate}
+          onCreateCommitment={() => drawer.openCreate()}
         />
       )}
     </section>
@@ -342,7 +341,6 @@ function Roadmap({
   const stripPeriods = boardPeriods;
   const undecided = [...ready.commitments.values()].filter(
     (commitment) =>
-      isVisible(commitment) &&
       !(hideUniversity && commitment.type === 'university_course') &&
       commitment.periods.length === 0,
   );
@@ -359,11 +357,7 @@ function Roadmap({
       if (seen.has(reference.id)) continue;
       seen.add(reference.id);
       const commitment = ready.commitments.get(reference.id);
-      if (
-        commitment === undefined ||
-        !isVisible(commitment) ||
-        (hideUniversity && commitment.type === 'university_course')
-      ) {
+      if (commitment === undefined || (hideUniversity && commitment.type === 'university_course')) {
         continue;
       }
       cards.push({
@@ -803,12 +797,6 @@ async function readAll<T>(page: (cursor?: string) => Promise<Page<T>>): Promise<
 
 function hasEndedLeftover(period: PeriodItem): boolean {
   return period.commitments.some((reference) => reference.notice === 'ended_leftover');
-}
-
-function isVisible(commitment: CommitmentItem | CommitmentSummary): boolean {
-  return (
-    commitment.state === 'planned' || commitment.state === 'active' || commitment.state === 'paused'
-  );
 }
 
 function isCurrent(period: PeriodSummary, today: string): boolean {

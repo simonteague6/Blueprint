@@ -20,8 +20,8 @@ function dayLabel(iso: string): string {
 function shortPeriodName(name: string): string {
   const monthYear = /^([A-Z][a-z]+) (\d{4})$/.exec(name);
   if (monthYear) return monthYear[1].slice(0, 3);
-  if (name === 'Winter break') return 'Winter';
-  return name;
+  const firstWord = name.split(' ')[0];
+  return firstWord.length < name.length ? firstWord : name;
 }
 
 export interface PeriodStripProps {

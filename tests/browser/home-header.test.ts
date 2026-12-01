@@ -276,7 +276,7 @@ describe('Home period header', () => {
     expect(await lanes.count()).toBeGreaterThanOrEqual(2);
     const texts = await lanes.allTextContents();
     const semesterLane = texts.findIndex((text) => text.includes('Semester One'));
-    const overlapLane = texts.findIndex((text) => text.includes('Overlap Sprint'));
+    const overlapLane = texts.findIndex((text) => text.includes('Overlap'));
     expect(semesterLane).not.toBe(-1);
     expect(overlapLane).not.toBe(-1);
     expect(semesterLane).not.toBe(overlapLane);

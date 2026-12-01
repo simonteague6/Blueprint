@@ -252,6 +252,7 @@
 
 .bar.current .bar-name {
   position: relative;
+  z-index: 1;
 }
 
 .bar.ended {
@@ -433,8 +434,10 @@
 
 .rcard {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   width: 100%;
+  min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -460,8 +463,10 @@
 
 .rcard-open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   width: 100%;
+  min-width: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -518,6 +523,7 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
+  min-width: 0;
 }
 
 .rcard-title {

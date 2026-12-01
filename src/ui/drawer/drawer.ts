@@ -28,7 +28,7 @@ export type CommitmentDrawerState =
       id: string;
       commitment: CommitmentItem;
     } & DrawerLists)
-  | ({ status: 'create'; id: 'new' } & DrawerLists);
+  | ({ status: 'create'; id: 'new'; initialGoalIds: string[] } & DrawerLists);
 
 export interface CommitmentDrawerStore {
   getState(): CommitmentDrawerState;
@@ -36,7 +36,8 @@ export interface CommitmentDrawerStore {
   open(id: string): Promise<void>;
   /** Opens the record with the metadata and placement form already showing. */
   openEdit(id: string): Promise<void>;
-  openCreate(): Promise<void>;
+  /** Opens the create form, optionally with goals already selected. */
+  openCreate(initialGoalIds?: string[]): Promise<void>;
   close(): void;
   /** Applies one immediate state write; resolves to a refusal message, or undefined. */
   setState(state: CommitmentState): Promise<string | undefined>;
@@ -169,14 +170,14 @@ export function createCommitmentDrawerStore(
       await openRecord(id, 'edit');
     },
 
-    async openCreate() {
+    async openCreate(initialGoalIds = []) {
       const run = ++openRun;
       token = undefined;
       commit({ status: 'loading', id: 'new' });
       try {
         const lists = await readLists();
         if (run !== openRun) return;
-        commit({ status: 'create', id: 'new', ...lists });
+        commit({ status: 'create', id: 'new', initialGoalIds, ...lists });
       } catch (cause) {
         if (run === openRun) commit({ status: 'error', id: 'new', error: messageOf(cause) });
       }

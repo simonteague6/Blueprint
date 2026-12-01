@@ -257,8 +257,8 @@ describe('Roadmap notices', () => {
     ).toBe(1);
 
     expect(await card('Planned Future', 'Future One').locator('.notice').count()).toBe(0);
-    expect(await card('Completed Ended').count()).toBe(0);
-    expect(await card('Dropped Ended').count()).toBe(0);
+    expect(await card('Completed Ended').locator('.notice').count()).toBe(0);
+    expect(await card('Dropped Ended').locator('.notice').count()).toBe(0);
   });
 
   it('Start clears a not-started notice and keeps the card', async () => {
