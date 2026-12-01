@@ -9,7 +9,7 @@ import {
   type PeriodSummary,
   type ResourceSummary,
 } from '../../operations/types.js';
-import { COMMITMENT_TYPE_LABELS, COMMITMENT_WORKLOAD_LABELS } from '../labels.js';
+import { COMMITMENT_TYPE_LABELS, COMMITMENT_WORKLOAD_LABELS, resourceLabel } from '../labels.js';
 import { messageOf } from '../message.js';
 import { useEscape } from '../useEscape.js';
 import { formatCredits, parseCredits } from './credits.js';
@@ -51,10 +51,6 @@ export interface CommitmentFormProps {
   /** Resolves to a refusal message, or undefined once the write is saved. */
   onSave(values: CommitmentValues): Promise<string | undefined>;
   onClose(): void;
-}
-
-function resourceLabel(resource: ResourceSummary): string {
-  return resource.title ?? resource.url ?? 'Untitled resource';
 }
 
 export function CommitmentForm({

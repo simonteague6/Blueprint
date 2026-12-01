@@ -6,7 +6,14 @@ import type { Operations } from '../src/operations/types.js';
 import { fixedToday } from '../src/shared/today.js';
 import { CommitmentsScreen } from '../src/ui/commitments/CommitmentsScreen.js';
 import type { CommitmentsClient } from '../src/ui/commitments/client.js';
-import { listCommitments, listPeriods, readCommitment, readGoal, readResource } from './helpers.js';
+import {
+  listCommitments,
+  listPeriods,
+  listResources,
+  readCommitment,
+  readGoal,
+  readResource,
+} from './helpers.js';
 import { openTestDataset, type TestDataset } from './harness.js';
 
 const TODAY = fixedToday('2026-09-15');
@@ -785,6 +792,41 @@ describe('commitments screen', () => {
     expect(fact(unlinked, 'Main resource')).toBe('None');
     expect(fact(unlinked, 'Supporting resources')).toBe('None');
     expect(fact(unlinked, 'Placements')).toBe('Fall 2026');
+  });
+
+  it('labels an untitled linked resource by its URL in the detail', async () => {
+    const client = open();
+    const created = dataset!.operations.applyChanges({
+      read_tokens: [],
+      changes: [
+        {
+          op: 'create_resource',
+          data: { url: 'https://example.com/storage-paper' },
+        },
+      ],
+    });
+    if (!created.applied) throw new Error(JSON.stringify(created.errors));
+    const resourceId = created.results[0]?.id;
+    if (resourceId === undefined) throw new Error('The resource was not created.');
+
+    const commitment = readCommitment(dataset!.operations, 'commitment_2');
+    const resources = listResources(dataset!.operations);
+    const linked = dataset!.operations.applyChanges({
+      read_tokens: [commitment.read_token, resources.read_token],
+      changes: [
+        {
+          op: 'update_commitment',
+          id: 'commitment_2',
+          data: { main_resource_id: resourceId },
+        },
+      ],
+    });
+    if (!linked.applied) throw new Error(JSON.stringify(linked.errors));
+
+    render(<CommitmentsScreen client={client} />);
+    const panel = await openCommitment('Read SICP');
+
+    expect(fact(panel, 'Main resource')).toBe('https://example.com/storage-paper');
   });
 
   it('replaces the goal and resource links from the edit form', async () => {

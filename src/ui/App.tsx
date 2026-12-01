@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { GoalItem } from '../operations/types.js';
 import { StatusSchema, type Status } from '../shared/status.js';
 import { CommitmentsScreen } from './commitments/CommitmentsScreen.js';
@@ -53,6 +53,8 @@ export function App() {
     navigate('commitments');
   }
 
+  const clearNewCommitmentGoal = useCallback(() => setNewCommitmentGoalId(undefined), []);
+
   return (
     <div className="app">
       <header className="top">
@@ -103,7 +105,11 @@ export function App() {
         ) : route === 'resources' ? (
           <ResourcesScreen client={resourcesClient} />
         ) : route === 'commitments' ? (
-          <CommitmentsScreen client={commitmentsClient} initialGoalId={newCommitmentGoalId} />
+          <CommitmentsScreen
+            client={commitmentsClient}
+            initialGoalId={newCommitmentGoalId}
+            onInitialGoalConsumed={clearNewCommitmentGoal}
+          />
         ) : route === 'periods' ? (
           <PeriodsScreen client={periodsClient} />
         ) : (

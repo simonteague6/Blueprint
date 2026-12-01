@@ -17,9 +17,15 @@ interface CommitmentsScreenProps {
   client: CommitmentsClient;
   /** Opens the create form with this goal already selected. */
   initialGoalId?: string;
+  /** Reports that the one-shot goal preselection has opened the form. */
+  onInitialGoalConsumed?: () => void;
 }
 
-export function CommitmentsScreen({ client, initialGoalId }: CommitmentsScreenProps) {
+export function CommitmentsScreen({
+  client,
+  initialGoalId,
+  onInitialGoalConsumed,
+}: CommitmentsScreenProps) {
   const store = useMemo(() => createCommitmentsStore(client), [client]);
   const state = useCommitments(store);
   const [actionError, setActionError] = useState<string>();
@@ -31,10 +37,15 @@ export function CommitmentsScreen({ client, initialGoalId }: CommitmentsScreenPr
 
   useEffect(() => {
     setActionError(undefined);
-    setCreating(initialGoalId !== undefined);
-    setInitialGoalIds(initialGoalId === undefined ? undefined : [initialGoalId]);
     void store.load();
-  }, [store, initialGoalId]);
+  }, [store]);
+
+  useEffect(() => {
+    if (initialGoalId === undefined) return;
+    setInitialGoalIds([initialGoalId]);
+    setCreating(true);
+    onInitialGoalConsumed?.();
+  }, [initialGoalId, onInitialGoalConsumed]);
 
   function closeForm() {
     setCreating(false);

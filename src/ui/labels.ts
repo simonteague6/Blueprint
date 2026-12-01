@@ -23,3 +23,8 @@ export const COMMITMENT_WORKLOAD_LABELS: Record<CommitmentWorkload, string> = {
   medium: 'Medium',
   heavy: 'Heavy',
 };
+
+/** One display name for a resource wherever a title or URL may be missing. */
+export function resourceLabel(resource: { title: string | null; url?: string | null }): string {
+  return resource.title ?? resource.url ?? 'Untitled resource';
+}

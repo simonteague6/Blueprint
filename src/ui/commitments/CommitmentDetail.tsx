@@ -11,6 +11,7 @@ import {
   COMMITMENT_STATE_LABELS,
   COMMITMENT_TYPE_LABELS,
   COMMITMENT_WORKLOAD_LABELS,
+  resourceLabel,
 } from '../labels.js';
 import { PencilIcon } from '../PencilIcon.js';
 import { CommitmentForm, type CommitmentValues } from './CommitmentForm.js';
@@ -41,10 +42,13 @@ export function CommitmentDetail({
 }: CommitmentDetailProps) {
   const [editing, setEditing] = useState(false);
   const isUniversityCourse = commitment.type === 'university_course';
-  const mainResource = commitment.resources.find((resource) => resource.role === 'main');
-  const supportingResources = commitment.resources.filter(
-    (resource) => resource.role === 'supporting',
-  );
+  const summaryOf = (id: string) => resources.find((resource) => resource.id === id);
+  const linkedMain = commitment.resources.find((resource) => resource.role === 'main');
+  const mainResource =
+    linkedMain === undefined ? undefined : (summaryOf(linkedMain.id) ?? linkedMain);
+  const supportingResources = commitment.resources
+    .filter((resource) => resource.role === 'supporting')
+    .map((resource) => summaryOf(resource.id) ?? resource);
 
   // Opening another record starts from its own view, never a stale draft.
   useEffect(() => {
@@ -143,9 +147,7 @@ export function CommitmentDetail({
           </div>
           <div>
             <dt>Main resource</dt>
-            <dd>
-              {mainResource?.title ?? (mainResource === undefined ? 'None' : 'Untitled resource')}
-            </dd>
+            <dd>{mainResource === undefined ? 'None' : resourceLabel(mainResource)}</dd>
           </div>
           <div>
             <dt>Supporting resources</dt>
@@ -155,7 +157,7 @@ export function CommitmentDetail({
               ) : (
                 <ul className="commitment-placements" aria-label="Supporting resources">
                   {supportingResources.map((resource) => (
-                    <li key={resource.id}>{resource.title ?? 'Untitled resource'}</li>
+                    <li key={resource.id}>{resourceLabel(resource)}</li>
                   ))}
                 </ul>
               )}

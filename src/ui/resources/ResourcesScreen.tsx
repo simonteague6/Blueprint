@@ -5,6 +5,7 @@ import type {
   ResourceEvaluation,
   ResourceItem,
 } from '../../operations/types.js';
+import { resourceLabel } from '../labels.js';
 import { PencilIcon } from '../PencilIcon.js';
 import { AttachWorkForm } from './AttachWorkForm.js';
 import { ChooseWorkForm } from './ChooseWorkForm.js';
@@ -53,10 +54,6 @@ function domainOf(url: string): string {
   }
 }
 
-function labelOf(resource: ResourceItem): string {
-  return resource.title ?? resource.url ?? 'Untitled resource';
-}
-
 function formatDate(date: string): string {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
@@ -68,7 +65,7 @@ function formatDate(date: string): string {
 
 /** The one confirmation, naming what the write removes and what it keeps. */
 function deleteConfirmation(resource: ResourceItem): string {
-  return `Delete "${labelOf(resource)}"? Its evaluation goes with it. Commitments using it are kept, with their other resource links.`;
+  return `Delete "${resourceLabel(resource)}"? Its evaluation goes with it. Commitments using it are kept, with their other resource links.`;
 }
 
 export function ResourcesScreen({ client }: ResourcesScreenProps) {
@@ -235,7 +232,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
                 type="button"
                 className="resource-row"
                 aria-pressed={resource.id === selected?.id}
-                title={labelOf(resource)}
+                title={resourceLabel(resource)}
                 onClick={() => {
                   setSelectedId(resource.id);
                   setEvaluationId(undefined);
@@ -243,7 +240,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
                 }}
               >
                 <span className="resource-id">
-                  <span className="resource-name">{labelOf(resource)}</span>
+                  <span className="resource-name">{resourceLabel(resource)}</span>
                   {resource.url === null ? null : (
                     <span className="resource-domain">{domainOf(resource.url)}</span>
                   )}
@@ -281,7 +278,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
               workEditor={
                 workForm?.resourceId !== selected.id ? undefined : workForm.kind === 'choose' ? (
                   <ChooseWorkForm
-                    resourceLabel={labelOf(selected)}
+                    resourceLabel={resourceLabel(selected)}
                     onSave={saveChosenWork}
                     onCancel={() => setWorkForm(undefined)}
                   />
@@ -336,9 +333,9 @@ function ResourceDetail({
   editor,
 }: ResourceDetailProps) {
   return (
-    <article className="resource-detail" aria-label={labelOf(resource)}>
+    <article className="resource-detail" aria-label={resourceLabel(resource)}>
       <div className="resource-detail-head">
-        <h2>{labelOf(resource)}</h2>
+        <h2>{resourceLabel(resource)}</h2>
         {canEdit ? (
           <div className="resource-detail-actions">
             <button

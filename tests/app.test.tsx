@@ -281,6 +281,18 @@ describe('app shell', () => {
     expect((goal as HTMLInputElement).checked).toBe(true);
     expect(window.location.pathname).toBe('/commitments');
     expect(form).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'New commitment' })).toBeNull();
+
+    window.history.pushState({}, '', '/goals');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await screen.findByRole('heading', { name: 'Goals' });
+
+    window.history.pushState({}, '', '/commitments');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByRole('heading', { name: 'Commitments' })).toBeTruthy();
+    expect(screen.queryByRole('form', { name: 'New commitment' })).toBeNull();
   });
 
   it('keeps the status page on the root route', async () => {
