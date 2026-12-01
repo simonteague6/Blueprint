@@ -239,6 +239,15 @@
   min-width: 0;
   padding-top: 10px;
   border-top: 2px solid var(--border);
+  scroll-margin-top: 24px;
+}
+
+.col:focus {
+  outline: none;
+}
+
+.col.focused {
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .col.current {
