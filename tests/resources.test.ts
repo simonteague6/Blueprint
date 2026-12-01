@@ -61,14 +61,34 @@ describe('resource capture', () => {
     });
   });
 
-  it('records the saved date as the learner\u2019s local today unless the write supplies one', () => {
+  it('records the saved date as the learner\u2019s local today and refuses a supplied one', () => {
     dataset = openTestDataset({ today });
 
-    createResource(dataset.operations);
-    createResource(dataset.operations, { title: 'Backfilled', saved_date: '2026-01-15' });
+    expect(
+      createResource(dataset.operations, { title: 'Backfilled', saved_date: '2026-01-15' }),
+    ).toMatchObject({
+      applied: false,
+      errors: [{ change_index: 0, code: 'VALIDATION_ERROR' }],
+    });
+    expect(listResources(dataset.operations).items).toEqual([]);
 
+    createResource(dataset.operations);
     expect(readResource(dataset.operations, 'resource_1').item.saved_date).toBe('2026-03-04');
-    expect(readResource(dataset.operations, 'resource_2').item.saved_date).toBe('2026-01-15');
+  });
+
+  it('stores titles trimmed and refuses a whitespace-only title', () => {
+    dataset = openTestDataset({ today });
+
+    expect(createResource(dataset.operations, { title: '  Database course  ' })).toMatchObject({
+      applied: true,
+    });
+    expect(readResource(dataset.operations, 'resource_1').item.title).toBe('Database course');
+
+    expect(createResource(dataset.operations, { title: '   ' })).toMatchObject({
+      applied: false,
+      errors: [{ change_index: 0, code: 'VALIDATION_ERROR' }],
+    });
+    expect(ids(listResources(dataset.operations).items)).toEqual(['resource_1']);
   });
 
   it('accepts a title alone, both fields, and an optional note', () => {
@@ -111,7 +131,6 @@ describe('resource capture', () => {
       { url: `https://example.com/${'x'.repeat(2030)}` },
       { note: 'x'.repeat(281) },
       { note: 'Two\nlines' },
-      { saved_date: '2026-02-30' },
       { revision: 2 },
     ];
 
@@ -759,6 +778,22 @@ describe('resource updates and evaluations', () => {
     expect(readResource(dataset.operations, 'resource_1').item.latest_evaluation).toEqual(
       evaluation,
     );
+  });
+
+  it('stores inspected labels trimmed', () => {
+    dataset = openTestDataset({ today });
+    createResource(dataset.operations, { title: 'Database course' });
+    const evaluation = {
+      ...sampleEvaluation,
+      inspected: [{ label: '  Course syllabus  ', url: 'https://example.com/syllabus' }],
+    };
+
+    expect(update(dataset.operations, { latest_evaluation: evaluation })).toMatchObject({
+      applied: true,
+    });
+    expect(
+      readResource(dataset.operations, 'resource_1').item.latest_evaluation?.inspected,
+    ).toEqual([{ label: 'Course syllabus', url: 'https://example.com/syllabus' }]);
   });
 
   it('returns NOT_FOUND when updating or deleting a resource that is gone', () => {

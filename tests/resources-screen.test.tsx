@@ -726,6 +726,21 @@ describe('resources screen', () => {
     expect(await screen.findByRole('form', { name: 'Attach to a commitment' })).toBeTruthy();
   });
 
+  it('keeps the Add resource heading and title field ids distinct', async () => {
+    const client = createFakeResourcesClient([]);
+    render(<ResourcesScreen client={client} />);
+    await screen.findByText('No resources saved yet.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add resource' }));
+    expect(screen.getByRole('form', { name: 'Add resource' })).toBeTruthy();
+
+    const heading = screen.getByRole('heading', { level: 2, name: 'Add resource' });
+    const title = screen.getByLabelText('Title');
+    expect(heading.id).not.toBe('');
+    expect(title.id).not.toBe('');
+    expect(heading.id).not.toBe(title.id);
+  });
+
   it('shows one quiet line when the dataset has no resources', async () => {
     const client = createFakeResourcesClient([]);
     render(<ResourcesScreen client={client} />);

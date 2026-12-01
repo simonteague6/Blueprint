@@ -3,7 +3,7 @@
   gap: 18px;
 }
 
-/* Mirrors Knowledge's scoped width while its editor is open. */
+/* Mirrors Knowledge's scoped content width. */
 .view:has(.resources-screen) {
   max-width: 980px;
 }

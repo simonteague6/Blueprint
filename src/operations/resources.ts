@@ -48,9 +48,10 @@ const localDate = (field: string) =>
 
 const resourceTitle = z
   .string()
+  .refine(isSingleLine, 'title must be a single line')
+  .trim()
   .min(1, 'title must be a non-empty string')
-  .max(RESOURCE_TITLE_MAX, `title must be at most ${RESOURCE_TITLE_MAX} characters`)
-  .refine(isSingleLine, 'title must be a single line');
+  .max(RESOURCE_TITLE_MAX, `title must be at most ${RESOURCE_TITLE_MAX} characters`);
 
 const resourceUrl = z
   .string()
@@ -76,9 +77,10 @@ const inspectedPair = z
   .object({
     label: z
       .string()
+      .refine(isSingleLine, 'inspected label must be a single line')
+      .trim()
       .min(1, 'inspected label must be a non-empty string')
       .max(RESOURCE_TITLE_MAX, `inspected label must be at most ${RESOURCE_TITLE_MAX} characters`)
-      .refine(isSingleLine, 'inspected label must be a single line')
       .refine(
         (value) => !compactText.test(value),
         'inspected label must not contain emoji, em dashes, or semicolons',
@@ -108,7 +110,6 @@ const createResourceData = z
     title: resourceTitle.nullable().optional(),
     url: resourceUrl.nullable().optional(),
     note: resourceNote.nullable().optional(),
-    saved_date: localDate('saved_date').optional(),
     latest_evaluation: evaluation.nullable().optional(),
   })
   .strict()
@@ -383,7 +384,7 @@ function applyCreateResource(
       title: change.data.title ?? null,
       url: change.data.url ?? null,
       note: change.data.note ?? null,
-      savedDate: change.data.saved_date ?? today(),
+      savedDate: today(),
     })
     .returning({ id: resources.id })
     .get();

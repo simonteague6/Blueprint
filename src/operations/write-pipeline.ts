@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
-import { careerDirection } from '../db/schema.js';
+import { careerDirection, commitmentResources, commitments } from '../db/schema.js';
 import { systemToday, type Today } from '../shared/today.js';
 import {
   commitmentWrites,
@@ -386,7 +386,7 @@ function checkResourceFreshness(
   }
 
   if (change.op === 'delete_resource') {
-    return checkChangedRecord(
+    const stale = checkChangedRecord(
       context,
       'resource',
       change.resourceId,
@@ -399,6 +399,27 @@ function checkResourceFreshness(
         loadSnapshot: resourceWrites.snapshot,
       },
     );
+    if (stale) return stale;
+
+    const linked = context.db
+      .select({ id: commitments.id, revision: commitments.revision })
+      .from(commitmentResources)
+      .innerJoin(commitments, eq(commitmentResources.commitmentId, commitments.id))
+      .where(eq(commitmentResources.resourceId, change.resourceId))
+      .all();
+    for (const commitment of linked) {
+      if (context.deletedCommitments.has(commitment.id)) continue;
+      const missing = checkRecordFreshness(
+        context.coverage,
+        'commitment',
+        commitment.id,
+        commitment.revision,
+        index,
+        'Read the commitments linked to this resource before deleting it.',
+      );
+      if (missing) return missing;
+    }
+    return undefined;
   }
 
   const data = change.data;

@@ -48,10 +48,7 @@ describe('calendar dates', () => {
       start_date: '2026-01-01',
       end_date: '2026-06-30',
     });
-    const resourceId = createRecord(operations, 'create_resource', {
-      title: 'Book',
-      saved_date: '2026-01-02',
-    });
+    const resourceId = createRecord(operations, 'create_resource', { title: 'Book' });
 
     const commitmentToken = readToken(operations.getCommitment(commitmentId));
     const periodToken = readToken(operations.getPeriod(periodId));
@@ -130,11 +127,6 @@ describe('calendar dates', () => {
         path: 'update_period end_date',
         readTokens: [periodToken],
         changes: [{ op: 'update_period', id: periodId, data: { end_date: invalidDate } }],
-      },
-      {
-        path: 'create_resource saved_date',
-        readTokens: [],
-        changes: [{ op: 'create_resource', data: { title: 'New book', saved_date: invalidDate } }],
       },
       {
         path: 'update_resource saved_date',

@@ -48,9 +48,9 @@ export function ChooseWorkForm({ resourceLabel, onSave, onCancel }: ChooseWorkFo
       className="resource-form resource-work-form"
       onSubmit={submit}
       noValidate
-      aria-labelledby={`${prefix}-title`}
+      aria-labelledby={`${prefix}-heading`}
     >
-      <h2 className="resource-form-title" id={`${prefix}-title`}>
+      <h2 className="resource-form-title" id={`${prefix}-heading`}>
         Choose this as work
       </h2>
       <p className="resource-work-main">Main resource: {resourceLabel}</p>
