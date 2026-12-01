@@ -94,6 +94,8 @@ export function createApp(status: Status, operations: Operations): Hono {
 
   app.get('/api/status', (c) => c.json(StatusSchema.parse(status)));
 
+  app.get('/api/overview', (c) => c.json(operations.getOverview({})));
+
   app.get('/api/career-direction', (c) => c.json(operations.getCareerDirection()));
 
   app.get('/api/goals', (c) => c.json(operations.listGoals(listGoalsRequest(new URL(c.req.url)))));
