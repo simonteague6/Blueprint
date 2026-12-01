@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { CommitmentDrawerHost, useCommitmentDrawer } from './drawer/CommitmentDrawer.js';
+import { HomeScreen } from './home/HomeScreen.js';
+import { createHttpHomeClient } from './home/client.js';
 import { GoalsScreen } from './goals/GoalsScreen.js';
 import { createHttpGoalsClient } from './goals/client.js';
 import { KnowledgeScreen } from './knowledge/KnowledgeScreen.js';
@@ -23,9 +26,19 @@ function currentRoute(): Route {
 }
 
 export function App() {
+  return (
+    <CommitmentDrawerHost>
+      <AppShell />
+    </CommitmentDrawerHost>
+  );
+}
+
+function AppShell() {
   const store = useMemo(() => createTopicStore(createHttpKnowledgeClient()), []);
   const goalsClient = useMemo(() => createHttpGoalsClient(), []);
   const resourcesClient = useMemo(() => createHttpResourcesClient(), []);
+  const homeClient = useMemo(() => createHttpHomeClient(), []);
+  const drawer = useCommitmentDrawer();
   const [route, setRoute] = useState<Route>(currentRoute);
   const view = ROUTES.find((candidate) => candidate.id === route) ?? ROUTES[0];
 
@@ -66,9 +79,14 @@ export function App() {
         {route === 'knowledge' ? (
           <KnowledgeScreen store={store} />
         ) : route === 'goals' ? (
-          <GoalsScreen client={goalsClient} />
+          <GoalsScreen
+            client={goalsClient}
+            onSelectCommitment={(commitment) => drawer.open(commitment.id)}
+          />
         ) : route === 'resources' ? (
           <ResourcesScreen client={resourcesClient} />
+        ) : route === 'home' ? (
+          <HomeScreen client={homeClient} dataVersion={drawer.dataVersion} />
         ) : (
           <Placeholder name={view.label} />
         )}

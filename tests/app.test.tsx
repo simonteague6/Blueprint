@@ -79,6 +79,60 @@ function mockGoals() {
   }) as typeof fetch;
 }
 
+function mockHome() {
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url === '/api/overview') {
+      return jsonResponse({
+        item: {
+          career_direction: null,
+          goals: { total: 0, items: [] },
+          active_commitments: { total: 1, items: [] },
+          commitment_counts: { planned: 0, active: 1, paused: 0, completed: 0, dropped: 0 },
+          periods: { total: 0, current: { total: 0, items: [] }, notice_count: 0 },
+          knowledge: { total_topics: 0, total_roots: 0, roots: [] },
+          resources: { total: 0, evaluated: 0 },
+        },
+        read_token: 'token',
+      });
+    }
+    if (url === '/api/commitments?state=active') {
+      return jsonResponse({
+        items: [{ id: 'commitment_1', title: 'Data Structures', type: 'reading', state: 'active' }],
+        read_token: 'token',
+        next_cursor: null,
+      });
+    }
+    if (url === '/api/periods') {
+      return jsonResponse({ items: [], read_token: 'token', next_cursor: null });
+    }
+    if (url === '/api/commitments/commitment_1') {
+      return jsonResponse({
+        item: {
+          id: 'commitment_1',
+          title: 'Data Structures',
+          type: 'reading',
+          state: 'active',
+          scope: null,
+          resume_note: 'Pick up where I left off',
+          workload: 'light',
+          started_date: null,
+          finished_date: null,
+          course_code: null,
+          credits: null,
+          goals: [],
+          periods: [],
+          topics: [],
+          resources: [],
+          notices: [],
+        },
+        read_token: 'token',
+      });
+    }
+    return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, 404);
+  }) as typeof fetch;
+}
+
 function mockResources() {
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = String(input);
@@ -183,15 +237,16 @@ describe('app shell', () => {
     expect(document.title).toBe('Goals · Blueprint');
   });
 
-  it('renders a quiet Home placeholder at the root', () => {
-    const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  it('mounts Current Focus at the root', async () => {
+    mockHome();
+    window.history.pushState({}, '', '/');
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: 'Home' })).toBeTruthy();
+    expect(await screen.findByText('Data Structures')).toBeTruthy();
+    expect(screen.getByText('Pick up where I left off')).toBeTruthy();
+    expect(screen.queryByText('New here? Ask your agent to help set this up.')).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy();
-    expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByText(/Data directory/)).toBeNull();
     expect(screen.queryByText(/Version/)).toBeNull();
   });

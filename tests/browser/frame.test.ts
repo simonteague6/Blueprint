@@ -40,7 +40,7 @@ afterAll(async () => {
 async function open(path: string) {
   await app.page.goto(`${app.url}${path}`, { waitUntil: 'load' });
   await app.page.locator('nav[aria-label="Main"]').waitFor();
-  await app.page.locator('main h1').first().waitFor();
+  await app.page.locator('main section').first().waitFor();
 }
 
 async function titleWhenReady(expected: string) {
@@ -167,10 +167,13 @@ describe('served app frame', () => {
     );
   });
 
-  it('keeps Home and Roadmap as quiet placeholders and the old views out of the row', async () => {
+  it('mounts a composed Home and keeps Roadmap a quiet placeholder', async () => {
     await open('/');
-    expect(await app.page.locator('main section[aria-label="Home"] h1').textContent()).toBe('Home');
-    expect(await app.page.locator('main section').count()).toBe(1);
+    expect(await app.page.locator('main section[aria-label="Home"]').count()).toBe(1);
+    expect(await app.page.locator('.focus-card').count()).toBe(0);
+    expect(await app.page.getByText('New here? Ask your agent to help set this up.').count()).toBe(
+      0,
+    );
 
     await open('/roadmap');
     expect(await app.page.locator('main section[aria-label="Roadmap"] h1').textContent()).toBe(
