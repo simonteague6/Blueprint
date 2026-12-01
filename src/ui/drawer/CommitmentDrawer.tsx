@@ -13,14 +13,19 @@ import {
   COMMITMENT_STATES,
   type CommitmentItem,
   type CommitmentState,
+  type GoalSummary,
+  type PeriodSummary,
+  type ResourceSummary,
 } from '../../operations/types.js';
 import {
   COMMITMENT_STATE_LABELS,
   COMMITMENT_TYPE_LABELS,
   COMMITMENT_WORKLOAD_LABELS,
 } from '../labels.js';
+import { CommitmentForm, type CommitmentValues } from '../commitments/CommitmentForm.js';
 import { createHttpCommitmentsClient } from '../commitments/client.js';
 import { formatCredits } from '../commitments/credits.js';
+import { PencilIcon } from '../PencilIcon.js';
 import { useEscape } from '../useEscape.js';
 import { createCommitmentDrawerStore } from './drawer.js';
 import './drawer.css';
@@ -78,7 +83,8 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
     [open, close, dataVersion],
   );
 
-  useEscape(close, openedId !== undefined);
+  // The ready drawer owns Escape so an open form can take it first.
+  useEscape(close, state.status === 'loading' || state.status === 'error');
 
   useEffect(() => {
     if (openedId !== undefined) wasOpen.current = true;
@@ -98,6 +104,9 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
         <CommitmentDrawer
           key={state.id}
           commitment={state.commitment}
+          periods={state.periods}
+          goals={state.goals}
+          resources={state.resources}
           store={store}
           onClose={close}
         />
@@ -132,18 +141,70 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
 
 interface CommitmentDrawerProps {
   commitment: CommitmentItem;
-  store: { setState(state: CommitmentState): Promise<string | undefined> };
+  periods: PeriodSummary[];
+  goals: GoalSummary[];
+  resources: ResourceSummary[];
+  store: {
+    setState(state: CommitmentState): Promise<string | undefined>;
+    update(values: CommitmentValues): Promise<string | { stale: true } | undefined>;
+  };
   onClose: () => void;
 }
 
-function CommitmentDrawer({ commitment, store, onClose }: CommitmentDrawerProps) {
+function CommitmentDrawer({
+  commitment,
+  periods,
+  goals,
+  resources,
+  store,
+  onClose,
+}: CommitmentDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const pencilRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const wasEditing = useRef(false);
+  const [editing, setEditing] = useState(false);
+  const [epoch, setEpoch] = useState(0);
+  const [notice, setNotice] = useState<string>();
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
     closeRef.current?.focus();
   }, []);
+
+  // The form's own Escape listener is the only one while it is open.
+  useEscape(onClose, !editing);
+
+  useEffect(() => {
+    if (wasEditing.current && !editing) pencilRef.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+
+  useEffect(() => {
+    if (!editing) return;
+    formRef.current?.querySelector<HTMLElement>('input, select')?.focus();
+  }, [editing, epoch]);
+
+  function beginEdit() {
+    setError(undefined);
+    setNotice(undefined);
+    setEditing(true);
+  }
+
+  function cancelEdit() {
+    setNotice(undefined);
+    setEditing(false);
+  }
+
+  async function save(values: CommitmentValues) {
+    const message = await store.update(values);
+    if (typeof message === 'object') {
+      setEpoch((n) => n + 1);
+      setNotice('Changed elsewhere. Showing the saved record.');
+    }
+    return message;
+  }
 
   async function changeState(state: CommitmentState) {
     if (writing) return;
@@ -169,43 +230,79 @@ function CommitmentDrawer({ commitment, store, onClose }: CommitmentDrawerProps)
       >
         <header className="drawer-head">
           <h2>{commitment.title}</h2>
-          <button
-            ref={closeRef}
-            type="button"
-            className="drawer-close"
-            aria-label={`Close ${commitment.title}`}
-            onClick={onClose}
-          >
-            ×
-          </button>
+          <div className="drawer-actions">
+            {editing ? null : (
+              <button
+                ref={pencilRef}
+                type="button"
+                className="drawer-pencil"
+                aria-label={`Edit ${commitment.title}`}
+                onClick={beginEdit}
+              >
+                <PencilIcon />
+              </button>
+            )}
+            <button
+              ref={closeRef}
+              type="button"
+              className="drawer-close"
+              aria-label={`Close ${commitment.title}`}
+              onClick={onClose}
+            >
+              ×
+            </button>
+          </div>
         </header>
 
         <p className="drawer-type">{typeMarker(commitment)}</p>
 
-        <dl className="drawer-facts">
-          {commitment.workload === null ? null : (
-            <div>
-              <dt>Workload</dt>
-              <dd>{COMMITMENT_WORKLOAD_LABELS[commitment.workload]}</dd>
+        {editing ? (
+          <>
+            {notice === undefined ? null : (
+              <p className="drawer-note" role="status">
+                {notice}
+              </p>
+            )}
+            <div ref={formRef}>
+              <CommitmentForm
+                key={epoch}
+                initial={commitment}
+                periods={periods}
+                goals={goals}
+                resources={resources}
+                onSave={save}
+                onClose={cancelEdit}
+              />
             </div>
-          )}
-          {commitment.type === 'university_course' ? (
+          </>
+        ) : (
+          <dl className="drawer-facts">
+            {commitment.workload === null ? null : (
+              <div>
+                <dt>Workload</dt>
+                <dd>{COMMITMENT_WORKLOAD_LABELS[commitment.workload]}</dd>
+              </div>
+            )}
+            {commitment.type === 'university_course' ? (
+              <div>
+                <dt>Credits</dt>
+                <dd>
+                  {commitment.credits === null ? 'Unknown' : formatCredits(commitment.credits)}
+                </dd>
+              </div>
+            ) : null}
             <div>
-              <dt>Credits</dt>
-              <dd>{commitment.credits === null ? 'Unknown' : formatCredits(commitment.credits)}</dd>
+              <dt>Placements</dt>
+              <dd>{placements}</dd>
             </div>
-          ) : null}
-          <div>
-            <dt>Placements</dt>
-            <dd>{placements}</dd>
-          </div>
-          {commitment.goals.length === 0 ? null : (
-            <div>
-              <dt>Goals</dt>
-              <dd>{commitment.goals.map((goal) => goal.title).join(' · ')}</dd>
-            </div>
-          )}
-        </dl>
+            {commitment.goals.length === 0 ? null : (
+              <div>
+                <dt>Goals</dt>
+                <dd>{commitment.goals.map((goal) => goal.title).join(' · ')}</dd>
+              </div>
+            )}
+          </dl>
+        )}
 
         <div className="drawer-states" role="group" aria-label="State">
           {COMMITMENT_STATES.map((state) => (
