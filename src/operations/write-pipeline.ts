@@ -168,18 +168,13 @@ const setCareerDirectionSchema = z
   .strict();
 
 /**
- * Declares the writer envelope for every surface. The checks below stay hand-written
- * because their order and messages are part of the contract; the schema names the
- * shape without replacing the runtime validator.
+ * The write request as received. The pipeline validates its shape at runtime
+ * because the order and messages of those checks are part of the wire contract.
  */
-export const applyChangesRequest = z
-  .object({
-    read_tokens: z.array(z.string()),
-    changes: z.array(z.unknown()).min(1),
-  })
-  .strict();
-
-export type ApplyChangesRequest = z.infer<typeof applyChangesRequest>;
+export interface ApplyChangesRequest {
+  read_tokens: string[];
+  changes: unknown[];
+}
 
 type RawCareerDirection = { op: 'set_career_direction'; text: string | null };
 
@@ -742,7 +737,7 @@ export function createWritePipeline(
         return failure(writeError(null, 'VALIDATION_ERROR', 'The request must be an object.'));
       }
 
-      const record = request as Record<string, unknown>;
+      const record = request as unknown as Record<string, unknown>;
       const unknownField = Object.keys(record).find(
         (field) => field !== 'read_tokens' && field !== 'changes',
       );

@@ -938,6 +938,17 @@ describe('mcp writes', () => {
     ]);
   });
 
+  it('returns the write-failure envelope for an empty changes array', async () => {
+    const client = await connected();
+
+    const result = expectFailure(await apply(client, []), [
+      { change_index: null, code: 'VALIDATION_ERROR' },
+    ]);
+    expect(result.results).toBeUndefined();
+    expect(result.errors?.[0]?.message).toMatch(/non-empty/i);
+    expect((await overview(client)).goals.total).toBe(0);
+  });
+
   it('names the offending change and keeps call-wide errors at change_index null', async () => {
     const client = await connected();
     const direction = await call(client, 'get_career_direction');

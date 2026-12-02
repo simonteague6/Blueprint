@@ -182,16 +182,25 @@ describe('knowledge api', () => {
     });
   });
 
-  it('returns 400 for malformed json and a body outside the request schema', async () => {
+  it('returns 400 for malformed json and the write envelope for invalid apply bodies', async () => {
     const server = app();
 
     const malformed = await server.request('/api/apply', postJson('{', true));
     expect(malformed.status).toBe(400);
     expect(await malformed.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
 
-    const invalid = await server.request('/api/apply', postJson({ changes: [] }));
-    expect(invalid.status).toBe(400);
-    expect(await invalid.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
+    const invalid = await server.request('/api/apply', postJson({ read_tokens: [], changes: [] }));
+    expect(invalid.status).toBe(200);
+    expect(await invalid.json()).toEqual({
+      applied: false,
+      errors: [
+        {
+          change_index: null,
+          code: 'VALIDATION_ERROR',
+          message: 'changes must be a non-empty array.',
+        },
+      ],
+    });
   });
 
   it('returns a refused write as a 200 operation result', async () => {

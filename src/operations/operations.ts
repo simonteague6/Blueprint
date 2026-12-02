@@ -48,7 +48,6 @@ import {
 } from './types.js';
 import { createWritePipeline, type ApplyChangesRequest } from './write-pipeline.js';
 
-export { applyChangesRequest } from './write-pipeline.js';
 export type { ApplyChangesRequest } from './write-pipeline.js';
 
 export interface OperationsOptions {
