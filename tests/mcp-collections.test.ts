@@ -15,7 +15,7 @@ const DESCRIPTIONS: Record<string, string> = {
   get_period:
     "Get a period's own fields, short linked-record references, and current read token. Period deletion removes placements, not commitments.",
   list_resources:
-    'Find resource summaries by title, exact stored URL, or evaluation presence. Results are paged; their read token covers shown records. Saving a resource does not create a commitment.',
+    'Find resource summaries by title, exact stored URL, or evaluation presence; results are paged and their read token covers shown records. Saving a resource does not create a commitment.',
   get_resource:
     "Get a resource's own fields, latest evaluation, short linked-record references, and current read token. There is no evaluation history.",
 };

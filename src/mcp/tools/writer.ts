@@ -48,7 +48,7 @@ export const writerTools: readonly ToolDefinition[] = [
     name: 'apply_changes',
     title: 'Apply changes',
     description:
-      'Save only learner-authorized changes, all or none. Pass current covering tokens for existing content; independent creation may use none. Omission preserves, null clears, arrays replace. Stale writes require rereading.',
+      'Save only learner-authorized changes, all or none, passing current covering tokens for existing content; independent creation may use none. Omission preserves, null clears, arrays replace; stale writes require rereading.',
     inputSchema: applyChangesSchema,
     readOnly: false,
     arguments: ['read_tokens', 'changes'],

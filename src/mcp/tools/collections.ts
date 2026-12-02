@@ -125,7 +125,7 @@ export const collectionTools: readonly ToolDefinition[] = [
     name: 'list_resources',
     title: 'List resources',
     description:
-      'Find resource summaries by title, exact stored URL, or evaluation presence. Results are paged; their read token covers shown records. Saving a resource does not create a commitment.',
+      'Find resource summaries by title, exact stored URL, or evaluation presence; results are paged and their read token covers shown records. Saving a resource does not create a commitment.',
     inputSchema: listResourcesSchema,
     readOnly: true,
     arguments: ['query', 'limit', 'cursor', 'url', 'evaluated'],

@@ -25,7 +25,7 @@ const DESCRIPTIONS: Record<string, string> = {
     'Find goal summaries by title. Results are paged; their read token covers shown records, not unseen pages.',
   get_goal: "Get a goal's own fields, short linked-record references, and current read token.",
   apply_changes:
-    'Save only learner-authorized changes, all or none. Pass current covering tokens for existing content; independent creation may use none. Omission preserves, null clears, arrays replace. Stale writes require rereading.',
+    'Save only learner-authorized changes, all or none, passing current covering tokens for existing content; independent creation may use none. Omission preserves, null clears, arrays replace; stale writes require rereading.',
 };
 
 const READ_TOOLS = ['get_overview', 'get_career_direction', 'list_goals', 'get_goal'];
@@ -153,11 +153,10 @@ describe('mcp tools', () => {
       expect(tool, `${name} is listed`).toBeDefined();
       expect(tool?.description).toBe(DESCRIPTIONS[name]);
       expect(tool?.description.split(/\s+/).length).toBeLessThanOrEqual(45);
+      expect(sentenceCount(tool?.description ?? '')).toBeLessThanOrEqual(2);
       if (READ_TOOLS.includes(name)) {
         expect(tool?.annotations).toEqual({ readOnlyHint: true });
-        expect(sentenceCount(tool?.description ?? '')).toBeLessThanOrEqual(2);
       } else {
-        // The approved writer copy is four short sentences; only reads carry the sentence cap.
         expect(tool?.annotations).toBeUndefined();
       }
     }

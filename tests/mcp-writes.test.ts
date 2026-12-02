@@ -234,7 +234,7 @@ describe('mcp writes', () => {
     if (!tool) return;
 
     expect(tool.description.split(/\s+/).length).toBeLessThanOrEqual(45);
-    expect(sentenceCount(tool.description)).toBeLessThanOrEqual(4);
+    expect(sentenceCount(tool.description)).toBeLessThanOrEqual(2);
 
     const schema = JSON.stringify(tool.inputSchema);
     for (const operation of OPERATIONS) {
