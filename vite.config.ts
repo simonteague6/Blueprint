@@ -37,7 +37,15 @@ export default defineConfig({
     ignorePatterns: ['node_modules/**', 'dist/**', 'drizzle/**'],
   },
   fmt: {
-    ignorePatterns: ['node_modules/**', 'dist/**', 'drizzle/**', 'docs/**', 'package-lock.json'],
+    ignorePatterns: [
+      'node_modules/**',
+      'dist/**',
+      'drizzle/**',
+      'docs/**',
+      'package-lock.json',
+      // release-please rewrites this file on every release.
+      'CHANGELOG.md',
+    ],
     singleQuote: true,
     semi: true,
   },
