@@ -47,6 +47,7 @@ describe('moving topics in the knowledge screen', () => {
       name: 'Decorators',
       parentId: 'topic_2',
       proficiency: 'intermediate',
+      revision: 2,
     });
 
     expect(parentNameOf('Decorators')).toBe('asyncio');
@@ -74,6 +75,7 @@ describe('moving topics in the knowledge screen', () => {
         name: 'Decorators',
         parentId: 'topic_2',
         proficiency: 'intermediate',
+        revision: 2,
       }),
     );
 
@@ -104,6 +106,7 @@ describe('moving topics in the knowledge screen', () => {
         name: 'asyncio',
         parentId: 'topic_2',
         proficiency: null,
+        revision: 2,
       }),
     );
   });
@@ -148,6 +151,7 @@ describe('moving topics in the knowledge screen', () => {
         name: 'Decorators',
         parentId: null,
         proficiency: 'intermediate',
+        revision: 2,
       }),
     );
 

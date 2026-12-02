@@ -30,9 +30,22 @@ jobs:
       - run: npm run check
       - run: npm test
 
+  browser:
+    name: browser tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium --with-deps
+      - run: npm run test:browser
+
   ci:
     name: ci
-    needs: checks
+    needs: [checks, browser]
     runs-on: ubuntu-latest
     steps:
       - run: echo "All required checks passed."
