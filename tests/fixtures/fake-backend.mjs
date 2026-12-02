@@ -3,14 +3,14 @@
  * the data directory's backend.json and serves GET /api/status. Used to put a
  * genuine HTTP process boundary between the adapter and a version-skewed server.
  *
- * Usage: node fake-backend.mjs <dataDir> <version>
+ * Usage: node fake-backend.mjs <dataDir> <version> [restoreErrorCode]
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 
-const [dataDir, version] = process.argv.slice(2);
+const [dataDir, version, restoreErrorCode] = process.argv.slice(2);
 const resolved = path.resolve(dataDir);
 const recordPath = path.join(resolved, 'backend.json');
 const instance = randomUUID();
@@ -30,6 +30,15 @@ const server = createServer((request, response) => {
         instance,
         pid: process.pid,
         startedAt,
+      }),
+    );
+    return;
+  }
+  if (request.url === '/api/restore' && restoreErrorCode) {
+    response.writeHead(409, { 'content-type': 'application/json' });
+    response.end(
+      JSON.stringify({
+        error: { code: restoreErrorCode, message: 'The fake backend refused this restore.' },
       }),
     );
     return;

@@ -1,11 +1,8 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ensureBackend, stopBackend } from '../daemon/lifecycle.js';
-import {
-  BackupEnvelopeSchema,
-  ErrorEnvelopeSchema,
-  type BackupEnvelope,
-} from '../shared/backup.js';
+import { requestBackend } from '../shared/backend-request.js';
+import { BackupEnvelopeSchema, type BackupEnvelope } from '../shared/backup.js';
 import type { BackendTarget } from '../shared/backend-target.js';
 import { uniqueBackupPath } from './naming.js';
 
@@ -28,24 +25,17 @@ export async function runBackupCommand(options: BackupCommandOptions): Promise<B
 
   const backend = await ensureBackend(options.target);
   try {
-    const response = await fetch(`${backend.url}/api/backup`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ file: destination }),
-      signal: AbortSignal.timeout(BACKUP_TIMEOUT_MS),
-    });
-    const body: unknown = await response.json().catch(() => null);
-
-    const failure = ErrorEnvelopeSchema.safeParse(body);
-    if (failure.success) throw new Error(failure.data.error.message);
-
-    const envelope = BackupEnvelopeSchema.safeParse(body);
-    if (!envelope.success) {
-      throw new Error(
-        `The backend returned an unexpected backup response (HTTP ${response.status}).`,
-      );
-    }
-    return envelope.data;
+    return await requestBackend(
+      `${backend.url}/api/backup`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ file: destination }),
+        signal: AbortSignal.timeout(BACKUP_TIMEOUT_MS),
+      },
+      BackupEnvelopeSchema,
+      'backup',
+    );
   } finally {
     if (backend.started) await stopBackend({ dataDir: options.target.dataDir });
   }

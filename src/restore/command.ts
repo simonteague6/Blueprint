@@ -3,16 +3,13 @@ import { constants, copyFileSync, existsSync, renameSync, rmSync } from 'node:fs
 import path from 'node:path';
 import { uniqueBackupPath } from '../backup/naming.js';
 import { ensureBackend, stopBackend, type EnsuredBackend } from '../daemon/lifecycle.js';
-import {
-  ErrorEnvelopeSchema,
-  RestoreEnvelopeSchema,
-  type RestoreEnvelope,
-} from '../shared/backup.js';
+import { requestBackend } from '../shared/backend-request.js';
+import { RestoreEnvelopeSchema, type RestoreEnvelope } from '../shared/backup.js';
 import type { BackendTarget } from '../shared/backend-target.js';
+import { DATASET_FILENAME, DATASET_SIDECARS, DATASET_SUFFIXES } from '../shared/dataset.js';
 
 /** Large datasets can take a while; a timeout only protects against a wedged backend. */
 const RESTORE_TIMEOUT_MS = 5 * 60_000;
-const DATASET_SUFFIXES = ['', '-wal', '-shm', '-journal'] as const;
 
 export interface RestoreCommandOptions {
   target: BackendTarget;
@@ -28,7 +25,7 @@ export async function runRestoreCommand(options: RestoreCommandOptions): Promise
   const source = path.resolve(options.file);
   if (!existsSync(source)) throw new Error(`Restore source "${source}" does not exist.`);
 
-  const dbPath = path.join(target.dataDir, 'blueprint.db');
+  const dbPath = path.join(target.dataDir, DATASET_FILENAME);
   const datasetExisted = existsSync(dbPath);
   const dataDirExisted = existsSync(target.dataDir);
   const logsDir = path.join(target.dataDir, 'logs');
@@ -39,7 +36,14 @@ export async function runRestoreCommand(options: RestoreCommandOptions): Promise
     backend = await ensureBackend(target);
   } catch (error) {
     if (!datasetExisted) {
-      discardBootstrap(target.dataDir, dbPath, logsDir, dataDirExisted, logsExisted);
+      removeStartScaffolding(
+        target.dataDir,
+        dbPath,
+        logsDir,
+        datasetExisted,
+        dataDirExisted,
+        logsExisted,
+      );
     }
     throw error;
   }
@@ -50,31 +54,32 @@ export async function runRestoreCommand(options: RestoreCommandOptions): Promise
       ? uniqueBackupPath(path.join(target.dataDir, 'backups'), 'pre-restore')
       : null;
 
-    const response = await fetch(`${backend.url}/api/restore`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ file: source, pre_restore_file: preRestoreFile }),
-      signal: AbortSignal.timeout(RESTORE_TIMEOUT_MS),
-    });
-    const body: unknown = await response.json().catch(() => null);
-
-    const failure = ErrorEnvelopeSchema.safeParse(body);
-    if (failure.success) throw new Error(failure.data.error.message);
-
-    const envelope = RestoreEnvelopeSchema.safeParse(body);
-    if (!envelope.success) {
-      throw new Error(
-        `The backend returned an unexpected restore response (HTTP ${response.status}).`,
-      );
-    }
+    const envelope = await requestBackend(
+      `${backend.url}/api/restore`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ file: source, pre_restore_file: preRestoreFile }),
+        signal: AbortSignal.timeout(RESTORE_TIMEOUT_MS),
+      },
+      RestoreEnvelopeSchema,
+      'restore',
+    );
 
     await stopBackend({ dataDir: target.dataDir });
     swapDataset(source, dbPath);
-    return envelope.data;
+    return envelope;
   } catch (error) {
-    if (backend.started) await stopBackend({ dataDir: target.dataDir });
-    if (!datasetExisted) {
-      discardBootstrap(target.dataDir, dbPath, logsDir, dataDirExisted, logsExisted);
+    if (backend.started) {
+      await stopBackend({ dataDir: target.dataDir });
+      removeStartScaffolding(
+        target.dataDir,
+        dbPath,
+        logsDir,
+        datasetExisted,
+        dataDirExisted,
+        logsExisted,
+      );
     }
     throw error;
   }
@@ -82,7 +87,7 @@ export async function runRestoreCommand(options: RestoreCommandOptions): Promise
 
 /** Copies beside the dataset, then renames so the dataset is never half-replaced. */
 function swapDataset(source: string, dbPath: string): void {
-  for (const suffix of DATASET_SUFFIXES.slice(1)) rmSync(`${dbPath}${suffix}`, { force: true });
+  for (const suffix of DATASET_SIDECARS) rmSync(`${dbPath}${suffix}`, { force: true });
 
   const temporary = `${dbPath}.restore-${process.pid}-${randomUUID()}`;
   try {
@@ -93,15 +98,18 @@ function swapDataset(source: string, dbPath: string): void {
   }
 }
 
-/** Removes the empty dataset and directory scaffolding an auto-start created for verification. */
-function discardBootstrap(
+/** Removes only what an auto-start created for verification, leaving the data directory as found. */
+function removeStartScaffolding(
   dataDir: string,
   dbPath: string,
   logsDir: string,
+  datasetExisted: boolean,
   dataDirExisted: boolean,
   logsExisted: boolean,
 ): void {
-  for (const suffix of DATASET_SUFFIXES) rmSync(`${dbPath}${suffix}`, { force: true });
+  if (!datasetExisted) {
+    for (const suffix of DATASET_SUFFIXES) rmSync(`${dbPath}${suffix}`, { force: true });
+  }
   if (!logsExisted) rmSync(logsDir, { recursive: true, force: true });
   if (!dataDirExisted) rmSync(dataDir, { recursive: true, force: true });
 }

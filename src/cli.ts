@@ -8,6 +8,7 @@ import { backendLogPath } from './daemon/ownership.js';
 import { resolveDataDir } from './data-dir.js';
 import { runMcpAdapter } from './mcp/adapter.js';
 import { DEFAULT_PORT } from './server/config.js';
+import { CommandError } from './shared/backend-request.js';
 import type { BackendTarget } from './shared/backend-target.js';
 import { SQLITE_LOAD_ERROR_NAME } from './shared/error-names.js';
 import { version } from './version.js';
@@ -38,6 +39,34 @@ Logs: ${backendLogPath('<data-dir>')}
 Blueprint never registers itself to start at login.
 `;
 
+// Static per-command help for these two lifecycle commands. Generated help from the
+// operations table, including the agent manual line, is deferred to CLI spec #88.
+const BACKUP_HELP = `Usage: blueprint backup [--data-dir <path>] [--file <path>]
+
+Take a verified live snapshot of the dataset.
+
+Options:
+  --data-dir <path>     Store the dataset in this directory instead of the OS default
+  --file <path>         Write the snapshot here instead of backups/ (must not exist)
+
+The backend starts if needed and stops again before the command exits.
+Success prints the backup envelope as JSON and exits 0; a delivered error prints JSON and exits 1.
+`;
+
+const RESTORE_HELP = `Usage: blueprint restore <file> [--data-dir <path>]
+
+Replace the dataset with a verified backup and stop the backend.
+
+Options:
+  --data-dir <path>     Store the dataset in this directory instead of the OS default
+
+The file is verified before anything changes, and a refused file leaves the dataset untouched.
+The current dataset is saved under backups/ first, and the backend is stopped afterwards.
+Success prints the restore envelope as JSON and exits 0; a delivered error prints JSON and exits 1.
+`;
+
+const COMMAND_HELP: Record<string, string> = { backup: BACKUP_HELP, restore: RESTORE_HELP };
+
 async function main(): Promise<void> {
   let values: {
     'data-dir'?: string;
@@ -63,8 +92,8 @@ async function main(): Promise<void> {
       },
     }));
   } catch (error) {
-    const argv = process.argv.slice(2);
-    if (argv.includes('backup') || argv.includes('restore')) {
+    const command = process.argv[2];
+    if (command === 'backup' || command === 'restore') {
       printCommandError(error);
       return;
     }
@@ -77,7 +106,11 @@ async function main(): Promise<void> {
   }
 
   const command = positionals[0];
-  if (!command || values.help || command === 'help') {
+  if (values.help) {
+    console.log((command && COMMAND_HELP[command]) || HELP);
+    return;
+  }
+  if (!command || command === 'help') {
     console.log(HELP);
     return;
   }
@@ -156,7 +189,7 @@ function printCommandError(error: unknown): void {
   console.log(
     JSON.stringify({
       error: {
-        code: 'VALIDATION_ERROR',
+        code: error instanceof CommandError ? error.code : 'VALIDATION_ERROR',
         message: error instanceof Error ? error.message : String(error),
       },
     }),

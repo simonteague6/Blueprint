@@ -18,12 +18,3 @@ export const RestoreEnvelopeSchema = BackupEnvelopeSchema.extend({
 });
 
 export type RestoreEnvelope = z.infer<typeof RestoreEnvelopeSchema>;
-
-export const ErrorEnvelopeSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-  }),
-});
-
-export type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;

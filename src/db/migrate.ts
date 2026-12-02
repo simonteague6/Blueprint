@@ -3,7 +3,7 @@ import path from 'node:path';
 import type BetterSqlite3 from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 
-const LEDGER_TABLE = '__drizzle_migrations';
+export const LEDGER_TABLE = '__drizzle_migrations';
 
 export class MigrationError extends Error {
   constructor(message: string, options?: ErrorOptions) {

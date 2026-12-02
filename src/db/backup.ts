@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type BetterSqlite3 from 'better-sqlite3';
+import { DATASET_SIDECARS } from '../shared/dataset.js';
 import { loadBetterSqlite3 } from './load.js';
-
-const LEDGER_TABLE = '__drizzle_migrations';
+import { LEDGER_TABLE } from './migrate.js';
 
 export interface DatabaseIdentity {
   datasetId: string;
@@ -65,15 +65,12 @@ function checkpointSnapshot(file: string): void {
 }
 
 function removeSnapshotFiles(file: string): void {
-  for (const suffix of ['', '-wal', '-shm', '-journal']) {
-    rmSync(`${file}${suffix}`, { force: true });
-  }
+  rmSync(file, { force: true });
+  removeSidecars(file);
 }
 
 function removeSidecars(file: string): void {
-  for (const suffix of ['-wal', '-shm', '-journal']) {
-    rmSync(`${file}${suffix}`, { force: true });
-  }
+  for (const suffix of DATASET_SIDECARS) rmSync(`${file}${suffix}`, { force: true });
 }
 
 export interface VerifyDatabaseOptions {

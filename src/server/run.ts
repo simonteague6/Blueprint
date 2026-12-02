@@ -15,6 +15,7 @@ import {
 } from '../daemon/ownership.js';
 import { openDataset, type Dataset } from '../db/database.js';
 import type { BackendTarget } from '../shared/backend-target.js';
+import { DATASET_FILENAME } from '../shared/dataset.js';
 import { type Status } from '../shared/status.js';
 import { sleep } from '../shared/sleep.js';
 import { version } from '../version.js';
@@ -36,7 +37,7 @@ export type RunServerOptions = Partial<BackendTarget>;
  */
 export async function runServer(options: RunServerOptions = {}): Promise<void> {
   const dataDir = resolveDataDir(options.dataDir);
-  const dbPath = path.join(dataDir, 'blueprint.db');
+  const dbPath = path.join(dataDir, DATASET_FILENAME);
   const host = options.host ?? DEFAULT_HOST;
   mkdirSync(dataDir, { recursive: true });
 

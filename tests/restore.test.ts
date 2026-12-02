@@ -11,6 +11,7 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import {
@@ -25,6 +26,8 @@ import {
 
 const packageVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   .version as string;
+
+const fakeBackendPath = fileURLToPath(new URL('./fixtures/fake-backend.mjs', import.meta.url));
 
 interface RestoreEnvelope {
   file: string;
@@ -245,10 +248,59 @@ describe('blueprint restore', () => {
     expect(result.stdout).toContain('restore <file>');
   });
 
+  it('prints restore help with its own usage, flags, and constraints', async () => {
+    const result = await runCli(['restore', '--help']);
+    expect(result.code, result.output).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain('Usage: blueprint restore <file>');
+    expect(result.stdout).toContain('--data-dir <path>');
+    expect(result.stdout).toMatch(/verified/i);
+    expect(result.stdout).toMatch(/stop/i);
+    expect(result.stdout).not.toContain('Usage: blueprint <command>');
+  });
+
   it('requires a file path and reports the argument error as JSON', async () => {
     const result = await runCli(['restore']);
     const error = errorEnvelope(result);
     expect(error.message).toMatch(/file/i);
+  });
+
+  it('emits the error code delivered by the backend envelope', async () => {
+    const dataDir = await temporaryDir('blueprint-restore-code-');
+    const sourceDir = await temporaryDir('blueprint-restore-code-source-');
+    const source = path.join(sourceDir, 'candidate.db');
+    writeFileSync(source, 'unused by the fake backend');
+
+    const fake = spawn(process.execPath, [fakeBackendPath, dataDir, packageVersion, 'CONFLICT'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    let errors = '';
+    fake.stdout.setEncoding('utf8');
+    fake.stdout.on('data', (chunk: string) => {
+      output += chunk;
+    });
+    fake.stderr.setEncoding('utf8');
+    fake.stderr.on('data', (chunk: string) => {
+      errors += chunk;
+    });
+    const exited = new Promise<void>((resolve) => fake.once('exit', () => resolve()));
+    cleanups.push(async () => {
+      if (fake.exitCode !== null || fake.signalCode !== null) return;
+      fake.kill('SIGTERM');
+      await exited;
+    });
+    await waitFor(
+      () => output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0],
+      `Expected the fake backend to report a URL:\n${output}${errors}`,
+    );
+
+    const result = await runCli(['restore', source, '--data-dir', dataDir]);
+    expect(result.code, result.output).toBe(1);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: { code: 'CONFLICT', message: 'The fake backend refused this restore.' },
+    });
   });
 
   async function expectRefusal(source: string, message: RegExp): Promise<void> {
@@ -398,6 +450,55 @@ describe('blueprint restore', () => {
       errorEnvelope(await runCli(['restore', source, '--data-dir', existing])).message,
     ).toMatch(/dataset identity/i);
     expect(readdirSync(existing)).toEqual([]);
+  });
+
+  it('leaves a stopped existing data directory as it found it when a candidate is refused', async () => {
+    const dataDir = await temporaryDir('blueprint-restore-stopped-');
+    const dataset = openTestDataset({ dir: dataDir });
+    dataset.close();
+    const dbPath = path.join(dataDir, 'blueprint.db');
+    const before = readFileSync(dbPath);
+
+    const sourceDir = await temporaryDir('blueprint-restore-foreign-');
+    const source = path.join(sourceDir, 'foreign.db');
+    createForeignDatabase(source);
+
+    const child = spawn(process.execPath, [cliPath, 'restore', source, '--data-dir', dataDir], {
+      stdio: 'ignore',
+    });
+    const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+    const owner = await waitFor(
+      () => {
+        try {
+          return JSON.parse(readFileSync(path.join(dataDir, 'backend.json'), 'utf8')) as {
+            pid: number;
+          };
+        } catch {
+          return undefined;
+        }
+      },
+      'Expected the restore command to auto-start a backend for verification',
+      15_000,
+    );
+
+    expect(await exited).toBe(1);
+    expect(isAlive(owner.pid)).toBe(false);
+    expect(readFileSync(dbPath)).toEqual(before);
+    expect(existsSync(path.join(dataDir, 'backend.json'))).toBe(false);
+    expect(readdirSync(dataDir)).toEqual(['blueprint.db']);
+  });
+
+  it('refuses a client request promptly after a restore stops the backend', async () => {
+    const served = await serve({ port: 0 });
+    const backup = backupEnvelope(await runCli(['backup', '--data-dir', served.dataDir]));
+    restoreEnvelope(await runCli(['restore', backup.file, '--data-dir', served.dataDir]));
+    expect(existsSync(path.join(served.dataDir, 'backend.json'))).toBe(false);
+
+    const started = Date.now();
+    await expect(
+      fetch(new URL('/api/overview', served.url), { signal: AbortSignal.timeout(5_000) }),
+    ).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it('keeps the restored dataset identity and refuses tokens from another dataset', async () => {

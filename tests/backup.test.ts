@@ -295,4 +295,15 @@ describe('blueprint backup', () => {
     expect(result.stdout).toContain('backup');
     expect(result.stdout).toContain('--file <path>');
   });
+
+  it('prints backup help with its own usage, flags, and constraints', async () => {
+    const result = await runCli(['backup', '--help']);
+    expect(result.code, result.output).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain('Usage: blueprint backup');
+    expect(result.stdout).toContain('--data-dir <path>');
+    expect(result.stdout).toContain('--file <path>');
+    expect(result.stdout).toMatch(/verified/i);
+    expect(result.stdout).not.toContain('Usage: blueprint <command>');
+  });
 });
