@@ -93,6 +93,31 @@ interface GoalItem {
   }>;
 }
 
+interface CommitmentItem {
+  id: string;
+  goals: Array<{ id: string; title: string }>;
+  periods: Array<{ id: string; name: string }>;
+  topics: Array<{ id: string; name: string }>;
+  resources: Array<{ id: string; title: string | null; role: string }>;
+}
+
+interface PeriodItem {
+  id: string;
+  commitments: Array<{ id: string; title: string }>;
+}
+
+interface ResourceItem {
+  id: string;
+  latest_evaluation: unknown;
+  commitments: Array<{ id: string; title: string }>;
+}
+
+interface TopicItem {
+  id: string;
+  children: Array<{ id: string; name: string }>;
+  commitments: Array<{ id: string; title: string }>;
+}
+
 interface ToolListing {
   name: string;
   description: string;
@@ -171,6 +196,12 @@ describe('mcp writes', () => {
     const result = await call(client, 'get_goal', { id });
     expect(result.isError).toBe(false);
     return (result.envelope as { item: GoalItem }).item;
+  }
+
+  async function readItem<T>(client: McpClient, name: string, id: string): Promise<T> {
+    const result = await call(client, name, { id });
+    expect(result.isError).toBe(false);
+    return (result.envelope as { item: T }).item;
   }
 
   function expectApplied(outcome: ToolCallOutcome): WriteResult {
@@ -575,6 +606,7 @@ describe('mcp writes', () => {
     );
     const goalId = seeded.results?.[0]?.id as string;
     const periodId = seeded.results?.[1]?.id as string;
+    const mainId = seeded.results?.[2]?.id as string;
     const rootId = seeded.results?.[4]?.id as string;
     const commitmentId = seeded.results?.[6]?.id as string;
 
@@ -586,6 +618,9 @@ describe('mcp writes', () => {
     expect(missing.envelope).toEqual({
       error: { code: 'NOT_FOUND', message: 'This goal no longer exists.' },
     });
+    expect((await readItem<CommitmentItem>(client, 'get_commitment', commitmentId)).goals).toEqual(
+      [],
+    );
 
     let view = await overview(client);
     expect(view.goals.total).toBe(0);
@@ -596,13 +631,23 @@ describe('mcp writes', () => {
     expect(view.knowledge.total_topics).toBe(2);
     expect(view.resources.total).toBe(2);
 
+    const commitmentRead = await call(client, 'get_commitment', { id: commitmentId });
     expectApplied(
       await apply(
         client,
         [{ op: 'delete_commitment', id: commitmentId }],
-        [await overviewToken(client)],
+        [commitmentRead.envelope.read_token as string],
       ),
     );
+    const gone = await call(client, 'get_commitment', { id: commitmentId });
+    expect(gone.isError).toBe(true);
+    expect(gone.envelope).toEqual({
+      error: { code: 'NOT_FOUND', message: 'This commitment no longer exists.' },
+    });
+    expect((await readItem<PeriodItem>(client, 'get_period', periodId)).commitments).toEqual([]);
+    expect((await readItem<TopicItem>(client, 'get_topic', rootId)).commitments).toEqual([]);
+    expect((await readItem<ResourceItem>(client, 'get_resource', mainId)).commitments).toEqual([]);
+
     view = await overview(client);
     expect(view.active_commitments.total).toBe(0);
     expect(view.periods.current.items.map((period) => period.name)).toContain(PERIOD.name);
@@ -627,12 +672,21 @@ describe('mcp writes', () => {
         [await overviewToken(client)],
       ),
     );
+    const placedId = placed.results?.[0]?.id as string;
+    const periodRead = await call(client, 'get_period', { id: periodId });
     expectApplied(
-      await apply(client, [{ op: 'delete_period', id: periodId }], [await overviewToken(client)]),
+      await apply(
+        client,
+        [{ op: 'delete_period', id: periodId }],
+        [periodRead.envelope.read_token as string],
+      ),
+    );
+    expect((await readItem<CommitmentItem>(client, 'get_commitment', placedId)).periods).toEqual(
+      [],
     );
     view = await overview(client);
     expect(view.periods.total).toBe(0);
-    expect(view.active_commitments.items.map((item) => item.id)).toContain(placed.results?.[0]?.id);
+    expect(view.active_commitments.items.map((item) => item.id)).toContain(placedId);
 
     const withoutResource = expectApplied(
       await apply(client, [
@@ -656,14 +710,24 @@ describe('mcp writes', () => {
     );
     view = await overview(client);
     expect(view.resources).toEqual({ total: 2, evaluated: 0 });
-    expect(view.active_commitments.items.map((item) => item.id)).toContain(
-      withoutResource.results?.[1]?.id,
-    );
+    const resourceCommitmentId = withoutResource.results?.[1]?.id as string;
+    expect(
+      (await readItem<CommitmentItem>(client, 'get_commitment', resourceCommitmentId)).resources,
+    ).toEqual([]);
+    const removedResource = await call(client, 'get_resource', {
+      id: withoutResource.results?.[0]?.id,
+    });
+    expect(removedResource.isError).toBe(true);
+    expect(removedResource.envelope).toEqual({
+      error: { code: 'NOT_FOUND', message: 'This resource no longer exists.' },
+    });
+    expect(view.active_commitments.items.map((item) => item.id)).toContain(resourceCommitmentId);
 
-    expectFailure(
+    const branchRefusal = expectFailure(
       await apply(client, [{ op: 'delete_topic', id: rootId }], [await overviewToken(client)]),
       [{ change_index: 0, code: 'READ_REQUIRED' }],
     );
+    expect(branchRefusal.errors?.[0]?.message).toMatch(/every topic in this branch/i);
     view = await overview(client);
     expect(view.knowledge.total_topics).toBe(2);
 
@@ -705,9 +769,30 @@ describe('mcp writes', () => {
     view = await overview(client);
     expect(view.knowledge.total_topics).toBe(2);
     expect(view.knowledge.roots.map((root) => root.name)).not.toContain('Temporary branch');
-    expect(view.active_commitments.items.map((item) => item.id)).toContain(
-      withoutBranch.results?.[2]?.id,
+    const branchCommitmentId = withoutBranch.results?.[2]?.id as string;
+    expect(view.active_commitments.items.map((item) => item.id)).toContain(branchCommitmentId);
+    for (const id of [withoutBranch.results?.[0]?.id, withoutBranch.results?.[1]?.id]) {
+      const removed = await call(client, 'get_topic', { id });
+      expect(removed.isError).toBe(true);
+      expect(removed.envelope).toEqual({
+        error: { code: 'NOT_FOUND', message: 'This topic no longer exists.' },
+      });
+    }
+    expect(
+      (await readItem<CommitmentItem>(client, 'get_commitment', branchCommitmentId)).topics,
+    ).toEqual([]);
+
+    const branch = await call(client, 'list_topics', { subtree_id: rootId, limit: 100 });
+    expect(branch.isError).toBe(false);
+    expectApplied(
+      await apply(
+        client,
+        [{ op: 'delete_topic', id: rootId }],
+        [branch.envelope.read_token as string],
+      ),
     );
+    view = await overview(client);
+    expect(view.knowledge.total_topics).toBe(0);
   });
 
   it('saves nothing on a stale or missing read and returns no replacement token', async () => {
