@@ -46,7 +46,8 @@ describe('install surface', () => {
 
     // Thin router only: the generated CLI manual owns behavioural rules.
     expect(skill).toContain('blueprint --skill');
-    expect(skill).toMatch(/take precedence/i);
+    expect(skill).toContain('npm install -g @simonteague6/blueprint');
+    expect(skill).not.toContain('take precedence');
     expect(skill).not.toContain('blueprint_status');
   });
 

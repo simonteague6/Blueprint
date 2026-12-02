@@ -23,6 +23,8 @@
     "dev:server": "npm run build:server && node dist/cli.js serve",
     "build": "npm run build:server && vp build",
     "build:server": "tsc -p tsconfig.server.json",
+    "generate": "node scripts/generate-surface.mjs",
+    "generate:check": "node scripts/generate-surface.mjs --check",
     "prepack": "npm run build",
     "pretest": "npm run build",
     "test": "vp test --project unit",

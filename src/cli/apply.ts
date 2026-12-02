@@ -1,23 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import type { CommandDefinition, CommandOptions } from './commands.js';
+import { commandHandler, type CommandOptions } from './commands.js';
 import { UsageError } from './errors.js';
 
 /** The one writer: the request is read before the backend connects and posted unchanged. */
-export const applyCommands: readonly CommandDefinition[] = [
-  {
-    path: ['apply'],
-    summary: 'Apply a batch of changes atomically from stdin or a file.',
-    options: {
-      file: {
-        type: 'string',
-        value: '<path>',
-        description: 'Read the request from this file instead of stdin.',
-      },
-    },
-    prepare: readRequest,
-    run: ({ backend, input }) => backend.post('/api/apply', input),
-  },
-];
+export const applyHandlers = {
+  apply: commandHandler(({ backend, input }) => backend.post('/api/apply', input), readRequest),
+};
 
 async function readRequest(options: CommandOptions): Promise<unknown> {
   const file = options.file;

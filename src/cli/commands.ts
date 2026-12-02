@@ -5,9 +5,10 @@ import { parseRecordId, type IdKind } from '../operations/ids.js';
 import type { BackendTarget } from '../shared/backend-target.js';
 import { StatusSchema } from '../shared/status.js';
 import { version } from '../version.js';
-import { applyCommands } from './apply.js';
+import { operations, type CliOptionSource } from '../surface/source.js';
+import { applyHandlers } from './apply.js';
 import { RefusalError, UsageError } from './errors.js';
-import { readCommands } from './reads.js';
+import { readHandlers } from './reads.js';
 
 export interface CommandOption {
   type: 'string' | 'boolean';
@@ -29,51 +30,55 @@ export interface CommandContext {
   input?: unknown;
 }
 
-export interface CommandDefinition {
-  /** Noun and verb, for example ["goal", "list"]. */
-  path: readonly string[];
-  summary: string;
-  options?: Record<string, CommandOption>;
-  /** Record kind of the one positional permanent ID, when the command takes one. */
-  id?: IdKind;
+export interface CommandHandler {
   /** Reads the request before the backend connects, so a usage error starts nothing. */
   prepare?(options: CommandOptions): Promise<unknown>;
   run(context: CommandContext): Promise<Envelope>;
 }
 
-/** Every domain command, one table so later reads add entries, not branches. */
-const commands: readonly CommandDefinition[] = [...readCommands, ...applyCommands];
+/** Types a handler's arrow parameters at its definition site. */
+export function commandHandler(
+  run: CommandHandler['run'],
+  prepare?: CommandHandler['prepare'],
+): CommandHandler {
+  return prepare ? { prepare, run } : { run };
+}
+
+export interface CommandDefinition extends CommandHandler {
+  /** Noun and verb, for example ["goal", "list"]. */
+  path: readonly string[];
+  options?: Record<string, CommandOption>;
+  /** Record kind of the one positional permanent ID, when the command takes one. */
+  id?: IdKind;
+}
+
+const handlers: Record<string, CommandHandler> = {
+  ...readHandlers,
+  ...applyHandlers,
+};
+
+/** Every domain command, built from the one surface source and its runtime handlers. */
+const commands: readonly CommandDefinition[] = operations.map((operation) => {
+  const path = operation.cli.path;
+  const handler = handlers[path.join(' ')];
+  if (!handler) throw new Error(`No handler for "blueprint ${path.join(' ')}".`);
+  return {
+    path,
+    options: optionsTable(operation.cli.options),
+    id: operation.cli.id,
+    ...handler,
+  };
+});
+
+function optionsTable(options: readonly CliOptionSource[]): Record<string, CommandOption> {
+  return Object.fromEntries(options.map((option) => [option.name, option]));
+}
 
 /** The longest matching command path in the leading words. */
 export function findCommand(words: readonly string[]): CommandDefinition | undefined {
   return commands
     .filter((definition) => definition.path.every((word, index) => words[index] === word))
     .sort((left, right) => right.path.length - left.path.length)[0];
-}
-
-export function domainHelp(): string {
-  return commands
-    .map((definition) => `  ${commandLabel(definition).padEnd(30)}${definition.summary}`)
-    .join('\n');
-}
-
-export function commandHelp(definition: CommandDefinition): string {
-  const options = Object.entries(definition.options ?? {}).map(([name, option]) => {
-    const label =
-      option.type === 'boolean' ? `--${name}` : `--${name} ${option.value ?? '<value>'}`;
-    return `  ${label.padEnd(22)}${option.description}`;
-  });
-  options.push(`  ${'-h, --help'.padEnd(22)}Show this help.`);
-
-  return `${commandLabel(definition)}
-
-${definition.summary}
-
-${commandUsage(definition)}
-
-Options:
-${options.join('\n')}
-`;
 }
 
 /** Runs a noun-verb command through the table and prints its envelope. */
