@@ -116,6 +116,31 @@ describe('blueprint CLI', () => {
     expect(result.stderr).toContain('blueprint goal list');
   });
 
+  it('answers a malformed --port as a usage error', async () => {
+    const result = await runCli(['--port', 'abc', 'goal', 'list'], { timeoutMs: 10_000 });
+
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('--port must be an integer');
+    expect(result.stderr).toContain('blueprint --help');
+  });
+
+  it('answers a non-loopback --host as a usage error', async () => {
+    const result = await runCli(['--host', '1.2.3.4', 'goal', 'list'], { timeoutMs: 10_000 });
+
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('--host only accepts a loopback');
+  });
+
+  it('answers a blank --host as a usage error', async () => {
+    const result = await runCli(['--host', '', 'goal', 'list'], { timeoutMs: 10_000 });
+
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('--host must name an interface');
+  });
+
   it('names the available verbs when a noun has no verb', async () => {
     const result = await runCli(['goal'], { timeoutMs: 10_000 });
 

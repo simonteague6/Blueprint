@@ -158,7 +158,7 @@ function parsePort(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const port = Number(value);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
-    throw new Error(`--port must be an integer between 0 and 65535, got "${value}"`);
+    throw new UsageError(`--port must be an integer between 0 and 65535, got "${value}"`);
   }
   return port;
 }
@@ -166,7 +166,7 @@ function parsePort(value: string | undefined): number | undefined {
 function parseHost(value: string | undefined): string | undefined {
   const host = value?.trim();
   if (value !== undefined && !host) {
-    throw new Error('--host must name an interface to bind, for example 127.0.0.1');
+    throw new UsageError('--host must name an interface to bind, for example 127.0.0.1');
   }
   if (host === undefined) return undefined;
   if (host === '0.0.0.0') {
@@ -176,7 +176,7 @@ function parseHost(value: string | undefined): string | undefined {
     return host;
   }
   if (isIP(host) === 4 && host.startsWith('127.')) return host;
-  throw new Error(
+  throw new UsageError(
     `--host only accepts a loopback address (127.0.0.0/8) or the container wildcard 0.0.0.0, got "${host}"`,
   );
 }
