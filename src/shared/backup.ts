@@ -12,6 +12,13 @@ export const BackupEnvelopeSchema = z.object({
 
 export type BackupEnvelope = z.infer<typeof BackupEnvelopeSchema>;
 
+/** The success envelope a completed restore reports. */
+export const RestoreEnvelopeSchema = BackupEnvelopeSchema.extend({
+  pre_restore_file: z.string().nullable(),
+});
+
+export type RestoreEnvelope = z.infer<typeof RestoreEnvelopeSchema>;
+
 export const ErrorEnvelopeSchema = z.object({
   error: z.object({
     code: z.string(),
