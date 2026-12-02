@@ -1386,7 +1386,7 @@ describe('mcp workflows', () => {
         expect(
           tool.description.split(/\s+/).length,
           `${tool.name} description stays within the word budget`,
-        ).toBeLessThanOrEqual(45);
+        ).toBeLessThanOrEqual(32);
         expect(tool.description, `${tool.name} description is one line`).not.toContain('\n');
       }
 

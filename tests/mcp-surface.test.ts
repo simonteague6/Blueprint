@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,18 +46,6 @@ interface ToolListing {
   annotations?: { readOnlyHint?: boolean };
 }
 
-interface BackendRecord {
-  port: number | null;
-}
-
-function backendUrl(dataDir: string): string {
-  const record = JSON.parse(
-    readFileSync(path.join(dataDir, 'backend.json'), 'utf8'),
-  ) as BackendRecord;
-  if (record.port === null) throw new Error('The backend has no port.');
-  return `http://127.0.0.1:${record.port}`;
-}
-
 function sentenceCount(text: string): number {
   return (text.match(/[.!?](?:\s|$)/g) ?? []).length;
 }
@@ -103,34 +90,25 @@ describe('mcp tools', () => {
     return toolEnvelope(await client.callTool(name, args));
   }
 
-  // Ticket 83 adds the create_goal writer; until then the read contracts need a
-  // seeded dataset, so setup uses the backend's public HTTP API, never internals.
-  async function seedGoals(dataDir: string, titles: string[]): Promise<string[]> {
-    const response = await fetch(`${backendUrl(dataDir)}/api/apply`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        read_tokens: [],
-        changes: titles.map((title) => ({
-          op: 'create_goal',
-          data: {
-            title,
-            specific: 'Specific',
-            measurable: 'Measurable',
-            achievable: 'Achievable',
-            relevant: 'Relevant',
-            target_timeframe: 'This year',
-          },
-        })),
-      }),
-      signal: AbortSignal.timeout(5_000),
+  // Seed through the writer so setup and assertions cross only the MCP seam.
+  async function seedGoals(client: McpClient, titles: string[]): Promise<string[]> {
+    const outcome = await call(client, 'apply_changes', {
+      read_tokens: [],
+      changes: titles.map((title) => ({
+        op: 'create_goal',
+        data: {
+          title,
+          specific: 'Specific',
+          measurable: 'Measurable',
+          achievable: 'Achievable',
+          relevant: 'Relevant',
+          target_timeframe: 'This year',
+        },
+      })),
     });
-    const envelope = (await response.json()) as {
-      applied: boolean;
-      results?: Array<{ id: string }>;
-    };
-    expect(envelope.applied).toBe(true);
-    return (envelope.results ?? []).map((result) => result.id);
+    expect(outcome.isError).toBe(false);
+    const results = outcome.envelope.results as Array<{ id: string }>;
+    return results.map((result) => result.id);
   }
 
   it('lists the approved tools with lean descriptions and read-only annotations', async () => {
@@ -259,8 +237,8 @@ describe('mcp tools', () => {
   });
 
   it('lists and reads goals with scoped tokens, and reports a missing goal as NOT_FOUND', async () => {
-    const { dataDir, client } = await connected();
-    const [goalId] = await seedGoals(dataDir, ['Build a production-ready backend']);
+    const { client } = await connected();
+    const [goalId] = await seedGoals(client, ['Build a production-ready backend']);
 
     const list = await call(client, 'list_goals', { query: 'backend' });
     expect(list.isError).toBe(false);
@@ -295,8 +273,8 @@ describe('mcp tools', () => {
   });
 
   it('treats an empty query string as omitted when paging', async () => {
-    const { dataDir, client } = await connected();
-    await seedGoals(dataDir, ['Alpha goal', 'Beta goal']);
+    const { client } = await connected();
+    await seedGoals(client, ['Alpha goal', 'Beta goal']);
 
     const first = await call(client, 'list_goals', { limit: 1 });
     expect(first.isError).toBe(false);

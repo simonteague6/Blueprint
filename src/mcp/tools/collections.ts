@@ -78,17 +78,6 @@ export const collectionTools: readonly ToolDefinition[] = [
       'Find commitment summaries by title, state, type, or linked goal, period, resource, or topic. Results are paged; their read token covers shown records.',
     inputSchema: listCommitmentsSchema,
     readOnly: true,
-    arguments: [
-      'query',
-      'limit',
-      'cursor',
-      'state',
-      'type',
-      'goal_id',
-      'period_id',
-      'resource_id',
-      'topic_id',
-    ],
     run: (args, backend) => backend.get('/api/commitments', args),
   },
   {
@@ -98,8 +87,7 @@ export const collectionTools: readonly ToolDefinition[] = [
       "Get a commitment's fields, dates, applicable university details, linked references, and read token. Linked resource references provide freshness evidence; resource details contain evaluations.",
     inputSchema: getCommitmentSchema,
     readOnly: true,
-    arguments: ['id'],
-    run: (args, backend) => backend.get(`/api/commitments/${encodeURIComponent(String(args.id))}`),
+    run: (args, backend) => backend.getById('commitments', String(args.id)),
   },
   {
     name: 'list_periods',
@@ -108,7 +96,6 @@ export const collectionTools: readonly ToolDefinition[] = [
       'Find period summaries by name, current dates, or university marking. Results are paged; their read token covers shown records.',
     inputSchema: listPeriodsSchema,
     readOnly: true,
-    arguments: ['query', 'limit', 'cursor', 'current', 'university'],
     run: (args, backend) => backend.get('/api/periods', args),
   },
   {
@@ -118,8 +105,7 @@ export const collectionTools: readonly ToolDefinition[] = [
       "Get a period's own fields, short linked-record references, and current read token. Period deletion removes placements, not commitments.",
     inputSchema: getPeriodSchema,
     readOnly: true,
-    arguments: ['id'],
-    run: (args, backend) => backend.get(`/api/periods/${encodeURIComponent(String(args.id))}`),
+    run: (args, backend) => backend.getById('periods', String(args.id)),
   },
   {
     name: 'list_resources',
@@ -128,7 +114,6 @@ export const collectionTools: readonly ToolDefinition[] = [
       'Find resource summaries by title, exact stored URL, or evaluation presence; results are paged and their read token covers shown records. Saving a resource does not create a commitment.',
     inputSchema: listResourcesSchema,
     readOnly: true,
-    arguments: ['query', 'limit', 'cursor', 'url', 'evaluated'],
     run: (args, backend) => backend.get('/api/resources', args),
   },
   {
@@ -138,7 +123,6 @@ export const collectionTools: readonly ToolDefinition[] = [
       "Get a resource's own fields, latest evaluation, short linked-record references, and current read token. There is no evaluation history.",
     inputSchema: getResourceSchema,
     readOnly: true,
-    arguments: ['id'],
-    run: (args, backend) => backend.get(`/api/resources/${encodeURIComponent(String(args.id))}`),
+    run: (args, backend) => backend.getById('resources', String(args.id)),
   },
 ];

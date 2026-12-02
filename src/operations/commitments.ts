@@ -420,22 +420,25 @@ function filterNotFound(kind: FilterKind): { error: { code: 'NOT_FOUND'; message
   return { error: { code: 'NOT_FOUND', message: `This ${kind} no longer exists.` } };
 }
 
+const recordTables = {
+  goal: goals,
+  period: periods,
+  resource: resources,
+  topic: topics,
+} as const;
+
 function recordExists(db: CommitmentsDatabase, kind: FilterKind, id: number): boolean {
-  switch (kind) {
-    case 'goal':
-      return db.select({ id: goals.id }).from(goals).where(eq(goals.id, id)).get() !== undefined;
-    case 'period':
-      return (
-        db.select({ id: periods.id }).from(periods).where(eq(periods.id, id)).get() !== undefined
-      );
-    case 'resource':
-      return (
-        db.select({ id: resources.id }).from(resources).where(eq(resources.id, id)).get() !==
-        undefined
-      );
-    case 'topic':
-      return db.select({ id: topics.id }).from(topics).where(eq(topics.id, id)).get() !== undefined;
-  }
+  const table = recordTables[kind];
+  return db.select({ id: table.id }).from(table).where(eq(table.id, id)).get() !== undefined;
+}
+
+/** The present linked filters, with each string parsed once for format and existence. */
+function linkedFilters(requested: Record<string, unknown>) {
+  return ID_FILTERS.map(([field, kind]) => {
+    const value = requested[field];
+    const id = typeof value === 'string' ? parseRecordId(kind, value) : undefined;
+    return { kind, id, malformed: typeof value === 'string' && id === undefined };
+  });
 }
 
 /** Summaries for one page, with a token covering exactly the shown commitments. */
@@ -445,14 +448,11 @@ export function listCommitments(
   request?: ListCommitmentsRequest,
 ): ListResult<CommitmentSummary> {
   const requested = (request === undefined ? {} : request) as Record<string, unknown>;
+  const filters = linkedFilters(requested);
   const parsed = listCommitmentsRequest.safeParse(requested);
   if (!parsed.success) {
-    for (const [field, kind] of ID_FILTERS) {
-      const value = requested[field];
-      if (typeof value === 'string' && parseRecordId(kind, value) === undefined) {
-        return filterNotFound(kind);
-      }
-    }
+    const malformed = filters.find((filter) => filter.malformed);
+    if (malformed) return filterNotFound(malformed.kind);
     return {
       error: {
         code: 'VALIDATION_ERROR',
@@ -471,11 +471,9 @@ export function listCommitments(
     topic_id: topicFilter,
   } = parsed.data;
 
-  for (const [field, kind] of ID_FILTERS) {
-    const value = parsed.data[field];
-    if (value === undefined) continue;
-    const id = parseRecordId(kind, value);
-    if (id === undefined || !recordExists(db, kind, id)) return filterNotFound(kind);
+  for (const filter of filters) {
+    if (filter.id === undefined) continue;
+    if (!recordExists(db, filter.kind, filter.id)) return filterNotFound(filter.kind);
   }
 
   const rows = db

@@ -257,6 +257,16 @@ describe('mcp writes', () => {
     expect(schema).toContain('array elements');
     expect(schema).toMatch(/missing write response is uncertain/i);
     expect(schema).toMatch(/inspect current state before retrying/i);
+    expect(schema).toContain('Null means Unreported, not None');
+    expect(schema).toContain('self-reported and independent');
+    expect(schema).toContain('do not establish proficiency');
+    expect(schema).toMatch(/interpret common abbreviations/i);
+    expect(schema).toMatch(/check relevant existing topics/i);
+    expect(schema).toContain('create topics only when useful');
+    expect(schema).toContain('compact dated latest assessment');
+    expect(schema).toContain('distinguish inspected from uninspected');
+    expect(schema).toContain('Refresh on request');
+    expect(schema).toContain('does not select or change a commitment');
   });
 
   it('accepts independent creations with no tokens and maps refs to permanent ids', async () => {

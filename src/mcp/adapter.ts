@@ -47,6 +47,7 @@ export async function runMcpAdapter(options: McpAdapterOptions): Promise<void> {
   );
 
   for (const definition of tools) {
+    const allowed = Object.keys(definition.inputSchema.shape);
     server.registerTool(
       definition.name,
       {
@@ -59,7 +60,7 @@ export async function runMcpAdapter(options: McpAdapterOptions): Promise<void> {
         if (!backend) return toolError(startupFailure ?? 'Blueprint is not available.');
         if (versionSkew) return toolError(versionSkew);
 
-        const unknown = Object.keys(args).find((key) => !definition.arguments.includes(key));
+        const unknown = Object.keys(args).find((key) => !allowed.includes(key));
         if (unknown) {
           return toolResult({
             error: { code: 'VALIDATION_ERROR', message: `Unknown argument "${unknown}".` },
