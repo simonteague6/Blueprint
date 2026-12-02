@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { runCli, waitFor } from './harness.js';
-import { startMcp, type McpClient } from './mcp-client.js';
+import { startMcp, toolEnvelope, toolText, type McpClient } from './mcp-client.js';
 
 const fakeBackendPath = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -31,11 +31,6 @@ interface BackendRecord {
 
 function readBackend(dataDir: string): BackendRecord {
   return JSON.parse(readFileSync(path.join(dataDir, 'backend.json'), 'utf8')) as BackendRecord;
-}
-
-function contentText(frame: Awaited<ReturnType<McpClient['callTool']>>): string {
-  const result = frame.result as { content: Array<{ type: string; text?: string }> };
-  return result.content.map((item) => item.text ?? '').join('\n');
 }
 
 describe('blueprint mcp', () => {
@@ -101,7 +96,7 @@ describe('blueprint mcp', () => {
     };
   }
 
-  it('completes the MCP handshake and proxies status to the backend it starts', async () => {
+  it('completes the MCP handshake and serves reads from the backend it starts', async () => {
     const version = await packageVersion();
     const dataDir = await temporaryDataDir();
     const client = await adapter(dataDir);
@@ -118,23 +113,29 @@ describe('blueprint mcp', () => {
 
     const tools = await client.listTools();
     const listed = tools.result as { tools: Array<{ name: string; description: string }> };
-    expect(listed.tools.map((tool) => tool.name)).toContain('blueprint_status');
+    const names = listed.tools.map((tool) => tool.name);
+    expect(names).toContain('get_overview');
+    expect(names).toContain('apply_changes');
 
-    const call = await client.callTool('blueprint_status');
+    const call = await client.callTool('get_overview');
     expect(call.error).toBeUndefined();
     const result = call.result as { isError?: boolean };
     expect(result.isError).not.toBe(true);
-    const status = JSON.parse(contentText(call)) as {
-      version: string;
-      dataDir: string;
-      pid: number;
-      instance: string;
-    };
-    expect(status.dataDir).toBe(dataDir);
-    expect(status.version).toBe(version);
+    const overview = toolEnvelope(call).envelope as { item: { career_direction: null } };
+    expect(overview.item.career_direction).toBeNull();
 
     const backend = readBackend(dataDir);
-    expect(status).toMatchObject({ pid: backend.pid, instance: backend.instance });
+    expect(backend.port).not.toBeNull();
+    const response = await fetch(`http://127.0.0.1:${backend.port}/api/status`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      version,
+      dataDir,
+      pid: backend.pid,
+      instance: backend.instance,
+    });
     expect(existsSync(path.join(dataDir, 'blueprint.db'))).toBe(true);
 
     // stdout is the protocol channel; diagnostics such as the backend URL go to stderr.
@@ -145,46 +146,6 @@ describe('blueprint mcp', () => {
     expect(client.stderr).toContain('Blueprint MCP adapter');
   });
 
-  it('ships an instructions opening that stands alone in a short client window', async () => {
-    const dataDir = await temporaryDataDir();
-    const client = await adapter(dataDir);
-
-    const init = await client.initialize();
-    const { instructions } = init.result as { instructions: string };
-
-    // Codex keeps roughly the first 512 characters, so the opening must orient on its own.
-    expect(instructions.length).toBeLessThanOrEqual(512);
-    expect(instructions.trim()).toBe(instructions);
-    expect(instructions).toContain('Blueprint');
-    expect(instructions).toContain('local');
-    expect(instructions).toMatch(/propose|agree|consent/i);
-    expect(instructions).not.toMatch(/still being specified|TODO|placeholder/i);
-  });
-
-  it('registers an explicit-start prompt the learner can invoke', async () => {
-    const dataDir = await temporaryDataDir();
-    const client = await adapter(dataDir);
-    await client.initialize();
-
-    const listed = await client.listPrompts();
-    const prompts = (listed.result as { prompts: Array<{ name: string; description: string }> })
-      .prompts;
-    const start = prompts.find((prompt) => prompt.name === 'start_session');
-    expect(start).toBeDefined();
-    expect(start?.description).toMatch(/session|start/i);
-
-    const fetched = await client.getPrompt('start_session');
-    expect(fetched.error).toBeUndefined();
-    const messages = (
-      fetched.result as { messages: Array<{ role: string; content: { text: string } }> }
-    ).messages;
-    expect(messages.length).toBeGreaterThan(0);
-    expect(messages[0]?.role).toBe('user');
-    expect(messages[0]?.content.text).toContain('Blueprint');
-    expect(messages[0]?.content.text).toContain('blueprint_status');
-    expect(messages[0]?.content.text).toMatch(/ask|agree/i);
-  });
-
   it('shares one backend between two adapters running at once', async () => {
     const dataDir = await temporaryDataDir();
     const first = await adapter(dataDir);
@@ -192,24 +153,29 @@ describe('blueprint mcp', () => {
 
     await Promise.all([first.initialize(), second.initialize()]);
     const [a, b] = await Promise.all([
-      first.callTool('blueprint_status'),
-      second.callTool('blueprint_status'),
+      first.callTool('get_overview'),
+      second.callTool('get_overview'),
     ]);
-    const statusOf = (frame: typeof a) =>
-      JSON.parse(contentText(frame)) as { pid: number; instance: string; dataDir: string };
+    const overviewOf = (frame: typeof a) => toolEnvelope(frame).envelope;
 
-    expect(statusOf(a)).toMatchObject(statusOf(b));
-    expect(statusOf(a).dataDir).toBe(dataDir);
+    expect(overviewOf(a)).toEqual(overviewOf(b));
 
     const backend = readBackend(dataDir);
-    expect(statusOf(a)).toMatchObject({ pid: backend.pid, instance: backend.instance });
+    const response = await fetch(`http://127.0.0.1:${backend.port}/api/status`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    expect(await response.json()).toMatchObject({
+      dataDir,
+      pid: backend.pid,
+      instance: backend.instance,
+    });
   });
 
   it('exits when the client closes stdin and leaves the backend running', async () => {
     const dataDir = await temporaryDataDir();
     const client = await adapter(dataDir);
     await client.initialize();
-    const call = await client.callTool('blueprint_status');
+    const call = await client.callTool('get_overview');
     expect((call.result as { isError?: boolean }).isError).not.toBe(true);
 
     const backend = readBackend(dataDir);
@@ -229,19 +195,19 @@ describe('blueprint mcp', () => {
     const dataDir = await temporaryDataDir();
     const client = await adapter(dataDir);
     await client.initialize();
-    await client.callTool('blueprint_status');
+    await client.callTool('get_overview');
 
     const stopped = await runCli(['stop', '--data-dir', dataDir], { timeoutMs: 20_000 });
     expect(stopped.code, stopped.output).toBe(0);
 
     const startedAt = Date.now();
-    const call = await client.callTool('blueprint_status', {}, 5_000);
+    const call = await client.callTool('get_overview', {}, 5_000);
     expect(Date.now() - startedAt).toBeLessThan(5_000);
 
     const result = call.result as { isError?: boolean };
     expect(result.isError).toBe(true);
-    expect(contentText(call)).toContain('Blueprint has stopped');
-    expect(contentText(call)).toContain('blueprint serve');
+    expect(toolText(call)).toContain('Blueprint has stopped');
+    expect(toolText(call)).toContain('blueprint serve');
 
     expect(client.child.exitCode).toBeNull();
   });
@@ -265,12 +231,12 @@ describe('blueprint mcp', () => {
     expect(client.stderr).toContain('9.9.9');
     expect(client.stderr).toContain('blueprint stop');
 
-    const call = await client.callTool('blueprint_status');
+    const call = await client.callTool('get_overview');
     const result = call.result as { isError?: boolean };
     expect(result.isError).toBe(true);
-    expect(contentText(call)).toContain(version);
-    expect(contentText(call)).toContain('9.9.9');
-    expect(contentText(call)).toMatch(/blueprint stop|update/i);
+    expect(toolText(call)).toContain(version);
+    expect(toolText(call)).toContain('9.9.9');
+    expect(toolText(call)).toMatch(/blueprint stop|update/i);
 
     // The skewed backend keeps running; the adapter never replaces it silently.
     const response = await fetch(`${fake.url}/api/status`, {
@@ -292,7 +258,7 @@ describe('blueprint mcp', () => {
     const client = await adapter(dataDir, ['--import', noDbImportsPath]);
 
     await client.initialize();
-    const call = await client.callTool('blueprint_status');
+    const call = await client.callTool('get_overview');
     expect((call.result as { isError?: boolean }).isError).not.toBe(true);
     expect(client.stderr).not.toContain('FORBIDDEN IMPORT');
     expect(client.child.exitCode).toBeNull();

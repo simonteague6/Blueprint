@@ -76,7 +76,7 @@ the current project's `opencode.json`. To edit configuration by hand, add this t
 
 Check it with `opencode mcp list`, or open OpenCode and inspect `/mcps`. The connection can take a
 moment after the background service starts; if the first list says no servers, run it again. Once
-connected, the `start_session` prompt appears as `/blueprint:start_session`.
+connected, ask the agent to call `get_overview` to orient itself.
 
 ### Claude Code
 
@@ -91,7 +91,7 @@ claude mcp list
 ```
 
 A healthy entry includes the command and `✔ Connected`. Invoke the companion skill with
-`/blueprint`, and the server's start prompt with `/mcp__blueprint__start_session`.
+`/blueprint`; its tools appear as `mcp__blueprint__*`.
 
 ### Claude Desktop
 
@@ -118,8 +118,8 @@ Keep any existing `mcpServers` entries when you merge this in.
 
 **This client was not executed for this release** (it is not installed on the verification machine).
 The path and JSON shape come from Anthropic's documentation and remain unverified here. Local
-`SKILL.md` discovery in Desktop chat is also unverified; rely on the server's instructions opening
-and the `start_session` prompt there.
+`SKILL.md` discovery in Desktop chat is also unverified; rely on the server's instructions and its
+orientation tools there.
 
 ### Codex CLI
 
@@ -136,7 +136,6 @@ args = ["mcp"]
 ```
 
 Verify with `codex mcp list`; the entry should show `enabled`. Invoke the skill with `$blueprint`.
-Prompt invocation in Codex is unverified.
 
 ## Install the companion skill
 
@@ -174,9 +173,8 @@ ln -s "$PWD/.agents/skills/blueprint" ~/.claude/skills/blueprint
 Automatic activation depends on the client matching the skill description; explicit invocation
 syntax is `/blueprint` in Claude Code, `@blueprint` in OpenCode, and `$blueprint` in Codex.
 
-A client without a skill still gets the server's own fallback: a short instructions opening on
-initialization and the user-invoked `start_session` prompt. Those are orientation, not the full
-manual.
+A client without a skill still gets the server's own fallback: the instructions preamble on
+initialization and the read-only orientation tools. Those are orientation, not the full manual.
 
 ## Smoke test
 
@@ -202,9 +200,8 @@ After registering, run this once to prove the connection is real:
    test runs; if the first attempt says no servers, run it again after the background service
    connects.
 
-4. Invoke the `start_session` prompt and confirm the agent asks what you want to work on (Claude
-   Code: `/mcp__blueprint__start_session`, OpenCode: `/blueprint:start_session`; Codex prompt
-   invocation is unverified).
+4. Ask the agent to call `get_overview` and confirm it returns your career direction, goals, and
+   commitments.
 
 5. Stop the backend when finished:
 
@@ -214,9 +211,8 @@ After registering, run this once to prove the connection is real:
 
 The repository automates the same anchor: `npm test` includes `tests/install-surface.test.ts`, which
 asserts that `.agents/skills/blueprint/SKILL.md` exists with valid `name`/`description` frontmatter
-and that the documented `blueprint mcp` entry point completes a real MCP initialize, tools-list, and
-prompts-list handshake with `start_session` listed. The README and that test use the same paths and
-command.
+and that the documented `blueprint mcp` entry point completes a real MCP initialize and tools-list
+handshake with `get_overview` listed. The README and that test use the same paths and command.
 
 ## Consent, behavior, and enforcement
 
@@ -226,11 +222,10 @@ constraint: nothing in the current server can prove that you approved a particul
 itself has no standard "a human approved this exact write" primitive. A client's tool-permission
 prompt is policy from that client, not approval recorded by Blueprint.
 
-Server-side enforcement is a separate layer. The current MCP surface has no write tools (only a
-temporary status probe); write tools and their hard constraints, such as refusing stale writes and
-committing a batch atomically, arrive with the MCP surface. Even then, the server can enforce data
-integrity but cannot prove consent. Treat the propose-and-agree rule as something a well-behaved
-agent follows, not a guarantee.
+Server-side enforcement is a separate layer. The current MCP surface has read tools and one writer,
+`apply_changes`, which validates, checks freshness, and commits a batch atomically. Even then, the
+server can enforce data integrity but cannot prove consent. Treat the propose-and-agree rule as
+something a well-behaved agent follows, not a guarantee.
 
 ## Data location
 
@@ -307,8 +302,8 @@ temporary prefix and isolated client configuration:
 
 - `npm pack`, a temporary-prefix global install, and `blueprint --version` (a real `blueprint` bin
   symlink was created).
-- The MCP handshake through `blueprint mcp`: initialize, tools-list, prompts-list containing
-  `start_session`, and the companion skill file/frontmatter anchor.
+- The MCP handshake through `blueprint mcp`: initialize, tools-list containing `get_overview`, and
+  the companion skill file/frontmatter anchor.
 - OpenCode 2.3.2: `opencode mcp add blueprint -- <bin> mcp` wrote the expected `opencode.json`
   (`mcp.servers.blueprint`, `type: "local"`), both project-scope and with `--global`, and
   `opencode mcp list` reported `✓ blueprint connected` once the background service finished
@@ -323,12 +318,8 @@ Unverified:
 - **Claude Desktop**: not installed on the verification machine. Its settings paths, JSON shape,
   restart step, and local skill discovery were not executed. Treat that section as documentation,
   not a tested path.
-- **`instructions` field consumption** by Claude Code and OpenCode: the field is sent and the opening
-  fits Codex's roughly 512-character window, but only Codex documents using it. Claude Code's and
-  OpenCode's handling is unverified.
-- **Prompt invocation surfaces** other than the documented syntax: Claude Code and OpenCode document
-  MCP prompt commands, but Codex prompt invocation was not verified; the prompt is registered and
-  listed over the handshake.
+- **`instructions` field consumption** by Claude Code and OpenCode: the field is sent, but only Codex
+  documents using it. Claude Code's and OpenCode's handling is unverified.
 - **macOS and Windows**: all executed checks were on Linux. Native SQLite ships prebuilt binaries for
   the advertised platforms, but the install and client paths were not run there.
 - **Public npm registry**: the package was not published at verification time. The packed tarball
