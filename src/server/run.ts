@@ -56,7 +56,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
       startedAt: ownership.startedAt,
     };
     dataset = openDataset(dbPath);
-    const app = createApp(status, dataset.operations);
+    const app = createApp(status, dataset.operations, dataset);
 
     const listening = await listenWithFallback(app.fetch, options.port, host);
     server = listening.server;
