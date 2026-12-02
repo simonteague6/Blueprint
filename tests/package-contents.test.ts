@@ -25,6 +25,7 @@ describe('package contents', () => {
   it('ships everything an installed package needs at runtime', () => {
     expect(files).toContain('package.json');
     expect(files).toContain('dist/cli.js');
+    expect(files).toContain('dist/generated/agent-manual.js');
     expect(files).toContain('dist/ui/index.html');
     expect(files.some((file) => file.startsWith('dist/ui/assets/'))).toBe(true);
     expect(files.some((file) => /^drizzle\/.*\.sql$/.test(file))).toBe(true);
