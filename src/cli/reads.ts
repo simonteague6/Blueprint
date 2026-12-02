@@ -1,5 +1,5 @@
 import { UsageError } from './errors.js';
-import type { CommandDefinition, CommandOption } from './commands.js';
+import type { CommandDefinition, CommandOption, CommandOptions } from './commands.js';
 
 const query: CommandOption = {
   type: 'string',
@@ -156,7 +156,6 @@ export const readCommands: readonly CommandDefinition[] = [
   },
 ];
 
-type CommandOptions = Record<string, string | boolean | undefined>;
 type ReadArguments = Record<string, string | number | boolean>;
 
 function goalListRequest(options: CommandOptions): ReadArguments {
