@@ -384,6 +384,107 @@ describe('commitments', () => {
     ]);
   });
 
+  it('rejects linked filters naming missing, deleted, or malformed records', () => {
+    dataset = openTestDataset();
+    const operations = dataset.operations;
+    const created = operations.applyChanges({
+      read_tokens: [],
+      changes: [
+        {
+          op: 'create_goal',
+          ref: 'g_linked',
+          data: {
+            title: 'Backend goal',
+            specific: 'Specific',
+            measurable: 'Measurable',
+            achievable: 'Achievable',
+            relevant: 'Relevant',
+            target_timeframe: 'This year',
+          },
+        },
+        {
+          op: 'create_goal',
+          ref: 'g_unlinked',
+          data: {
+            title: 'Unlinked goal',
+            specific: 'Specific',
+            measurable: 'Measurable',
+            achievable: 'Achievable',
+            relevant: 'Relevant',
+            target_timeframe: 'This year',
+          },
+        },
+        {
+          op: 'create_period',
+          ref: 'p_linked',
+          data: { name: 'Winter 2026', start_date: '2026-01-05', end_date: '2026-04-10' },
+        },
+        { op: 'create_topic', ref: 't_linked', data: { name: 'SQL' } },
+        { op: 'create_resource', ref: 'r_linked', data: { title: 'Database course' } },
+        {
+          op: 'create_commitment',
+          ref: 'c_linked',
+          data: {
+            title: 'Study databases',
+            type: 'course',
+            goal_ids: [{ ref: 'g_linked' }],
+            period_ids: [{ ref: 'p_linked' }],
+            topic_ids: [{ ref: 't_linked' }],
+            supporting_resource_ids: [{ ref: 'r_linked' }],
+          },
+        },
+      ],
+    });
+    if (!created.applied) throw new Error(JSON.stringify(created.errors));
+    const createdIds = created.results.map((result) => result.id);
+    const [gLinked, gUnlinked, pLinked, tLinked, rLinked, cLinked] = createdIds as string[];
+
+    const filtered = (request: ListCommitmentsRequest) =>
+      listCommitments(operations, request).items.map((item) => item.id);
+    for (const [field, id] of [
+      ['goal_id', gLinked],
+      ['period_id', pLinked],
+      ['resource_id', rLinked],
+      ['topic_id', tLinked],
+    ]) {
+      expect(filtered({ [field]: id } as ListCommitmentsRequest)).toEqual([cLinked]);
+    }
+    expect(filtered({ goal_id: gUnlinked })).toEqual([]);
+
+    const linked = readCommitment(operations, cLinked);
+    expect(
+      operations.applyChanges({
+        read_tokens: [linked.read_token],
+        changes: [
+          { op: 'delete_goal', id: gLinked },
+          { op: 'delete_period', id: pLinked },
+          { op: 'delete_topic', id: tLinked },
+          { op: 'delete_resource', id: rLinked },
+        ],
+      }),
+    ).toMatchObject({ applied: true });
+
+    const missing: Array<[Record<string, string>, string]> = [
+      [{ goal_id: gLinked }, 'This goal no longer exists.'],
+      [{ period_id: pLinked }, 'This period no longer exists.'],
+      [{ resource_id: rLinked }, 'This resource no longer exists.'],
+      [{ topic_id: tLinked }, 'This topic no longer exists.'],
+      [{ goal_id: 'goal_999' }, 'This goal no longer exists.'],
+      [{ period_id: 'period_999' }, 'This period no longer exists.'],
+      [{ resource_id: 'resource_999' }, 'This resource no longer exists.'],
+      [{ topic_id: 'topic_999' }, 'This topic no longer exists.'],
+      [{ goal_id: 'goal_1x' }, 'This goal no longer exists.'],
+      [{ period_id: 'period_0' }, 'This period no longer exists.'],
+      [{ resource_id: 'resource_x' }, 'This resource no longer exists.'],
+      [{ topic_id: 'topic_01' }, 'This topic no longer exists.'],
+    ];
+    for (const [request, message] of missing) {
+      expect(operations.listCommitments(request as ListCommitmentsRequest)).toEqual({
+        error: { code: 'NOT_FOUND', message },
+      });
+    }
+  });
+
   it('pages commitments in ID order with the shared keyset cursor', () => {
     dataset = openTestDataset();
     for (let index = 1; index <= 5; index += 1) createCommitment(dataset.operations);
@@ -466,10 +567,10 @@ describe('commitments', () => {
       { limit: 101 },
       { limit: 0 },
       { query: 5 },
-      { goal_id: 'goal_1x' },
-      { period_id: 'period_0' },
+      { goal_id: 5 },
+      { period_id: 5 },
       { resource_id: 4 },
-      { topic_id: 'topic_01' },
+      { topic_id: 5 },
     ]) {
       expect(dataset.operations.listCommitments(request as ListCommitmentsRequest)).toMatchObject({
         error: { code: 'VALIDATION_ERROR' },
