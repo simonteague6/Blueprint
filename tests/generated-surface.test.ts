@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vite-plus/test';
 import { AGENT_MANUAL } from '../src/generated/agent-manual.js';
-import { commandHelpText, topLevelHelp } from '../src/generated/help.js';
+import { commandHelpText, commandUsageText, topLevelHelp } from '../src/generated/help.js';
 import { tools } from '../src/mcp/tools/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -93,5 +93,6 @@ describe('generated agent surface', () => {
       'mcp',
       'stop',
     ]);
+    expect(Object.keys(commandUsageText)).toEqual(Object.keys(commandHelpText));
   });
 });

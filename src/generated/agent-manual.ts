@@ -158,9 +158,9 @@ blueprint apply <<'JSON'
         "title": "Build a production-ready backend",
         "specific": "Ship a local API with tests and a database.",
         "measurable": "Every planned route is served and the test suite passes.",
-        "achievable": "Ten hours a week for one term.",
+        "achievable": "Ten hours a week for one period.",
         "relevant": "It supports the backend engineering direction.",
-        "target_timeframe": "By the end of the winter term."
+        "target_timeframe": "By the end of the winter period."
       }
     },
     {

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { commandHandler, type CommandOptions } from './commands.js';
-import { UsageError } from './errors.js';
+import { messageOf, UsageError } from './errors.js';
 
 /** The one writer: the request is read before the backend connects and posted unchanged. */
 export const applyHandlers = {
@@ -38,8 +38,4 @@ function parseRequest(body: string, source: string): unknown {
       `blueprint apply could not parse the request from ${source}: ${messageOf(error)}.`,
     );
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

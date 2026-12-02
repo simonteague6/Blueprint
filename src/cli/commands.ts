@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { ensureBackend } from '../daemon/lifecycle.js';
+import { commandUsageText } from '../generated/help.js';
 import { createBackendClient, type BackendClient, type Envelope } from '../mcp/backend.js';
 import { parseRecordId, type IdKind } from '../operations/ids.js';
 import type { BackendTarget } from '../shared/backend-target.js';
@@ -7,7 +8,7 @@ import { StatusSchema } from '../shared/status.js';
 import { version } from '../version.js';
 import { operations, type CliOptionSource } from '../surface/source.js';
 import { applyHandlers } from './apply.js';
-import { RefusalError, UsageError } from './errors.js';
+import { messageOf, RefusalError, UsageError } from './errors.js';
 import { readHandlers } from './reads.js';
 
 export interface CommandOption {
@@ -209,16 +210,5 @@ function commandLabel(definition: CommandDefinition): string {
 }
 
 function commandUsage(definition: CommandDefinition): string {
-  const parts = [commandLabel(definition)];
-  if (definition.id) parts.push(`<${definition.id}-id>`);
-  for (const [name, option] of Object.entries(definition.options ?? {})) {
-    parts.push(
-      option.type === 'boolean' ? `[--${name}]` : `[--${name} ${option.value ?? '<value>'}]`,
-    );
-  }
-  return `Usage: ${parts.join(' ')}`;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return commandUsageText[definition.path.join(' ')] ?? `Usage: ${commandLabel(definition)}`;
 }
