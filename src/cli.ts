@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 import { isIP } from 'node:net';
-import { commandHelp, domainHelp, findCommand, runDomainCommand } from './cli/commands.js';
+import { runDomainCommand } from './cli/commands.js';
 import { RefusalError, UsageError } from './cli/errors.js';
+import { helpText, topLevelHelp } from './cli/help.js';
 import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
-import { backendLogPath } from './daemon/ownership.js';
 import { resolveDataDir } from './data-dir.js';
 import { runMcpAdapter } from './mcp/adapter.js';
-import { DEFAULT_PORT } from './server/config.js';
 import type { BackendTarget } from './shared/backend-target.js';
 import { SQLITE_LOAD_ERROR_NAME } from './shared/error-names.js';
 import { version } from './version.js';
@@ -20,34 +19,6 @@ interface GlobalOptions {
   version?: boolean;
 }
 
-function helpText(): string {
-  return `Blueprint ${version}
-
-Usage: blueprint <command> [options]
-
-Domain commands:
-${domainHelp()}
-
-Lifecycle:
-  serve                 Start Blueprint in the background and print its URL
-  mcp                   Run the stdio MCP adapter that agent clients register
-  stop                  Stop this data directory's backend
-
-Options:
-  --data-dir <path>     Store the dataset in this directory instead of the OS default
-  --port <number>       Loopback port (default ${DEFAULT_PORT}; explicit ports must be free)
-  --host <address>      Loopback address to bind (default 127.0.0.1).
-                        Container-only: 0.0.0.0 binds every interface and warns.
-  --foreground          With serve, stay attached to the terminal (containers, debugging)
-  -h, --help            Show this help
-  -v, --version         Print the package version
-
-The backend detaches and keeps running until "blueprint stop".
-Logs: ${backendLogPath('<data-dir>')}
-Blueprint never registers itself to start at login.
-`;
-}
-
 async function main(): Promise<void> {
   const { options, rest } = parseGlobalOptions(process.argv.slice(2));
 
@@ -58,13 +29,12 @@ async function main(): Promise<void> {
 
   const command = rest[0];
   if (!command || command === 'help') {
-    console.log(helpText());
+    console.log(topLevelHelp);
     return;
   }
 
   if (options.help) {
-    const definition = findCommand(rest);
-    console.log(definition ? commandHelp(definition) : helpText());
+    console.log(helpText(rest));
     return;
   }
 

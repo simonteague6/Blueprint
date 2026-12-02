@@ -1,16 +1,14 @@
 ---
 name: blueprint
-description: Preserve a learner's career direction, goals, commitments, resources, and self-reported knowledge with Blueprint. Use when the learner asks about their learning plan, progress, saved resources, or wants to record something they are learning.
+description: Use when the learner mentions Blueprint, or wants to capture, plan, or track their learning — a course, a goal, or what they know.
 ---
 
 # Blueprint
 
-Blueprint is a local learning tracker that preserves a learner's career direction, goals,
-commitments, resources, and self-reported knowledge. It runs as a local MCP server today; the
-companion command-line interface is specified but not yet shipped.
+Blueprint is a local-first learning tracker for one learner. It preserves career direction, goals, commitments, resources, and self-reported knowledge on the learner's own machine, and it exposes the same data through a command-line interface and an MCP server.
 
-This skill is a thin router with orientation only. The complete agent manual will be printed by
-`blueprint --skill` once the CLI surface lands; do not treat this file as the manual.
+When Blueprint comes up, read the complete agent manual before acting. Run `blueprint --skill`; the installed command prints the manual, so it always matches the version the learner shipped. Pull exact arguments with `blueprint --help` and `blueprint <command> --help`.
 
-Until then, the rules in the MCP server's instructions and the repository README take precedence
-over anything here.
+## Setup
+
+If `blueprint --version` fails, offer to install it: `npm install -g @simonteague6/blueprint`. Confirm with the learner before installing.
