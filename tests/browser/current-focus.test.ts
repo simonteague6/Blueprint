@@ -103,6 +103,7 @@ afterAll(async () => {
 async function openHome() {
   await app.page.goto(`${app.url}/`, { waitUntil: 'load' });
   await app.page.locator('main section.home').waitFor();
+  await app.page.locator('.focus-list .focus-title').first().waitFor();
 }
 
 function card(title: string) {

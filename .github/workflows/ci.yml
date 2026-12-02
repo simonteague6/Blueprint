@@ -46,6 +46,12 @@ jobs:
   ci:
     name: ci
     needs: [checks, browser]
+    # The branch ruleset requires this check, and a skipped job satisfies it.
+    # Run even when a needed job failed, and fail instead of skipping.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - name: Fail when a required job failed or was cancelled
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1
       - run: echo "All required checks passed."
