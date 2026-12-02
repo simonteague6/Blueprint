@@ -26,6 +26,8 @@ export interface CliOptions {
   timeoutMs?: number;
   /** Node flags inserted before the CLI entry, for loader-based isolation checks. */
   nodeArgs?: string[];
+  /** Written to the child's stdin, then stdin closes; omit to leave stdin empty. */
+  input?: string;
 }
 
 /** Runs the installed CLI to completion and captures everything it printed. */
@@ -34,8 +36,9 @@ export async function runCli(args: string[], options: CliOptions = {}): Promise<
     throw new Error(`Missing ${cliPath}. Run "npm run build" before the process tests.`);
   }
   const child = spawn(process.execPath, [...(options.nodeArgs ?? []), cliPath, ...args], {
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   });
+  if (options.input !== undefined) child.stdin?.end(options.input);
   let stdout = '';
   let stderr = '';
   child.stdout?.on('data', (chunk) => {
