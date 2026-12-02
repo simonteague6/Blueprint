@@ -406,14 +406,53 @@ function checkCommitmentRules(
   return undefined;
 }
 
+const ID_FILTERS = [
+  ['goal_id', 'goal'],
+  ['period_id', 'period'],
+  ['resource_id', 'resource'],
+  ['topic_id', 'topic'],
+] as const;
+
+type FilterKind = (typeof ID_FILTERS)[number][1];
+
+/** A linked filter that names no stored record is a stale premise, never an empty page. */
+function filterNotFound(kind: FilterKind): { error: { code: 'NOT_FOUND'; message: string } } {
+  return { error: { code: 'NOT_FOUND', message: `This ${kind} no longer exists.` } };
+}
+
+function recordExists(db: CommitmentsDatabase, kind: FilterKind, id: number): boolean {
+  switch (kind) {
+    case 'goal':
+      return db.select({ id: goals.id }).from(goals).where(eq(goals.id, id)).get() !== undefined;
+    case 'period':
+      return (
+        db.select({ id: periods.id }).from(periods).where(eq(periods.id, id)).get() !== undefined
+      );
+    case 'resource':
+      return (
+        db.select({ id: resources.id }).from(resources).where(eq(resources.id, id)).get() !==
+        undefined
+      );
+    case 'topic':
+      return db.select({ id: topics.id }).from(topics).where(eq(topics.id, id)).get() !== undefined;
+  }
+}
+
 /** Summaries for one page, with a token covering exactly the shown commitments. */
 export function listCommitments(
   db: CommitmentsDatabase,
   context: ReadTokenContext,
   request?: ListCommitmentsRequest,
 ): ListResult<CommitmentSummary> {
-  const parsed = listCommitmentsRequest.safeParse(request === undefined ? {} : request);
+  const requested = (request === undefined ? {} : request) as Record<string, unknown>;
+  const parsed = listCommitmentsRequest.safeParse(requested);
   if (!parsed.success) {
+    for (const [field, kind] of ID_FILTERS) {
+      const value = requested[field];
+      if (typeof value === 'string' && parseRecordId(kind, value) === undefined) {
+        return filterNotFound(kind);
+      }
+    }
     return {
       error: {
         code: 'VALIDATION_ERROR',
@@ -431,6 +470,14 @@ export function listCommitments(
     resource_id: resourceFilter,
     topic_id: topicFilter,
   } = parsed.data;
+
+  for (const [field, kind] of ID_FILTERS) {
+    const value = parsed.data[field];
+    if (value === undefined) continue;
+    const id = parseRecordId(kind, value);
+    if (id === undefined || !recordExists(db, kind, id)) return filterNotFound(kind);
+  }
+
   const rows = db
     .select({
       id: commitments.id,

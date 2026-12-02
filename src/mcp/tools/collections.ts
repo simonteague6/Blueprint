@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { BackendClient } from '../backend.js';
 import {
   commitmentStateSchema,
   commitmentTypeSchema,
@@ -71,31 +70,6 @@ const getResourceSchema = z
   .loose()
   .describe(`${RETURNED_CONTENT_GUIDANCE} ${EVALUATION_GUIDANCE}`);
 
-const ID_FILTERS = [
-  ['goal_id', 'goals'],
-  ['period_id', 'periods'],
-  ['resource_id', 'resources'],
-  ['topic_id', 'topics'],
-] as const;
-
-/**
- * The operations layer validates filter ID shape but not existence, so a deleted
- * filter record would read as "no links". Only an otherwise empty page needs the
- * detail checks that turn that stale premise into NOT_FOUND.
- */
-async function listCommitments(args: Record<string, unknown>, backend: BackendClient) {
-  const result = await backend.get('/api/commitments', args);
-  if ('error' in result || !Array.isArray(result.items) || result.items.length > 0) return result;
-
-  for (const [field, collection] of ID_FILTERS) {
-    const value = args[field];
-    if (typeof value !== 'string') continue;
-    const detail = await backend.get(`/api/${collection}/${encodeURIComponent(value)}`);
-    if ('error' in detail) return detail;
-  }
-  return result;
-}
-
 export const collectionTools: readonly ToolDefinition[] = [
   {
     name: 'list_commitments',
@@ -115,7 +89,7 @@ export const collectionTools: readonly ToolDefinition[] = [
       'resource_id',
       'topic_id',
     ],
-    run: listCommitments,
+    run: (args, backend) => backend.get('/api/commitments', args),
   },
   {
     name: 'get_commitment',
