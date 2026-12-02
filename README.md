@@ -238,13 +238,41 @@ One dataset lives in the OS-standard per-user application-data directory:
 | Windows  | `%APPDATA%\Blueprint\`                        |
 
 Inside it are `blueprint.db` (the dataset), `backend.json` (the single-owner record), and
-`logs/backend.log`. Pass `--data-dir <path>` to move the whole directory, for example
-`blueprint serve --data-dir ~/blueprint-data`; agent commands can use the same flag. A data directory
-is one dataset: `--data-dir` relocates it, it does not create learner profiles.
+`logs/backend.log`; `backups/` appears after the first backup. Pass `--data-dir <path>` to move the
+whole directory, for example `blueprint serve --data-dir ~/blueprint-data`; agent commands can use
+the same flag. A data directory is one dataset: `--data-dir` relocates it, it does not create learner
+profiles.
 
 Persistent data lives outside the npm install and npm cache, so updating the package, reinstalling
 it, or clearing the npm cache does not touch it. Deleting the package does not delete the data;
 remove the directory explicitly when you want it gone.
+
+## Backups and restore
+
+`blueprint backup` and `blueprint restore <file>` are the safe routes. `backup` takes a verified
+snapshot of the dataset and writes it to `backups/` inside the data directory, without stopping the
+backend. `restore` checks a backup before replacing anything, saves the current dataset as a
+`pre-restore-*.db` backup in `backups/`, stops the backend, and swaps the verified file into place.
+It always ends with the backend stopped. A backup from an older Blueprint version is upgraded at the
+next start.
+
+`backup` also works with the backend stopped, and leaves it as it found it. `--file <path>` writes a
+backup somewhere else, such as another disk, and refuses an existing file rather than overwriting it.
+
+With the backend stopped, copying `blueprint.db` from the data directory is also a valid backup and
+needs no Blueprint command. A hand-made copy is not verified, so `blueprint restore` checks it
+before use. The dataset is an ordinary SQLite file: `sqlite3 <file> .dump` reads the data out, with
+`<file>` set to `blueprint.db` or a backup, and that path does not wait on a Blueprint feature.
+
+To land a second dataset beside the live one, point `--data-dir` at a fresh folder and restore the
+backup there:
+
+```sh
+blueprint restore backup-20261202-090000.db --data-dir ~/blueprint-second
+```
+
+That is guidance, not a mode. The restore writes a separate dataset, and the live dataset and the
+backup file stay untouched.
 
 ## Uninstall
 
