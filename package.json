@@ -21,6 +21,8 @@
     "pretest:browser": "npm run build",
     "test:browser": "vp test --project browser",
     "test:docker": "node tests/docker-smoke.mjs",
+    "seed": "node scripts/seed.mjs",
+    "shoot": "node scripts/shoot.mjs",
     "lint": "vp lint",
     "fmt": "vp fmt",
     "typecheck": "tsc --noEmit",
