@@ -873,6 +873,14 @@ describe('mcp writes', () => {
     const after = await call(client, 'get_career_direction');
     expect((after.envelope.item as { text: string | null }).text).toBeNull();
 
+    const set = expectApplied(
+      await apply(client, [{ op: 'set_career_direction', data: { text: 'Backend.' } }], [token]),
+    );
+    expect(set.results).toEqual([{ change_index: 0, id: 'career_direction' }]);
+    expect((await call(client, 'get_career_direction')).envelope.item).toMatchObject({
+      text: 'Backend.',
+    });
+
     expectFailure(
       await apply(
         client,
