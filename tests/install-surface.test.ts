@@ -41,14 +41,33 @@ describe('install surface', () => {
         .map((match) => [match![1], match![2]!.trim()]),
     );
     expect(fields.name).toBe('blueprint');
-    expect(fields.description).toContain('Blueprint');
-    expect(fields.description?.length).toBeGreaterThan(20);
+    expect(fields.description).toBe(
+      'Use when the learner mentions Blueprint, or wants to capture, plan, or track their learning — a course, a goal, or what they know.',
+    );
 
     // Thin router only: the generated CLI manual owns behavioural rules.
     expect(skill).toContain('blueprint --skill');
     expect(skill).toContain('npm install -g @simonteague6/blueprint');
     expect(skill).not.toContain('take precedence');
     expect(skill).not.toContain('blueprint_status');
+  });
+
+  it('documents the skills.sh install with the manual copy fallback and CLI bootstrap', () => {
+    const skillSection = readme.slice(
+      readme.indexOf('## Install the companion skill'),
+      readme.indexOf('## Smoke test'),
+    );
+    expect(skillSection).toContain('npx skills add simonteague6/blueprint');
+    expect(skillSection).toContain('npm install -g @simonteague6/blueprint');
+    expect(skillSection).toContain('.agents/skills/blueprint/SKILL.md');
+    expect(skillSection).toContain('~/.agents/skills/blueprint/');
+    expect(skillSection).toContain('cp -R .agents/skills/blueprint ~/.agents/skills/blueprint');
+    expect(skillSection).toContain('~/.claude/skills/blueprint/');
+    expect(skillSection).toContain('cp -R .agents/skills/blueprint ~/.claude/skills/blueprint');
+    expect(skillSection).toContain(
+      'ln -s "$PWD/.agents/skills/blueprint" ~/.claude/skills/blueprint',
+    );
+    expect(readme).not.toContain('blueprint install-skill');
   });
 
   it('keeps the smoke test on the automated handshake anchor', () => {

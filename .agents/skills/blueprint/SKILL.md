@@ -5,9 +5,9 @@ description: Use when the learner mentions Blueprint, or wants to capture, plan,
 
 # Blueprint
 
-Blueprint is a local-first learning tracker for one learner. It preserves career direction, goals, commitments, resources, and self-reported knowledge on the learner's own machine, and it exposes the same data through a command-line interface and an MCP server.
+Blueprint is a local-first learning tracker for one learner. It preserves career direction, goals, commitments, resources, and self-reported knowledge on the learner's own machine, and it exposes the same dataset through a command-line interface and an MCP server. Both surfaces read and write that one dataset.
 
-When Blueprint comes up, read the complete agent manual before acting. Run `blueprint --skill`; the installed command prints the manual, so it always matches the version the learner shipped. Pull exact arguments with `blueprint --help` and `blueprint <command> --help`.
+When Blueprint comes up, run `blueprint --skill` for the complete agent manual. The installed command prints the manual, so the rules always match the version the learner shipped. Exact arguments and constraints are in `blueprint --help` and `blueprint <command> --help`.
 
 ## Setup
 
