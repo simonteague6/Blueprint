@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vite-plus/test';
+import { commandUsageText } from '../src/generated/help.js';
 import { runCli } from './harness.js';
 
 const packageVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
@@ -170,6 +171,14 @@ describe('generated CLI help', () => {
         expect(result.stdout, `${command.path.join(' ')} ${constraint}`).toContain(constraint);
       }
     }
+  });
+
+  it('prints the generated usage line on a command usage error', async () => {
+    const result = await runCli(['goal', 'list', '--wat'], { timeoutMs: 10_000 });
+
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(commandUsageText['goal list']);
   });
 
   it('has no machine-readable help tree', async () => {

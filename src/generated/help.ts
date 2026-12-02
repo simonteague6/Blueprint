@@ -259,6 +259,25 @@ Constraints:
 `,
 };
 
+export const commandUsageText: Readonly<Record<string, string>> = {
+  'overview': 'Usage: blueprint overview [--data-dir <path>]',
+  'career-direction view': 'Usage: blueprint career-direction view [--data-dir <path>]',
+  'goal list': 'Usage: blueprint goal list [--query <text>] [--limit <n>] [--cursor <cursor>] [--data-dir <path>]',
+  'goal view': 'Usage: blueprint goal view <goal-id> [--data-dir <path>]',
+  'commitment list': 'Usage: blueprint commitment list [--query <text>] [--limit <n>] [--cursor <cursor>] [--state <state>] [--type <type>] [--goal-id <id>] [--period-id <id>] [--resource-id <id>] [--topic-id <id>] [--data-dir <path>]',
+  'commitment view': 'Usage: blueprint commitment view <commitment-id> [--data-dir <path>]',
+  'period list': 'Usage: blueprint period list [--query <text>] [--limit <n>] [--cursor <cursor>] [--current <true|false>] [--university <true|false>] [--data-dir <path>]',
+  'period view': 'Usage: blueprint period view <period-id> [--data-dir <path>]',
+  'resource list': 'Usage: blueprint resource list [--query <text>] [--limit <n>] [--cursor <cursor>] [--url <url>] [--evaluated <true|false>] [--data-dir <path>]',
+  'resource view': 'Usage: blueprint resource view <resource-id> [--data-dir <path>]',
+  'topic list': 'Usage: blueprint topic list [--query <text>] [--limit <n>] [--cursor <cursor>] [--parent-id <id>] [--subtree-id <id>] [--data-dir <path>]',
+  'topic view': 'Usage: blueprint topic view <topic-id> [--data-dir <path>]',
+  'apply': 'Usage: blueprint apply [--file <path>] [--data-dir <path>]',
+  'serve': 'Usage: blueprint serve [--data-dir <path>] [--port <number>] [--host <address>] [--foreground]',
+  'mcp': 'Usage: blueprint mcp [--data-dir <path>] [--port <number>] [--host <address>]',
+  'stop': 'Usage: blueprint stop [--data-dir <path>]',
+};
+
 export const topLevelHelp = `Blueprint 0.1.0
 
 Usage: blueprint <command> [options]
