@@ -76,8 +76,16 @@ function removeSidecars(file: string): void {
   }
 }
 
+export interface VerifyDatabaseOptions {
+  /** Refuse a ledger written after this bundled migration timestamp. */
+  newestBundledMigration?: number;
+}
+
 /** Opens a candidate read-only and confirms it is an intact Blueprint database. */
-export function verifyDatabaseFile(file: string): DatabaseIdentity {
+export function verifyDatabaseFile(
+  file: string,
+  options: VerifyDatabaseOptions = {},
+): DatabaseIdentity {
   const DatabaseConstructor = loadBetterSqlite3();
   let sqlite: BetterSqlite3.Database;
   try {
@@ -91,7 +99,10 @@ export function verifyDatabaseFile(file: string): DatabaseIdentity {
     try {
       integrity = sqlite.pragma('integrity_check', { simple: true });
     } catch (error) {
-      throw new Error(`"${file}" is not a readable SQLite database: ${messageOf(error)}`);
+      if ((error as { code?: unknown }).code === 'SQLITE_NOTADB') {
+        throw new Error(`"${file}" is not a readable SQLite database: ${messageOf(error)}`);
+      }
+      throw new Error(`"${file}" failed its integrity check: ${messageOf(error)}`);
     }
     if (integrity !== 'ok') {
       throw new Error(`"${file}" failed its integrity check: ${String(integrity)}`);
@@ -117,6 +128,17 @@ export function verifyDatabaseFile(file: string): DatabaseIdentity {
       );
     }
 
+    const newestApplied = readNewestAppliedMigration(sqlite);
+    if (
+      options.newestBundledMigration !== undefined &&
+      newestApplied !== undefined &&
+      newestApplied > options.newestBundledMigration
+    ) {
+      throw new Error(
+        `"${file}" was created by a newer version of Blueprint. Update Blueprint before restoring it.`,
+      );
+    }
+
     return { datasetId: meta.dataset_id, schemaVersion: readSchemaVersion(sqlite) };
   } finally {
     sqlite.close();
@@ -125,14 +147,28 @@ export function verifyDatabaseFile(file: string): DatabaseIdentity {
 
 /** The number of migrations in the file's ledger; zero when the ledger is absent. */
 export function readSchemaVersion(sqlite: BetterSqlite3.Database): number {
-  const ledger = sqlite
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .get(LEDGER_TABLE);
-  if (!ledger) return 0;
+  if (!hasLedger(sqlite)) return 0;
   const row = sqlite.prepare(`SELECT count(*) AS count FROM "${LEDGER_TABLE}"`).get() as {
     count: number;
   };
   return Number(row.count);
+}
+
+/** The newest applied migration's journal timestamp, or undefined without a ledger. */
+function readNewestAppliedMigration(sqlite: BetterSqlite3.Database): number | undefined {
+  if (!hasLedger(sqlite)) return undefined;
+  const row = sqlite.prepare(`SELECT max(created_at) AS newest FROM "${LEDGER_TABLE}"`).get() as {
+    newest: number | string | null;
+  };
+  return row.newest == null ? undefined : Number(row.newest);
+}
+
+function hasLedger(sqlite: BetterSqlite3.Database): boolean {
+  return Boolean(
+    sqlite
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(LEDGER_TABLE),
+  );
 }
 
 function refuseExistingTarget(destination: string): void {

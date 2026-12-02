@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 /** Local time as YYYYMMDD-HHMMSS, zero-padded so names sort by time. */
@@ -15,7 +15,6 @@ export function uniqueBackupPath(
   prefix: 'backup' | 'pre-restore',
   now = new Date(),
 ): string {
-  mkdirSync(directory, { recursive: true });
   const base = `${prefix}-${localTimestamp(now)}`;
   let candidate = path.join(directory, `${base}.db`);
   for (let counter = 2; existsSync(candidate); counter += 1) {

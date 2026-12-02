@@ -21,6 +21,11 @@ interface AppliedMigration {
   created_at: number | string | null;
 }
 
+/** The newest bundled migration's journal timestamp, or undefined when none exists. */
+export function newestBundledMigration(migrationsFolder: string): number | undefined {
+  return readMigrationFiles({ migrationsFolder }).at(-1)?.folderMillis;
+}
+
 /**
  * Applies bundled migrations in journal order, each script and its ledger row in
  * their own transaction. Never edits an applied ledger row and never repairs.

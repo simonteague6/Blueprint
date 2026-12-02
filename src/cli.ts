@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { parseArgs } from 'node:util';
 import { runBackupCommand } from './backup/command.js';
 import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
+import { runRestoreCommand } from './restore/command.js';
 import { backendLogPath } from './daemon/ownership.js';
 import { resolveDataDir } from './data-dir.js';
 import { runMcpAdapter } from './mcp/adapter.js';
@@ -20,6 +21,7 @@ Commands:
   mcp                   Run the stdio MCP adapter that agent clients register
   stop                  Stop this data directory's backend
   backup                Take a verified live snapshot of the dataset
+  restore <file>        Replace the dataset with a verified backup and stop the backend
 
 Options:
   --data-dir <path>     Store the dataset in this directory instead of the OS default
@@ -61,8 +63,9 @@ async function main(): Promise<void> {
       },
     }));
   } catch (error) {
-    if (process.argv.slice(2).includes('backup')) {
-      printBackupError(error);
+    const argv = process.argv.slice(2);
+    if (argv.includes('backup') || argv.includes('restore')) {
+      printCommandError(error);
       return;
     }
     throw error;
@@ -125,7 +128,22 @@ async function main(): Promise<void> {
       });
       console.log(JSON.stringify(envelope));
     } catch (error) {
-      printBackupError(error);
+      printCommandError(error);
+    }
+    return;
+  }
+
+  if (command === 'restore') {
+    const file = positionals[1];
+    if (!file) {
+      printCommandError(new Error('blueprint restore requires a file path.'));
+      return;
+    }
+    try {
+      const envelope = await runRestoreCommand({ target: backendTarget(values), file });
+      console.log(JSON.stringify(envelope));
+    } catch (error) {
+      printCommandError(error);
     }
     return;
   }
@@ -134,7 +152,7 @@ async function main(): Promise<void> {
   process.exitCode = 1;
 }
 
-function printBackupError(error: unknown): void {
+function printCommandError(error: unknown): void {
   console.log(
     JSON.stringify({
       error: {
