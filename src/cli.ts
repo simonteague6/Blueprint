@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { isIP } from 'node:net';
 import { parseArgs } from 'node:util';
+import { runBackupCommand } from './backup/command.js';
 import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
 import { backendLogPath } from './daemon/ownership.js';
 import { resolveDataDir } from './data-dir.js';
@@ -18,9 +19,11 @@ Commands:
   serve                 Start Blueprint in the background and print its URL
   mcp                   Run the stdio MCP adapter that agent clients register
   stop                  Stop this data directory's backend
+  backup                Take a verified live snapshot of the dataset
 
 Options:
   --data-dir <path>     Store the dataset in this directory instead of the OS default
+  --file <path>         With backup, write the snapshot here instead of backups/ (must not exist)
   --port <number>       Loopback port (default ${DEFAULT_PORT}; explicit ports must be free)
   --host <address>      Loopback address to bind (default 127.0.0.1).
                         Container-only: 0.0.0.0 binds every interface and warns.
@@ -34,17 +37,36 @@ Blueprint never registers itself to start at login.
 `;
 
 async function main(): Promise<void> {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      'data-dir': { type: 'string' },
-      port: { type: 'string' },
-      host: { type: 'string' },
-      foreground: { type: 'boolean' },
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
-    },
-  });
+  let values: {
+    'data-dir'?: string;
+    file?: string;
+    port?: string;
+    host?: string;
+    foreground?: boolean;
+    help?: boolean;
+    version?: boolean;
+  };
+  let positionals: string[];
+  try {
+    ({ values, positionals } = parseArgs({
+      allowPositionals: true,
+      options: {
+        'data-dir': { type: 'string' },
+        file: { type: 'string' },
+        port: { type: 'string' },
+        host: { type: 'string' },
+        foreground: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+        version: { type: 'boolean', short: 'v' },
+      },
+    }));
+  } catch (error) {
+    if (process.argv.slice(2).includes('backup')) {
+      printBackupError(error);
+      return;
+    }
+    throw error;
+  }
 
   if (values.version) {
     console.log(version);
@@ -67,7 +89,7 @@ async function main(): Promise<void> {
       return;
     }
 
-    const url = await ensureBackend(target);
+    const { url } = await ensureBackend(target);
     console.log(`Blueprint ${version} is running at ${url}`);
     return;
   }
@@ -95,7 +117,32 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === 'backup') {
+    try {
+      const envelope = await runBackupCommand({
+        target: backendTarget(values),
+        file: values.file,
+      });
+      console.log(JSON.stringify(envelope));
+    } catch (error) {
+      printBackupError(error);
+    }
+    return;
+  }
+
   console.error(`Unknown command "${command}".\n\n${HELP}`);
+  process.exitCode = 1;
+}
+
+function printBackupError(error: unknown): void {
+  console.log(
+    JSON.stringify({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: error instanceof Error ? error.message : String(error),
+      },
+    }),
+  );
   process.exitCode = 1;
 }
 

@@ -22,7 +22,7 @@ export async function runMcpAdapter(options: McpAdapterOptions): Promise<void> {
   let versionSkew: string | undefined;
 
   try {
-    const backendUrl = await ensureBackend(options);
+    const { url: backendUrl } = await ensureBackend(options);
     backend = createBackendClient(backendUrl);
     console.error(`Blueprint MCP adapter ${version}: using backend ${backendUrl}`);
 

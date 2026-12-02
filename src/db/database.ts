@@ -4,12 +4,15 @@ import { migrationsDir } from '../paths.js';
 import { createOperations } from '../operations/operations.js';
 import type { Operations } from '../operations/types.js';
 import type { Today } from '../shared/today.js';
+import { writeVerifiedSnapshot, type SnapshotInfo } from './backup.js';
 import { loadBetterSqlite3 } from './load.js';
 import { runMigrations } from './migrate.js';
 
 export interface Dataset {
   readonly path: string;
   readonly operations: Operations;
+  /** Writes a verified snapshot and returns its identity and size. */
+  snapshotTo(destination: string, signal?: AbortSignal): Promise<SnapshotInfo>;
   /** Checkpoints the WAL back into the dataset file, then closes it. */
   close(): void;
 }
@@ -36,6 +39,7 @@ export function openDataset(dbPath: string, options: OpenDatasetOptions = {}): D
     return {
       path: dbPath,
       operations,
+      snapshotTo: (destination, signal) => writeVerifiedSnapshot(sqlite, destination, signal),
       close() {
         if (closed) return;
         closed = true;
