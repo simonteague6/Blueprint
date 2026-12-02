@@ -14,6 +14,8 @@ export interface CommandOption {
   short?: string;
   /** Placeholder shown in usage, for example <text>. */
   value?: string;
+  /** Value used when the flag is written without one, for example a bare boolean toggle. */
+  bare?: string;
   description: string;
 }
 
@@ -129,9 +131,19 @@ async function prepared(definition: CommandDefinition, options: CommandOptions):
 }
 
 function parseCommandArgs(definition: CommandDefinition, args: readonly string[]) {
+  const normalized = [...args];
+  for (let index = 0; index < normalized.length; index++) {
+    const token = normalized[index]!;
+    if (!token.startsWith('--') || token.includes('=')) continue;
+    const option = definition.options?.[token.slice(2)];
+    if (option?.bare === undefined) continue;
+    const next = normalized[index + 1];
+    if (next === undefined || next.startsWith('-')) normalized[index] = `${token}=${option.bare}`;
+  }
+
   try {
     return parseArgs({
-      args: [...args],
+      args: normalized,
       allowPositionals: true,
       strict: true,
       options: definition.options ?? {},
