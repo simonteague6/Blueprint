@@ -1390,17 +1390,11 @@ describe('mcp workflows', () => {
         expect(tool.description, `${tool.name} description is one line`).not.toContain('\n');
       }
 
-      // The approved copy uses one short guidance sentence beyond two on list_resources,
-      // and four short imperatives on apply_changes; both stay under the word budget.
-      const sentenceAllowance: Partial<Record<ToolName, number>> = {
-        list_resources: 3,
-        apply_changes: 4,
-      };
       for (const tool of listed.tools) {
         expect(
           sentenceCount(tool.description),
           `${tool.name} description stays within its sentence budget`,
-        ).toBeLessThanOrEqual(sentenceAllowance[tool.name as ToolName] ?? 2);
+        ).toBeLessThanOrEqual(2);
       }
 
       for (const tool of listed.tools) {
