@@ -15,7 +15,8 @@ export interface PeriodRefusal {
   field?: PeriodField;
 }
 
-function refusalOf(message: string): PeriodRefusal {
+/** Places a write refusal on the field its rule belongs to, when the message names one. */
+export function refusalOf(message: string): PeriodRefusal {
   if (message.includes('already exists') || message.startsWith('name ')) {
     return { message, field: 'name' };
   }

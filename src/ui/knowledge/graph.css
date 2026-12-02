@@ -91,28 +91,28 @@ svg.graph-canvas {
 }
 
 .graph-node[data-proficiency='none'] .graph-dot {
-  fill: #7d8896;
-  stroke: #9aa8b7;
+  fill: var(--border);
+  stroke: var(--muted);
 }
 
 .graph-node[data-proficiency='beginner'] .graph-dot {
-  fill: #4f8fc0;
-  stroke: #79b6e4;
+  fill: var(--pill-bg);
+  stroke: var(--accent);
 }
 
 .graph-node[data-proficiency='intermediate'] .graph-dot {
-  fill: #4fa39a;
-  stroke: #7acbc1;
+  fill: var(--ok-bg);
+  stroke: var(--ok-ink);
 }
 
 .graph-node[data-proficiency='advanced'] .graph-dot {
-  fill: #6fa96b;
-  stroke: #9bd096;
+  fill: var(--warn-bg);
+  stroke: var(--warn-ink);
 }
 
 .graph-node[data-proficiency='expert'] .graph-dot {
-  fill: #d7b85c;
-  stroke: #f2d98b;
+  fill: var(--primary-bg);
+  stroke: var(--accent);
 }
 
 .graph-node-top .graph-dot {

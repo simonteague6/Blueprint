@@ -1,0 +1,290 @@
+.home {
+  padding-top: 12px;
+}
+
+.period {
+  margin-bottom: 32px;
+}
+
+.period-heads {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.period-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.period-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.period-title h1 {
+  font-size: var(--fs-title);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.period-title h2 {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.period-title .dates {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.period-stats {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 14px;
+  white-space: nowrap;
+}
+
+.period-title .left {
+  color: var(--muted);
+}
+
+.period-title .left .num {
+  margin-right: 4px;
+  color: var(--text);
+  font-size: var(--fs-kpi);
+  letter-spacing: -0.02em;
+}
+
+.period-title.sub {
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.period-title.sub .period-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.period-title.sub h2 {
+  font-size: 13px;
+}
+
+.period-title.sub .dates {
+  font-size: 12px;
+}
+
+.period-title.sub .period-stats {
+  gap: 8px;
+}
+
+.period-title.sub .left,
+.period-title.sub .left .num {
+  font-size: 12px;
+}
+
+.period-title.sub .left .num {
+  color: var(--text);
+}
+
+.also-current {
+  flex: none;
+  color: var(--muted);
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.period-empty {
+  margin-bottom: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.period-title .notice-count {
+  align-self: center;
+}
+
+.period .notice-count {
+  display: inline-flex;
+  align-items: center;
+  color: var(--warn-ink);
+  text-decoration: none;
+}
+
+.next-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.next-label {
+  flex: none;
+  color: var(--muted);
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.next-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.next-periods .num {
+  color: var(--text);
+}
+
+.home-empty {
+  max-width: var(--narrow);
+  margin: 0 auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.focus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  max-width: var(--narrow);
+  margin: 0 auto;
+}
+
+.focus-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.focus-heading h2 {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.focus-heading .num {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.focus-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.focus-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  width: 100%;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.focus-card:hover {
+  background: var(--raised);
+  border-color: var(--border-strong);
+}
+
+.focus-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.focus-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-type {
+  color: var(--muted);
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.focus-resume {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.focus-badges {
+  display: grid;
+  grid-template-columns: 200px 100px minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: center;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+}
+
+.focus-badges > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-placement.undecided {
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .period-title {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .period-title.sub {
+    row-gap: 4px;
+  }
+
+  .period-title .left .num {
+    font-size: 24px;
+  }
+
+  .focus-badges {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .focus-goals {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 520px) {
+  .period-title.sub .dates {
+    display: none;
+  }
+}

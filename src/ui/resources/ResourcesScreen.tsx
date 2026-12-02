@@ -33,6 +33,8 @@ const EVALUATION_FIELDS = [
 
 interface ResourcesScreenProps {
   client: ResourcesClient;
+  /** Opens the shared commitment drawer from a resource's commitment references. */
+  onSelectCommitment?: (commitmentId: string) => void;
 }
 
 type FormTarget = { kind: 'create' } | { kind: 'edit'; id: string };
@@ -79,7 +81,7 @@ function deleteConfirmation(resource: ResourceItem): string {
   return `Delete "${resourceLabel(resource)}"? Its evaluation goes with it. Commitments using it are kept, with their other resource links.`;
 }
 
-export function ResourcesScreen({ client }: ResourcesScreenProps) {
+export function ResourcesScreen({ client, onSelectCommitment }: ResourcesScreenProps) {
   const store = useMemo(() => createResourcesStore(client), [client]);
   const state = useResources(store);
   const [selectedId, setSelectedId] = useState<string>();
@@ -272,6 +274,7 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
             <ResourceDetail
               resource={selected}
               canEdit={!editorsOpen}
+              onSelectCommitment={onSelectCommitment}
               onEdit={() => {
                 setEvaluationId(undefined);
                 setWorkForm(undefined);
@@ -318,9 +321,42 @@ export function ResourcesScreen({ client }: ResourcesScreenProps) {
   );
 }
 
+function CommitmentReference({
+  commitment,
+  onSelect,
+}: {
+  commitment: ResourceItem['commitments'][number];
+  onSelect?: (commitmentId: string) => void;
+}) {
+  const content = (
+    <>
+      <span className="resource-commitment-title" title={commitment.title}>
+        {commitment.title}
+      </span>
+      <span className="resource-role">{commitment.role === 'main' ? 'Main' : 'Supporting'}</span>
+      <span className={`resource-state ${commitment.state}`}>{STATE_LABELS[commitment.state]}</span>
+    </>
+  );
+
+  if (onSelect === undefined) {
+    return <span className="resource-commitment">{content}</span>;
+  }
+
+  return (
+    <button
+      type="button"
+      className="resource-commitment resource-commitment-link"
+      onClick={() => onSelect(commitment.id)}
+    >
+      {content}
+    </button>
+  );
+}
+
 interface ResourceDetailProps {
   resource: ResourceItem;
   canEdit: boolean;
+  onSelectCommitment?: (commitmentId: string) => void;
   onEdit(): void;
   onDelete(): void;
   onEditEvaluation(): void;
@@ -334,6 +370,7 @@ interface ResourceDetailProps {
 function ResourceDetail({
   resource,
   canEdit,
+  onSelectCommitment,
   onEdit,
   onDelete,
   onEditEvaluation,
@@ -400,16 +437,8 @@ function ResourceDetail({
           <h3 className="resource-section-title">Commitments</h3>
           <ul>
             {resource.commitments.map((commitment) => (
-              <li key={commitment.id} className="resource-commitment">
-                <span className="resource-commitment-title" title={commitment.title}>
-                  {commitment.title}
-                </span>
-                <span className="resource-role">
-                  {commitment.role === 'main' ? 'Main' : 'Supporting'}
-                </span>
-                <span className={`resource-state ${commitment.state}`}>
-                  {STATE_LABELS[commitment.state]}
-                </span>
+              <li key={commitment.id}>
+                <CommitmentReference commitment={commitment} onSelect={onSelectCommitment} />
               </li>
             ))}
           </ul>

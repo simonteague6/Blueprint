@@ -4,13 +4,6 @@ import { messageOf } from '../message.js';
 import { useEscape } from '../useEscape.js';
 import type { PeriodField, PeriodRefusal } from './periods.js';
 
-const EMPTY_FIELDS: PeriodFields = {
-  name: '',
-  start_date: '',
-  end_date: '',
-  university: false,
-};
-
 export interface PeriodEditorProps {
   initial?: PeriodFields;
   /** Resolves to a refusal, or undefined once the write is saved. */
@@ -19,7 +12,12 @@ export interface PeriodEditorProps {
 }
 
 export function PeriodEditor({ initial, onSave, onClose }: PeriodEditorProps) {
-  const [values, setValues] = useState<PeriodFields>(() => ({ ...EMPTY_FIELDS, ...initial }));
+  const [values, setValues] = useState<PeriodFields>(() => ({
+    name: initial?.name ?? '',
+    start_date: initial?.start_date ?? '',
+    end_date: initial?.end_date ?? '',
+    university: initial?.university ?? false,
+  }));
   const [errors, setErrors] = useState<Partial<Record<PeriodField, string>>>({});
   const [refusal, setRefusal] = useState<string>();
   const [busy, setBusy] = useState(false);

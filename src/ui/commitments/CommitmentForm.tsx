@@ -13,6 +13,7 @@ import { COMMITMENT_TYPE_LABELS, COMMITMENT_WORKLOAD_LABELS, resourceLabel } fro
 import { messageOf } from '../message.js';
 import { useEscape } from '../useEscape.js';
 import { formatCredits, parseCredits } from './credits.js';
+import './commitments.css';
 
 /** The form's values after local validation, ready for one write. */
 export interface CommitmentValues {
@@ -41,6 +42,12 @@ interface Draft {
   supporting_resource_ids: string[];
 }
 
+/**
+ * A refusal message, `{ stale: true }` when the caller reloaded the record instead,
+ * or undefined once the write is saved.
+ */
+export type CommitmentSaveResult = string | { stale: true } | undefined;
+
 export interface CommitmentFormProps {
   initial?: CommitmentItem;
   periods: PeriodSummary[];
@@ -48,8 +55,9 @@ export interface CommitmentFormProps {
   resources: ResourceSummary[];
   /** Goals to select when creating; ignored while editing. */
   initialGoalIds?: string[];
-  /** Resolves to a refusal message, or undefined once the write is saved. */
-  onSave(values: CommitmentValues): Promise<string | undefined>;
+  /** Set false when the host surface already shows a close control. */
+  showClose?: boolean;
+  onSave(values: CommitmentValues): Promise<CommitmentSaveResult>;
   onClose(): void;
 }
 
@@ -59,6 +67,7 @@ export function CommitmentForm({
   goals,
   resources,
   initialGoalIds,
+  showClose = true,
   onSave,
   onClose,
 }: CommitmentFormProps) {
@@ -126,7 +135,7 @@ export function CommitmentForm({
         ),
       });
       if (message === undefined) onClose();
-      else setRefusal(message);
+      else if (typeof message === 'string') setRefusal(message);
     } catch (cause) {
       setRefusal(messageOf(cause));
     } finally {
@@ -190,14 +199,16 @@ export function CommitmentForm({
     >
       <div className="commitment-form-head">
         <h3>{creating ? 'New commitment' : 'Edit commitment'}</h3>
-        <button
-          type="button"
-          className="commitment-form-close"
-          aria-label="Close"
-          onClick={onClose}
-        >
-          ×
-        </button>
+        {showClose ? (
+          <button
+            type="button"
+            className="commitment-form-close"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        ) : null}
       </div>
 
       {creating ? (
