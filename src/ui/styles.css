@@ -34,6 +34,9 @@
   --grid-major: rgba(150, 190, 255, 0.13);
   --hatch: rgba(169, 192, 222, 0.16);
   --elapsed-fill: rgba(124, 196, 255, 0.32);
+  --column-bg: rgba(15, 46, 85, 0.45);
+  --column-current-bg: rgba(23, 59, 105, 0.82);
+  --column-current-mark: rgba(124, 196, 255, 0.14);
   font-family: 'Geist', Inter, system-ui, sans-serif;
   font-size: var(--fs-body);
   line-height: 1.45;
@@ -120,8 +123,13 @@ button {
 .tabs {
   display: flex;
   gap: 2px;
-  max-width: var(--col);
-  margin: 0 auto 40px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 36px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
   overflow-x: auto;
 }
 
@@ -164,5 +172,20 @@ button {
 
   .tabs {
     margin-bottom: 24px;
+  }
+}
+
+@media (max-width: 520px) {
+  .tabs {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0;
+    padding: 2px;
+  }
+
+  .tab {
+    height: 30px;
+    padding: 0 6px;
+    font-size: 12px;
   }
 }

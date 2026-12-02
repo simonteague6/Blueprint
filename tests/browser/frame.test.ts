@@ -88,6 +88,24 @@ describe('served app frame', () => {
     expect(await activeText()).toBe('Roadmap');
   });
 
+  it('keeps the main tabs in one place across routes', async () => {
+    let first: { x: number; y: number; width: number; height: number } | undefined;
+
+    for (const [path] of ROUTES) {
+      await open(path);
+      const box = await app.page.getByRole('navigation', { name: 'Main' }).boundingBox();
+      if (box === null) throw new Error(`Main navigation has no box on ${path}`);
+      if (first === undefined) {
+        first = box;
+        continue;
+      }
+      expect(box.x).toBeCloseTo(first.x, 0);
+      expect(box.y).toBeCloseTo(first.y, 0);
+      expect(box.width).toBeCloseTo(first.width, 0);
+      expect(box.height).toBeCloseTo(first.height, 0);
+    }
+  });
+
   it('wears one dark blueprint token set and no theme switcher', async () => {
     await open('/');
 

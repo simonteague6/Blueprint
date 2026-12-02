@@ -147,6 +147,10 @@ export function HomeScreen({ client: supplied, dataVersion = 0 }: HomeScreenProp
         <>
           <PeriodHeader ready={state.header} />
           <section className="focus" aria-label="Active commitments">
+            <div className="focus-heading">
+              <h2>Active commitments</h2>
+              <span className="num">{state.cards.length}</span>
+            </div>
             <ol className="focus-list">
               {state.cards.map(({ commitment, placements }) => (
                 <li key={commitment.id}>
@@ -196,8 +200,10 @@ function PeriodHeader({ ready }: { ready: HomeHeaderData }) {
       <div className="period-heads">
         {current.length === 0 ? (
           <div className="period-title">
-            <h1>{periods.length === 0 ? 'No periods' : 'No current period'}</h1>
-            <span className="dates">{formatPeriodDate(today)}</span>
+            <div className="period-main">
+              <h1>{periods.length === 0 ? 'No periods' : 'No current period'}</h1>
+              <span className="dates">{formatPeriodDate(today)}</span>
+            </div>
           </div>
         ) : (
           current.map((period, index) => {
@@ -206,14 +212,18 @@ function PeriodHeader({ ready }: { ready: HomeHeaderData }) {
             return (
               <div className={`period-title${index === 0 ? '' : ' sub'}`} key={period.id}>
                 {index === 0 ? null : <span className="also-current">also current</span>}
-                {index === 0 ? <h1>{period.name}</h1> : <h2>{period.name}</h2>}
-                <span className="dates">
-                  {formatPeriodRange(period.start_date, period.end_date)}
-                </span>
-                <span className="left">
-                  <span className="num">{daysLeft}</span> {daysLeft === 1 ? 'day' : 'days'} left
-                </span>
-                {count === 0 ? null : <NoticeCount period={period} count={count} />}
+                <div className="period-main">
+                  {index === 0 ? <h1>{period.name}</h1> : <h2>{period.name}</h2>}
+                  <span className="dates">
+                    {formatPeriodRange(period.start_date, period.end_date)}
+                  </span>
+                </div>
+                <div className="period-stats">
+                  <span className="left">
+                    <span className="num">{daysLeft}</span> {daysLeft === 1 ? 'day' : 'days'} left
+                  </span>
+                  {count === 0 ? null : <NoticeCount period={period} count={count} />}
+                </div>
               </div>
             );
           })
@@ -234,13 +244,16 @@ function PeriodHeader({ ready }: { ready: HomeHeaderData }) {
       />
 
       {future.length === 0 ? null : (
-        <ul className="next-periods" aria-label="Next periods">
-          {future.map((period) => (
-            <li key={period.id}>
-              {period.name} <span className="num">{untilLabel(period.start_date, today)}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="next-row">
+          <span className="next-label">Next</span>
+          <ul className="next-periods" aria-label="Next periods">
+            {future.map((period) => (
+              <li key={period.id}>
+                {period.name} <span className="num">{untilLabel(period.start_date, today)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );

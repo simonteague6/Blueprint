@@ -542,12 +542,7 @@ function Projection({ periods, grandTotal, today, selectedId, onSelect }: Projec
               {totals.missing === 0 ? null : (
                 <span className="proj-unknown">{unknownCredits(totals.missing)}</span>
               )}
-              {isCurrent(period, today) ? (
-                <span className="current-mark">
-                  <i aria-hidden="true" />
-                  Current
-                </span>
-              ) : null}
+              {isCurrent(period, today) ? <span className="current-mark">Current</span> : null}
             </header>
             <ul>
               {courses.map((course) => (
@@ -632,12 +627,7 @@ function PeriodColumn({
           </button>
         </h2>
         <span className="dates">{formatPeriodRange(period.start_date, period.end_date)}</span>
-        {status === 'current' ? (
-          <span className="current-mark">
-            <i aria-hidden="true" />
-            Current
-          </span>
-        ) : null}
+        {status === 'current' ? <span className="current-mark">Current</span> : null}
         {onCollapse === undefined ? null : (
           <button
             type="button"

@@ -173,6 +173,15 @@ function drawer() {
   return app.page.getByRole('dialog');
 }
 
+function luminance(color: string): number {
+  const [red = 0, green = 0, blue = 0] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+  const linear = (channel: number) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
 describe('Roadmap periods', () => {
   it('shows current and the next two future periods in date order', async () => {
     await openRoadmap();
@@ -212,6 +221,28 @@ describe('Roadmap periods', () => {
     const overlap = await app.page.locator('.col[aria-label="Overlap Sprint"]').boundingBox();
     expect(semester?.x).not.toBe(overlap?.x);
     expect(Math.abs((semester?.y ?? 0) - (overlap?.y ?? 0))).toBeLessThanOrEqual(2);
+  });
+
+  it('lifts the current period columns above the faded rest', async () => {
+    await openRoadmap();
+
+    const surfaces = await app.page.evaluate(() => {
+      const read = (selector: string) => {
+        const element = document.querySelector(selector);
+        return element === null ? null : getComputedStyle(element).backgroundColor;
+      };
+      return {
+        current: read('.col.current'),
+        future: read('.col.future'),
+        currentMarks: document.querySelectorAll('.col.current .current-mark').length,
+      };
+    });
+
+    expect(surfaces.currentMarks).toBe(2);
+    expect(surfaces.current).not.toBeNull();
+    expect(surfaces.future).not.toBeNull();
+    expect(surfaces.current).not.toBe(surfaces.future);
+    expect(luminance(surfaces.current ?? '')).toBeGreaterThan(luminance(surfaces.future ?? ''));
   });
 
   it('expands and collapses each ended leftover stub on its own', async () => {
