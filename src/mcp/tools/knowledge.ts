@@ -32,7 +32,6 @@ export const knowledgeTools: readonly ToolDefinition[] = [
       'Find topic summaries: roots by default, immediate children by parent, whole branches by subtree, or names across the tree. Results include paths, proficiency, paging, and current read evidence.',
     inputSchema: listTopicsSchema,
     readOnly: true,
-    arguments: ['query', 'limit', 'cursor', 'parent_id', 'subtree_id'],
     run: (args, backend) => backend.get('/api/topics', args),
   },
   {
@@ -42,7 +41,6 @@ export const knowledgeTools: readonly ToolDefinition[] = [
       "Get a topic's name, proficiency, parent and immediate-child references, linked-record references, and current read token. Topic deletion removes the entire branch and ratings; branch coverage is required.",
     inputSchema: getTopicSchema,
     readOnly: true,
-    arguments: ['id'],
-    run: (args, backend) => backend.get(`/api/topics/${encodeURIComponent(String(args.id))}`),
+    run: (args, backend) => backend.getById('topics', String(args.id)),
   },
 ];

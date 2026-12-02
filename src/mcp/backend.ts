@@ -5,6 +5,7 @@ export type Envelope = Record<string, unknown>;
 
 export interface BackendClient {
   get(path: string, query?: Record<string, unknown>): Promise<Envelope>;
+  getById(collection: string, id: string): Promise<Envelope>;
   post(path: string, body: unknown): Promise<Envelope>;
 }
 
@@ -21,18 +22,21 @@ export function createBackendClient(baseUrl: string): BackendClient {
     return (await response.json()) as Envelope;
   }
 
+  function get(path: string, query: Record<string, unknown> = {}): Promise<Envelope> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || value === null) continue;
+      // Only an empty search string is a filter omission; other empty values stay literal.
+      if (key === 'query' && value === '') continue;
+      params.set(key, String(value));
+    }
+    const search = params.toString();
+    return request(search ? `${path}?${search}` : path);
+  }
+
   return {
-    get(path, query = {}) {
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(query)) {
-        if (value === undefined || value === null) continue;
-        // Only an empty search string is a filter omission; other empty values stay literal.
-        if (key === 'query' && value === '') continue;
-        params.set(key, String(value));
-      }
-      const search = params.toString();
-      return request(search ? `${path}?${search}` : path);
-    },
+    get,
+    getById: (collection, id) => get(`/api/${collection}/${encodeURIComponent(id)}`),
 
     post(path, body) {
       return request(path, {

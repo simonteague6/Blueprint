@@ -31,18 +31,6 @@ export function recordId(kind: string, example = `${kind}_1`) {
   return z.string().describe(`Permanent ${kind} ID, for example ${example}.`);
 }
 
-/** A request-local name for a record created earlier in the same apply_changes call. */
-export const refInputSchema = z
-  .object({
-    ref: z.string().describe('Request-local name of an earlier creation in this call.'),
-  })
-  .strict();
-
-/** An existing permanent ID, or a request-local reference to an earlier creation. */
-export function idInput(kind: string, example?: string) {
-  return z.union([recordId(kind, example), refInputSchema]);
-}
-
 export const commitmentTypeSchema = z.enum([
   'university_course',
   'course',

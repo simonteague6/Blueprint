@@ -22,7 +22,6 @@ export const orientationTools: readonly ToolDefinition[] = [
       'Get bounded orientation across career direction, goals, active commitments, periods, knowledge, and resource counts. Its token covers shown records, including unset career direction, not records represented only by totals.',
     inputSchema: emptyReadSchema,
     readOnly: true,
-    arguments: [],
     run: (_args, backend) => backend.get('/api/overview'),
   },
   {
@@ -32,7 +31,6 @@ export const orientationTools: readonly ToolDefinition[] = [
       "Get the learner's career-direction text, including when unset, and current read token. Career direction is one existing record; null means no text is saved.",
     inputSchema: emptyReadSchema,
     readOnly: true,
-    arguments: [],
     run: (_args, backend) => backend.get('/api/career-direction'),
   },
   {
@@ -42,7 +40,6 @@ export const orientationTools: readonly ToolDefinition[] = [
       'Find goal summaries by title. Results are paged; their read token covers shown records, not unseen pages.',
     inputSchema: listGoalsSchema,
     readOnly: true,
-    arguments: ['query', 'limit', 'cursor'],
     run: (args, backend) => backend.get('/api/goals', args),
   },
   {
@@ -51,7 +48,6 @@ export const orientationTools: readonly ToolDefinition[] = [
     description: "Get a goal's own fields, short linked-record references, and current read token.",
     inputSchema: getGoalSchema,
     readOnly: true,
-    arguments: ['id'],
-    run: (args, backend) => backend.get(`/api/goals/${encodeURIComponent(String(args.id))}`),
+    run: (args, backend) => backend.getById('goals', String(args.id)),
   },
 ];
