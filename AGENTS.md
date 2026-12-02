@@ -2,6 +2,8 @@
 
 Run checks through the package scripts or `npx vp` so they use the repo's pinned Vite+ (`npm run check`, `npm test`, `npm run build`). A globally installed `vp` may be a different version.
 
+A new worktree has no `node_modules`: run `npm install` in it before running any script.
+
 ## Agent skills
 
 ### Issue tracker

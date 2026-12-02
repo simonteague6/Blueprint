@@ -136,7 +136,7 @@ describe('knowledge screen', () => {
     expect(await screen.findByText('Python 3', { selector: '.tname' })).toBeTruthy();
     expect(screen.queryByText('Python', { selector: '.tname' })).toBeNull();
     expect(client.topics).toEqual([
-      { id: 'topic_1', name: 'Python 3', parentId: null, proficiency: 'advanced' },
+      { id: 'topic_1', name: 'Python 3', parentId: null, proficiency: 'advanced', revision: 2 },
     ]);
   });
 
