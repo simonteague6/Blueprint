@@ -55,10 +55,12 @@ describe('install surface', () => {
     expect(smoke).toContain('opencode mcp list');
     expect(smoke).toContain('claude mcp list');
     expect(smoke).toContain('codex mcp list');
-    expect(smoke).toContain('start_session');
+    expect(smoke).toContain('get_overview');
     expect(smoke).toContain('tests/install-surface.test.ts');
     expect(smoke).not.toContain('blueprint_status');
+    expect(smoke).not.toContain('start_session');
     expect(readme).not.toContain('blueprint_status');
+    expect(readme).not.toContain('start_session');
   });
 
   it('completes a real MCP handshake through the command clients register', async () => {
@@ -73,16 +75,10 @@ describe('install surface', () => {
       const toolNames = (tools.result as { tools: Array<{ name: string }> }).tools.map(
         (tool) => tool.name,
       );
-      if (readme.includes('blueprint_status')) {
-        expect(toolNames).toContain('blueprint_status');
-      }
+      expect(toolNames).toContain('get_overview');
 
       const prompts = await client.listPrompts();
-      expect(
-        (prompts.result as { prompts: Array<{ name: string }> }).prompts.map(
-          (prompt) => prompt.name,
-        ),
-      ).toContain('start_session');
+      expect(prompts.error).toBeDefined();
     } finally {
       client?.kill();
       await client?.waitForExit(5_000).catch(() => undefined);

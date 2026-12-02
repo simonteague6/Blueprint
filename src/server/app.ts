@@ -2,7 +2,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import type { ListCommitmentsRequest } from '../operations/commitments.js';
 import type { ListGoalsRequest } from '../operations/goals.js';
-import { applyChangesRequest } from '../operations/operations.js';
+import type { ApplyChangesRequest } from '../operations/operations.js';
 import type { ListPeriodsRequest } from '../operations/periods.js';
 import type { ListResourcesRequest } from '../operations/resources.js';
 import type { ListTopicsRequest } from '../operations/topics.js';
@@ -160,11 +160,7 @@ export function createApp(status: Status, operations: Operations): Hono {
     } catch {
       return c.json(badRequest('The request body must be valid JSON.'), 400);
     }
-    const parsed = applyChangesRequest.safeParse(body);
-    if (!parsed.success) {
-      return c.json(badRequest(parsed.error.issues[0]?.message ?? 'Invalid request body.'), 400);
-    }
-    return c.json(operations.applyChanges(parsed.data));
+    return c.json(operations.applyChanges(body as ApplyChangesRequest));
   });
 
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));

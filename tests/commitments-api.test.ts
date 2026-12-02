@@ -164,11 +164,10 @@ describe('commitments api', () => {
     ).json()) as { items: Array<{ id: string }> };
     expect(linked.items.map((item) => item.id)).toEqual(['commitment_1']);
 
-    const unlinked = (await (
-      await server.request('/api/commitments?resource_id=resource_99')
-    ).json()) as {
-      items: Array<{ id: string }>;
-    };
-    expect(unlinked.items).toEqual([]);
+    const unlinked = await server.request('/api/commitments?resource_id=resource_99');
+    expect(unlinked.status).toBe(200);
+    expect(await unlinked.json()).toEqual({
+      error: { code: 'NOT_FOUND', message: 'This resource no longer exists.' },
+    });
   });
 });

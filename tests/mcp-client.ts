@@ -2,13 +2,43 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cliPath } from './harness.js';
 
-interface JsonRpcFrame {
+export interface JsonRpcFrame {
   jsonrpc: '2.0';
   id?: number;
   method?: string;
   params?: unknown;
   result?: unknown;
   error?: { code: number; message: string; data?: unknown };
+}
+
+export interface ToolCallOutcome {
+  envelope: Record<string, unknown>;
+  isError: boolean;
+}
+
+/** The text a tool result carried, joined across content blocks. */
+export function toolText(frame: JsonRpcFrame): string {
+  const result = frame.result as { content?: Array<{ type: string; text?: string }> } | undefined;
+  return (result?.content ?? []).map((item) => item.text ?? '').join('\n');
+}
+
+/** A tool result's JSON envelope plus the transport-level error flag. */
+export function toolEnvelope(frame: JsonRpcFrame): ToolCallOutcome {
+  if (frame.error) throw new Error(`JSON-RPC error: ${frame.error.message}`);
+  const text = toolText(frame);
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(text);
+  } catch {
+    throw new Error(`Tool result was not a JSON envelope:\n${text}`);
+  }
+  if (typeof envelope !== 'object' || envelope === null || Array.isArray(envelope)) {
+    throw new Error(`Tool result was not a JSON object:\n${text}`);
+  }
+  return {
+    envelope: envelope as Record<string, unknown>,
+    isError: (frame.result as { isError?: boolean }).isError === true,
+  };
 }
 
 interface Pending {
