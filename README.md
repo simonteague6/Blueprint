@@ -140,9 +140,25 @@ Verify with `codex mcp list`; the entry should show `enabled`. Invoke the skill 
 ## Install the companion skill
 
 The companion skill is a thin router: it orients the agent to Blueprint and points at the full agent
-manual, which the installed CLI will generate and print (`blueprint --skill`, delivered with the CLI
-surface). The source lives at `.agents/skills/blueprint/SKILL.md` in this repository. Do not edit a
-copy in place of the source; keep one file.
+manual, which the installed CLI prints with `blueprint --skill`. One skill serves every
+skills-capable agent, and one command installs it:
+
+```sh
+npx skills add simonteague6/blueprint
+```
+
+The repository is the skill package. `npx skills add` reads `.agents/skills/blueprint/SKILL.md` from
+it, so there is no separate skill repository and no publish step. Edit the source in the repository,
+not an installed copy, and reinstall to pick up a change.
+
+The skill checks for the CLI. When `blueprint --version` fails, it offers the bootstrap and waits for
+the learner's confirmation:
+
+```sh
+npm install -g @simonteague6/blueprint
+```
+
+### Copy the skill without npx
 
 OpenCode and Codex read `.agents/skills` directly:
 

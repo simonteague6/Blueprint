@@ -38,16 +38,26 @@ describe('generated agent surface', () => {
   });
 
   it('keeps the router skill a thin pointer to the manual', () => {
-    expect(skill).toContain('name: blueprint');
-    expect(skill).toContain(
-      'Use when the learner mentions Blueprint, or wants to capture, plan, or track their learning — a course, a goal, or what they know.',
+    const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    expect(frontmatter, 'SKILL.md must open with YAML frontmatter').not.toBeNull();
+    expect(frontmatter![1]).toContain('name: blueprint');
+    expect(frontmatter![1]).toContain(
+      'description: Use when the learner mentions Blueprint, or wants to capture, plan, or track their learning — a course, a goal, or what they know.',
     );
+    expect(skill).toContain('local-first');
+    expect(skill).toContain('one learner');
     expect(skill).toContain('blueprint --skill');
     expect(skill).toContain(
       'If `blueprint --version` fails, offer to install it: `npm install -g @simonteague6/blueprint`. Confirm with the learner before installing.',
     );
     expect(skill).not.toContain('take precedence');
-    expect(skill).not.toMatch(/## (Rules|Consent|Workflows)/);
+    expect(skill).not.toMatch(/^## (Rules|Consent|Workflows|Proficiency)/m);
+    expect(skill).not.toContain('install-skill');
+
+    const body = skill.slice(frontmatter![0].length).replace(/^#+ .*$/gm, '');
+    const wordCount = body.trim().split(/\s+/).filter(Boolean).length;
+    expect(wordCount).toBeGreaterThanOrEqual(100);
+    expect(wordCount).toBeLessThanOrEqual(150);
   });
 
   it('serves every tool description and schema from the generated surface', () => {
