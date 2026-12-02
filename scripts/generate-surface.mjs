@@ -283,7 +283,7 @@ const artifacts = [
   { path: 'src/generated/mcp-tools.ts', content: renderMcpTools() },
   { path: 'src/generated/help.ts', content: renderHelp() },
   { path: 'src/generated/agent-manual.ts', content: renderManual() },
-  { path: '.agents/skills/blueprint/SKILL.md', content: renderSkill() },
+  { path: 'skills/blueprint/SKILL.md', content: renderSkill() },
 ];
 
 const check = process.argv.includes('--check');

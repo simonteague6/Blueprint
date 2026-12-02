@@ -10,7 +10,7 @@ import { tools } from '../src/mcp/tools/index.js';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packageVersion = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
   .version as string;
-const skillPath = path.join(repoRoot, '.agents', 'skills', 'blueprint', 'SKILL.md');
+const skillPath = path.join(repoRoot, 'skills', 'blueprint', 'SKILL.md');
 const skill = readFileSync(skillPath, 'utf8');
 
 describe('generated agent surface', () => {

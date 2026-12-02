@@ -147,9 +147,10 @@ skills-capable agent, and one command installs it:
 npx skills add simonteague6/blueprint
 ```
 
-The repository is the skill package. `npx skills add` reads `.agents/skills/blueprint/SKILL.md` from
-it, so there is no separate skill repository and no publish step. Edit the source in the repository,
-not an installed copy, and reinstall to pick up a change.
+The repository is the skill package. `npx skills add` reads `skills/blueprint/SKILL.md` from it, so
+there is no separate skill repository and no publish step. The `skills/` directory is the source; the
+installed copy goes in your agent's own skills directory. Edit the source in the repository, not an
+installed copy, and reinstall to pick up a change.
 
 The skill checks for the CLI. When `blueprint --version` fails, it offers the bootstrap and waits for
 the learner's confirmation:
@@ -160,7 +161,7 @@ npm install -g @simonteague6/blueprint
 
 ### Copy the skill without npx
 
-OpenCode and Codex read `.agents/skills` directly:
+OpenCode and Codex read installed skills from `.agents/skills`:
 
 - OpenCode discovers the project's `.agents/skills` and the user-level `~/.agents/skills`.
 - Codex discovers the repository's `.agents/skills` and the user-level `~/.agents/skills`.
@@ -170,7 +171,7 @@ these from the repository root):
 
 ```sh
 mkdir -p ~/.agents/skills
-cp -R .agents/skills/blueprint ~/.agents/skills/blueprint
+cp -R skills/blueprint ~/.agents/skills/blueprint
 ```
 
 Claude Code reads personal skills from `~/.claude/skills/`, so give it its own copy at
@@ -178,12 +179,12 @@ Claude Code reads personal skills from `~/.claude/skills/`, so give it its own c
 
 ```sh
 mkdir -p ~/.claude/skills
-cp -R .agents/skills/blueprint ~/.claude/skills/blueprint
+cp -R skills/blueprint ~/.claude/skills/blueprint
 ```
 
 ```sh
 # Alternative: keep one source and link it.
-ln -s "$PWD/.agents/skills/blueprint" ~/.claude/skills/blueprint
+ln -s "$PWD/skills/blueprint" ~/.claude/skills/blueprint
 ```
 
 Automatic activation depends on the client matching the skill description; explicit invocation
@@ -226,7 +227,7 @@ After registering, run this once to prove the connection is real:
    ```
 
 The repository automates the same anchor: `npm test` includes `tests/install-surface.test.ts`, which
-asserts that `.agents/skills/blueprint/SKILL.md` exists with valid `name`/`description` frontmatter
+asserts that `skills/blueprint/SKILL.md` exists with valid `name`/`description` frontmatter
 and that the documented `blueprint mcp` entry point completes a real MCP initialize and tools-list
 handshake with `get_overview` listed. The README and that test use the same paths and command.
 

@@ -9,7 +9,7 @@ import { startMcp, type McpClient } from './mcp-client.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readme = readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
-const skillPath = path.join(repoRoot, '.agents', 'skills', 'blueprint', 'SKILL.md');
+const skillPath = path.join(repoRoot, 'skills', 'blueprint', 'SKILL.md');
 const skill = readFileSync(skillPath, 'utf8');
 
 describe('install surface', () => {
@@ -28,7 +28,7 @@ describe('install surface', () => {
   });
 
   it('ships the companion skill at the path the README tells learners to copy', () => {
-    expect(readme).toContain('.agents/skills/blueprint/SKILL.md');
+    expect(readme).toContain('skills/blueprint/SKILL.md');
     expect(readme).toContain('~/.claude/skills/blueprint/');
 
     const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
@@ -59,14 +59,12 @@ describe('install surface', () => {
     );
     expect(skillSection).toContain('npx skills add simonteague6/blueprint');
     expect(skillSection).toContain('npm install -g @simonteague6/blueprint');
-    expect(skillSection).toContain('.agents/skills/blueprint/SKILL.md');
+    expect(skillSection).toContain('skills/blueprint/SKILL.md');
     expect(skillSection).toContain('~/.agents/skills/blueprint/');
-    expect(skillSection).toContain('cp -R .agents/skills/blueprint ~/.agents/skills/blueprint');
+    expect(skillSection).toContain('cp -R skills/blueprint ~/.agents/skills/blueprint');
     expect(skillSection).toContain('~/.claude/skills/blueprint/');
-    expect(skillSection).toContain('cp -R .agents/skills/blueprint ~/.claude/skills/blueprint');
-    expect(skillSection).toContain(
-      'ln -s "$PWD/.agents/skills/blueprint" ~/.claude/skills/blueprint',
-    );
+    expect(skillSection).toContain('cp -R skills/blueprint ~/.claude/skills/blueprint');
+    expect(skillSection).toContain('ln -s "$PWD/skills/blueprint" ~/.claude/skills/blueprint');
     expect(readme).not.toContain('blueprint install-skill');
   });
 
