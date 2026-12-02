@@ -234,6 +234,9 @@ function renderManual() {
   for (const section of manualSections) {
     lines.push('', `## ${section.heading}`);
     for (const paragraph of section.paragraphs) lines.push('', paragraph);
+    for (const example of section.examples ?? []) {
+      lines.push('', example.lead, '', '```sh', example.code, '```');
+    }
   }
   const manual = `${lines.join('\n')}\n`;
   return [

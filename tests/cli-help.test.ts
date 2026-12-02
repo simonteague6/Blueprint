@@ -139,7 +139,15 @@ describe('generated CLI help', () => {
       );
       expect(result.stdout, command.summary).toContain(command.summary);
     }
-    for (const flag of ['--data-dir', '--port', '--host', '--foreground', '--help', '--version']) {
+    for (const flag of [
+      '--data-dir',
+      '--port',
+      '--host',
+      '--foreground',
+      '--help',
+      '--version',
+      '--skill',
+    ]) {
       expect(result.stdout).toContain(flag);
     }
     expect(result.stdout).not.toContain('backup');

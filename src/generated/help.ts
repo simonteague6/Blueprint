@@ -290,6 +290,7 @@ Options:
   --foreground          With serve, stay attached to the terminal (containers, debugging).
   -h, --help            Show this help.
   -v, --version         Print the package version.
+  --skill               Print the complete agent manual and exit.
 
 Run "blueprint <command> --help" for a command's flags and constraints.
 The backend detaches and keeps running until "blueprint stop".

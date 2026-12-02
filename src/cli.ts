@@ -5,6 +5,7 @@ import { RefusalError, UsageError } from './cli/errors.js';
 import { helpText, topLevelHelp } from './cli/help.js';
 import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
 import { resolveDataDir } from './data-dir.js';
+import { AGENT_MANUAL } from './generated/agent-manual.js';
 import { runMcpAdapter } from './mcp/adapter.js';
 import type { BackendTarget } from './shared/backend-target.js';
 import { SQLITE_LOAD_ERROR_NAME } from './shared/error-names.js';
@@ -17,6 +18,7 @@ interface GlobalOptions {
   foreground?: boolean;
   help?: boolean;
   version?: boolean;
+  skill?: boolean;
 }
 
 async function main(): Promise<void> {
@@ -24,6 +26,11 @@ async function main(): Promise<void> {
 
   if (options.version) {
     console.log(version);
+    return;
+  }
+
+  if (options.skill) {
+    process.stdout.write(AGENT_MANUAL);
     return;
   }
 
@@ -113,10 +120,11 @@ function parseGlobalOptions(argv: readonly string[]): {
     const name = equals === -1 ? token.slice(2) : token.slice(2, equals);
     const inline = equals === -1 ? undefined : token.slice(equals + 1);
 
-    if (name === 'help' || name === 'version' || name === 'foreground') {
+    if (name === 'help' || name === 'version' || name === 'foreground' || name === 'skill') {
       if (inline !== undefined) throw new UsageError(`--${name} does not take a value.`);
       if (name === 'help') options.help = true;
       else if (name === 'version') options.version = true;
+      else if (name === 'skill') options.skill = true;
       else options.foreground = true;
       continue;
     }
