@@ -25,7 +25,7 @@ function helpText(): string {
 
 Usage: blueprint <command> [options]
 
-Read commands:
+Domain commands:
 ${domainHelp()}
 
 Lifecycle:

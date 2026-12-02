@@ -5,6 +5,7 @@ import { parseRecordId, type IdKind } from '../operations/ids.js';
 import type { BackendTarget } from '../shared/backend-target.js';
 import { StatusSchema } from '../shared/status.js';
 import { version } from '../version.js';
+import { applyCommands } from './apply.js';
 import { RefusalError, UsageError } from './errors.js';
 import { readCommands } from './reads.js';
 
@@ -16,10 +17,14 @@ export interface CommandOption {
   description: string;
 }
 
+export type CommandOptions = Record<string, string | boolean | undefined>;
+
 export interface CommandContext {
   backend: BackendClient;
-  options: Record<string, string | boolean | undefined>;
+  options: CommandOptions;
   positionals: string[];
+  /** The request body a command prepared before connecting, such as apply's JSON. */
+  input?: unknown;
 }
 
 export interface CommandDefinition {
@@ -29,11 +34,13 @@ export interface CommandDefinition {
   options?: Record<string, CommandOption>;
   /** Record kind of the one positional permanent ID, when the command takes one. */
   id?: IdKind;
+  /** Reads the request before the backend connects, so a usage error starts nothing. */
+  prepare?(options: CommandOptions): Promise<unknown>;
   run(context: CommandContext): Promise<Envelope>;
 }
 
-/** Every domain command, one table so later reads and apply add entries, not branches. */
-const commands: readonly CommandDefinition[] = [...readCommands];
+/** Every domain command, one table so later reads add entries, not branches. */
+const commands: readonly CommandDefinition[] = [...readCommands, ...applyCommands];
 
 /** The longest matching command path in the leading words. */
 export function findCommand(words: readonly string[]): CommandDefinition | undefined {
@@ -86,6 +93,7 @@ export async function runDomainCommand(
 
   const parsed = parseCommandArgs(definition, args.slice(definition.path.length));
   validatePositionals(definition, parsed.positionals);
+  const input = await prepared(definition, parsed.values);
 
   const backend = await connect(target);
   let envelope: Envelope;
@@ -94,6 +102,7 @@ export async function runDomainCommand(
       backend,
       options: parsed.values,
       positionals: parsed.positionals,
+      input,
     });
   } catch (error) {
     if (error instanceof UsageError) {
@@ -106,6 +115,17 @@ export async function runDomainCommand(
 
   console.log(JSON.stringify(envelope));
   return 'error' in envelope || envelope.applied === false ? 1 : 0;
+}
+
+async function prepared(definition: CommandDefinition, options: CommandOptions): Promise<unknown> {
+  try {
+    return await definition.prepare?.(options);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      throw new UsageError(`${error.message}\n\n${commandUsage(definition)}`);
+    }
+    throw error;
+  }
 }
 
 function parseCommandArgs(definition: CommandDefinition, args: readonly string[]) {
