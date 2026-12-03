@@ -24,6 +24,10 @@ export interface CliResult {
 
 export interface CliOptions {
   timeoutMs?: number;
+  /** Node flags inserted before the CLI entry, for loader-based isolation checks. */
+  nodeArgs?: string[];
+  /** Written to the child's stdin, then stdin closes; omit to leave stdin empty. */
+  input?: string;
 }
 
 /** Runs the installed CLI to completion and captures everything it printed. */
@@ -31,9 +35,10 @@ export async function runCli(args: string[], options: CliOptions = {}): Promise<
   if (!existsSync(cliPath)) {
     throw new Error(`Missing ${cliPath}. Run "npm run build" before the process tests.`);
   }
-  const child = spawn(process.execPath, [cliPath, ...args], {
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const child = spawn(process.execPath, [...(options.nodeArgs ?? []), cliPath, ...args], {
+    stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   });
+  if (options.input !== undefined) child.stdin?.end(options.input);
   let stdout = '';
   let stderr = '';
   child.stdout?.on('data', (chunk) => {
@@ -141,6 +146,52 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeProce
     fetch: (pathname, init) =>
       fetch(new URL(pathname, url), { signal: AbortSignal.timeout(5_000), ...init }),
     stop: () => runCli(['stop', '--data-dir', dataDir], { timeoutMs: 20_000 }),
+  };
+}
+
+export interface FakeBackend {
+  readonly url: string;
+  stop(): Promise<void>;
+}
+
+const fakeBackendPath = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'fixtures',
+  'fake-backend.mjs',
+);
+
+/** Starts the fixture that owns a data dir but serves only what a test scripts. */
+export async function startFakeBackend(
+  dataDir: string,
+  backendVersion: string,
+  mode?: 'stall',
+): Promise<FakeBackend> {
+  const child = spawn(
+    process.execPath,
+    [fakeBackendPath, dataDir, backendVersion, ...(mode === undefined ? [] : [mode])],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let output = '';
+  let errors = '';
+  child.stdout?.on('data', (chunk) => {
+    output += String(chunk);
+  });
+  child.stderr?.on('data', (chunk) => {
+    errors += String(chunk);
+  });
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  const url = await waitFor(
+    () => output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0],
+    `fake backend did not report a URL:\n${output}${errors}`,
+    10_000,
+  );
+  return {
+    url,
+    stop: async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      child.kill('SIGTERM');
+      await exited;
+    },
   };
 }
 

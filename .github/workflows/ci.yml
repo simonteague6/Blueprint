@@ -27,6 +27,7 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: npm run generate:check
       - run: npm run check
       - run: npm test
 

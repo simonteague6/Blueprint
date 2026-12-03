@@ -1,18 +1,11 @@
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { runCli, waitFor } from './harness.js';
+import { runCli, startFakeBackend, waitFor } from './harness.js';
 import { startMcp, toolEnvelope, toolText, type McpClient } from './mcp-client.js';
-
-const fakeBackendPath = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  'fixtures',
-  'fake-backend.mjs',
-);
 
 const noDbImportsPath = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -61,39 +54,6 @@ describe('blueprint mcp', () => {
   async function packageVersion(): Promise<string> {
     const result = await runCli(['--version'], { timeoutMs: 10_000 });
     return result.stdout.trim();
-  }
-
-  async function fakeBackend(
-    dataDir: string,
-    backendVersion: string,
-  ): Promise<{ url: string; stop: () => Promise<void> }> {
-    const child = spawn(process.execPath, [fakeBackendPath, dataDir, backendVersion], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    let errors = '';
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      output += chunk;
-    });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk: string) => {
-      errors += chunk;
-    });
-    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-    const url = await waitFor(
-      () => output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0],
-      `fake backend did not report a URL:\n${output}${errors}`,
-      10_000,
-    );
-    return {
-      url,
-      stop: async () => {
-        if (child.exitCode !== null || child.signalCode !== null) return;
-        child.kill('SIGTERM');
-        await exited;
-      },
-    };
   }
 
   it('completes the MCP handshake and serves reads from the backend it starts', async () => {
@@ -215,7 +175,7 @@ describe('blueprint mcp', () => {
   it('names both versions and how to fix a version-skewed backend', async () => {
     const version = await packageVersion();
     const dataDir = await temporaryDataDir();
-    const fake = await fakeBackend(dataDir, '9.9.9');
+    const fake = await startFakeBackend(dataDir, '9.9.9');
     cleanups.push(async () => {
       await fake.stop();
     });

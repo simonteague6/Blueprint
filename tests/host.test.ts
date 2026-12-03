@@ -63,7 +63,8 @@ describe('bind host', () => {
         timeoutMs: 20_000,
       });
 
-      expect(result.code, result.output).toBe(1);
+      expect(result.code, result.output).toBe(2);
+      expect(result.stdout).toBe('');
       expect(result.stderr).toMatch(/only accepts a loopback/i);
       expect(result.stderr).toContain('0.0.0.0');
       expect(existsSync(path.join(dataDir, 'backend.json'))).toBe(false);

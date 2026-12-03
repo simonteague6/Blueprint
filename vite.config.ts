@@ -43,6 +43,8 @@ export default defineConfig({
       'drizzle/**',
       'docs/**',
       'package-lock.json',
+      // Generated from src/surface/source.ts and checked by `npm run generate:check`.
+      'src/generated/**',
       // release-please rewrites this file on every release.
       'CHANGELOG.md',
     ],
