@@ -9,7 +9,7 @@ import { AGENT_MANUAL } from './generated/agent-manual.js';
 import { runMcpAdapter } from './mcp/adapter.js';
 import type { BackendTarget } from './shared/backend-target.js';
 import { SQLITE_LOAD_ERROR_NAME } from './shared/error-names.js';
-import { version } from './version.js';
+import { version, withVersion } from './version.js';
 
 interface GlobalOptions {
   'data-dir'?: string;
@@ -30,7 +30,7 @@ async function main(): Promise<void> {
   }
 
   if (options.skill) {
-    process.stdout.write(AGENT_MANUAL);
+    process.stdout.write(withVersion(AGENT_MANUAL));
     return;
   }
 
@@ -183,7 +183,7 @@ function parseHost(value: string | undefined): string | undefined {
 
 main().catch((error: unknown) => {
   if (error instanceof UsageError) {
-    console.error(error.message);
+    console.error(withVersion(error.message));
     console.error('Run "blueprint --help" for the command list.');
     process.exitCode = 2;
     return;

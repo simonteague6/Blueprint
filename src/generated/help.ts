@@ -278,7 +278,7 @@ export const commandUsageText: Readonly<Record<string, string>> = {
   'stop': 'Usage: blueprint stop [--data-dir <path>]',
 };
 
-export const topLevelHelp = `Blueprint 0.1.0
+export const topLevelHelp = `Blueprint {{version}}
 
 Usage: blueprint <command> [options]
 

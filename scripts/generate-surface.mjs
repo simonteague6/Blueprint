@@ -18,9 +18,9 @@ import {
   topLevelNotes,
   topLevelOptions,
 } from '../src/surface/source.ts';
+import { versionPlaceholder } from '../src/shared/version-placeholder.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
-const { version } = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 
 function quote(text) {
   return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
@@ -198,7 +198,7 @@ function topLevelHelp() {
       .join('\n');
 
   return [
-    `Blueprint ${version}`,
+    `Blueprint ${versionPlaceholder}`,
     '',
     'Usage: blueprint <command> [options]',
     '',
@@ -244,7 +244,7 @@ function renderHelp() {
 }
 
 function renderManual() {
-  const lines = [`# Blueprint agent manual (blueprint v${version})`];
+  const lines = [`# Blueprint agent manual (blueprint v${versionPlaceholder})`];
   for (const section of manualSections) {
     lines.push('', `## ${section.heading}`);
     for (const paragraph of section.paragraphs) lines.push('', paragraph);

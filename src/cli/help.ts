@@ -1,8 +1,11 @@
-import { commandHelpText, topLevelHelp } from '../generated/help.js';
+import { commandHelpText, topLevelHelp as generatedTopLevelHelp } from '../generated/help.js';
 import { lifecycleCommands } from '../surface/source.js';
+import { withVersion } from '../version.js';
 import { findCommand } from './commands.js';
 
 const LIFECYCLE = new Set(lifecycleCommands.map((command) => command.path.join(' ')));
+
+const topLevelHelp = withVersion(generatedTopLevelHelp);
 
 /** Pulls the generated help for the longest command named in the leading words. */
 export function helpText(words: readonly string[] = []): string {
