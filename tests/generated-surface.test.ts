@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import { AGENT_MANUAL } from '../src/generated/agent-manual.js';
 import { commandHelpText, commandUsageText, topLevelHelp } from '../src/generated/help.js';
 import { tools } from '../src/mcp/tools/index.js';
-import { versionPlaceholder, withVersion } from '../src/version.js';
+import { versionPlaceholder } from '../src/shared/version-placeholder.js';
+import { withVersion } from '../src/version.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packageVersion = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))

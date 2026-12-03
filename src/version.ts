@@ -9,8 +9,6 @@ const manifest = JSON.parse(readFileSync(path.join(packageRoot, 'package.json'),
 
 export const version = manifest.version;
 
-export { versionPlaceholder };
-
 export function withVersion(text: string): string {
   return text.replaceAll(versionPlaceholder, version);
 }
