@@ -97,6 +97,8 @@ describe('generated agent surface', () => {
       'serve',
       'mcp',
       'stop',
+      'backup',
+      'restore',
     ]);
     expect(Object.keys(commandUsageText)).toEqual(Object.keys(commandHelpText));
   });

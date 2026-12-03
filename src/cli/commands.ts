@@ -185,7 +185,7 @@ function validatePositionals(definition: CommandDefinition, positionals: readonl
 /** Ensures the shared backend and refuses a version-skewed one before any read. */
 async function connect(target: BackendTarget): Promise<BackendClient> {
   try {
-    const url = await ensureBackend(target);
+    const { url } = await ensureBackend(target);
     const backend = createBackendClient(url);
     const status = StatusSchema.parse(await backend.get('/api/status'));
     if (status.version !== version) throw new RefusalError(versionMismatch(status.version));

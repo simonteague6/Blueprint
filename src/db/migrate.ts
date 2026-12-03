@@ -3,7 +3,7 @@ import path from 'node:path';
 import type BetterSqlite3 from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 
-const LEDGER_TABLE = '__drizzle_migrations';
+export const LEDGER_TABLE = '__drizzle_migrations';
 
 export class MigrationError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -19,6 +19,11 @@ interface Journal {
 interface AppliedMigration {
   hash: string;
   created_at: number | string | null;
+}
+
+/** The newest bundled migration's journal timestamp, or undefined when none exists. */
+export function newestBundledMigration(migrationsFolder: string): number | undefined {
+  return readMigrationFiles({ migrationsFolder }).at(-1)?.folderMillis;
 }
 
 /**

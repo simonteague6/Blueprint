@@ -51,6 +51,8 @@ export interface CliCommandSource {
   summary: string;
   options: readonly CliOptionSource[];
   constraints: readonly string[];
+  /** A positional argument shown in help, for example a file path. */
+  positional?: string;
   /** Record kind of the one positional permanent ID. */
   id?: IdKind;
 }
@@ -101,6 +103,8 @@ export interface StaticCommandSource {
   summary: string;
   options: readonly CliOptionSource[];
   constraints: readonly string[];
+  /** A positional argument shown in help, for example a file path. */
+  positional?: string;
 }
 
 const query: CliOptionSource = {
@@ -773,6 +777,35 @@ export const lifecycleCommands: readonly StaticCommandSource[] = [
     options: [dataDirOption],
     constraints: ['Safe when no backend is running; a stale ownership record is removed.'],
   },
+  {
+    path: ['backup'],
+    summary: 'Take a verified live snapshot of the dataset.',
+    options: [
+      {
+        name: 'file',
+        type: 'string',
+        value: '<path>',
+        description: 'Write the snapshot here instead of backups/; an existing file is refused.',
+      },
+    ],
+    constraints: [
+      'Writes backups/backup-YYYYMMDD-HHMMSS.db inside the data directory by default and keeps every backup.',
+      'Starts a stopped backend for the snapshot and stops it again; a running backend is left running.',
+      'Prints the verified backup envelope as JSON and exits 1 on a delivered error.',
+    ],
+  },
+  {
+    path: ['restore'],
+    summary: 'Replace the dataset with a verified backup and stop the backend.',
+    positional: 'file',
+    options: [],
+    constraints: [
+      'Verifies the file before changing anything; a refused file leaves the dataset untouched.',
+      'Saves the current dataset under backups/ first, unless the data directory is new.',
+      'Stops the backend and leaves it stopped; the next open starts it again.',
+      'Prints the restore envelope as JSON and exits 1 on a delivered error.',
+    ],
+  },
 ];
 
 export const topLevelNotes: readonly string[] = [
@@ -808,6 +841,12 @@ export const manualSections: readonly ManualSection[] = [
       "Reads are free. Before a write, say what will change: which records, which fields, which links, and any deletion. Wait for the learner's agreement, then save the agreed set in one `blueprint apply` call.",
       'An explicit request authorizes its stated effects. When an effect goes beyond the request, such as a new link or a wider overwrite, name it and ask before including it. Present a material overwrite as a replacement and show the old and new value.',
       'A read token is evidence of a fresh read; agreement comes from the learner.',
+    ],
+  },
+  {
+    heading: 'Offer a backup before a large change',
+    paragraphs: [
+      'Before a large or destructive change, such as deleting a topic branch or bulk restructuring, offer to run `blueprint backup` first so the learner has a verified copy to restore.',
     ],
   },
   {

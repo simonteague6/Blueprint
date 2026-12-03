@@ -22,11 +22,17 @@ import { isBlueprintProcess } from './process-identity.js';
 const cliEntry = path.join(packageRoot, 'dist', 'cli.js');
 const START_TIMEOUT_MS = 30_000;
 
+export interface EnsuredBackend {
+  url: string;
+  /** True only when this call spawned the process that now owns the data directory. */
+  started: boolean;
+}
+
 /**
  * Ensures one backend owns the data directory and returns its URL.
  * Starts a detached backend when none is healthy, otherwise reuses the running one.
  */
-export async function ensureBackend(options: BackendTarget): Promise<string> {
+export async function ensureBackend(options: BackendTarget): Promise<EnsuredBackend> {
   const { dataDir, port, host } = options;
   mkdirSync(dataDir, { recursive: true });
 
@@ -34,7 +40,7 @@ export async function ensureBackend(options: BackendTarget): Promise<string> {
   while (Date.now() < deadline) {
     const state = await inspectOwnership(dataDir);
     const url = runningUrl(state);
-    if (url) return url;
+    if (url) return { url, started: false };
     // None or stale: our child will take over the claim.
     if (state.kind === 'none' || state.kind === 'stale') break;
     // Another start is in flight; give it a chance to become ready.
@@ -44,7 +50,7 @@ export async function ensureBackend(options: BackendTarget): Promise<string> {
   if (Date.now() >= deadline) {
     const state = await inspectOwnership(dataDir);
     const url = runningUrl(state);
-    if (url) return url;
+    if (url) return { url, started: false };
     if (state.kind === 'starting') {
       throw new Error(
         `A Blueprint process (pid ${state.owner.pid}) already owns ${dataDir} but is not responding. ` +
@@ -60,7 +66,7 @@ async function spawnDetachedBackend(
   dataDir: string,
   port: number | undefined,
   host: string | undefined,
-): Promise<string> {
+): Promise<EnsuredBackend> {
   const logFile = backendLogPath(dataDir);
   mkdirSync(path.dirname(logFile), { recursive: true });
 
@@ -95,12 +101,13 @@ async function spawnDetachedBackend(
   while (Date.now() < deadline) {
     const state = await inspectOwnership(dataDir);
     const url = runningUrl(state);
-    if (url) return url;
+    if (url) return { url, started: ownsProcess(state, child.pid) };
     if (spawnError) throw new Error(`Could not start the Blueprint backend: ${spawnError.message}`);
     if (exitCode !== undefined) {
       // A concurrent start may have won ownership while our child exited.
-      const url = runningUrl(await inspectOwnership(dataDir));
-      if (url) return url;
+      const current = await inspectOwnership(dataDir);
+      const url = runningUrl(current);
+      if (url) return { url, started: ownsProcess(current, child.pid) };
       throw new Error(
         `Blueprint backend exited during startup (code ${exitCode}).\n${logTail(logFile)}`,
       );
@@ -110,6 +117,11 @@ async function spawnDetachedBackend(
 
   stopFailedStart(child.pid);
   throw new Error(`Blueprint backend did not become ready.\n${logTail(logFile)}`);
+}
+
+/** True when the confirmed running owner is the child this call spawned. */
+function ownsProcess(state: OwnershipState, pid: number | undefined): boolean {
+  return state.kind === 'running' && state.owner.pid === pid;
 }
 
 /** The URL of a confirmed running owner, once its port is known. */

@@ -257,6 +257,38 @@ Options:
 Constraints:
   - Safe when no backend is running; a stale ownership record is removed.
 `,
+  'backup': `blueprint backup
+
+Take a verified live snapshot of the dataset.
+
+Usage: blueprint backup [--file <path>] [--data-dir <path>]
+
+Options:
+  --file <path>         Write the snapshot here instead of backups/; an existing file is refused.
+  --data-dir <path>     Store the dataset in this directory instead of the OS default.
+  -h, --help            Show this help.
+
+Constraints:
+  - Writes backups/backup-YYYYMMDD-HHMMSS.db inside the data directory by default and keeps every backup.
+  - Starts a stopped backend for the snapshot and stops it again; a running backend is left running.
+  - Prints the verified backup envelope as JSON and exits 1 on a delivered error.
+`,
+  'restore': `blueprint restore
+
+Replace the dataset with a verified backup and stop the backend.
+
+Usage: blueprint restore <file> [--data-dir <path>]
+
+Options:
+  --data-dir <path>     Store the dataset in this directory instead of the OS default.
+  -h, --help            Show this help.
+
+Constraints:
+  - Verifies the file before changing anything; a refused file leaves the dataset untouched.
+  - Saves the current dataset under backups/ first, unless the data directory is new.
+  - Stops the backend and leaves it stopped; the next open starts it again.
+  - Prints the restore envelope as JSON and exits 1 on a delivered error.
+`,
 };
 
 export const commandUsageText: Readonly<Record<string, string>> = {
@@ -276,6 +308,8 @@ export const commandUsageText: Readonly<Record<string, string>> = {
   'serve': 'Usage: blueprint serve [--data-dir <path>] [--port <number>] [--host <address>] [--foreground]',
   'mcp': 'Usage: blueprint mcp [--data-dir <path>] [--port <number>] [--host <address>]',
   'stop': 'Usage: blueprint stop [--data-dir <path>]',
+  'backup': 'Usage: blueprint backup [--file <path>] [--data-dir <path>]',
+  'restore': 'Usage: blueprint restore <file> [--data-dir <path>]',
 };
 
 export const topLevelHelp = `Blueprint {{version}}
@@ -301,6 +335,8 @@ Lifecycle:
   blueprint serve                   Start Blueprint in the background and print its URL.
   blueprint mcp                     Run the stdio MCP adapter that agent clients register.
   blueprint stop                    Stop this data directory's backend.
+  blueprint backup                  Take a verified live snapshot of the dataset.
+  blueprint restore                 Replace the dataset with a verified backup and stop the backend.
 
 Options:
   --data-dir <path>     Store the dataset in this directory instead of the OS default.

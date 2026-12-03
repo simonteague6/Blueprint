@@ -151,8 +151,9 @@ function usageFlag(option) {
   return `[--${option.name} ${option.value ?? '<value>'}]`;
 }
 
-function usage(path, options, id) {
+function usage(path, options, id, positional) {
   const parts = [`blueprint ${path.join(' ')}`];
+  if (positional) parts.push(`<${positional}>`);
   if (id) parts.push(`<${id}-id>`);
   parts.push(...options.map(usageFlag));
   return parts.join(' ');
@@ -177,7 +178,7 @@ function commandHelp(command) {
     '',
     command.summary,
     '',
-    `Usage: ${usage(command.path, options, command.id)}`,
+    `Usage: ${usage(command.path, options, command.id, command.positional)}`,
     '',
     'Options:',
     optionBlock(options),
@@ -221,7 +222,7 @@ function renderHelp() {
   const entries = commands.map((command) => [command.path.join(' '), commandHelp(command)]);
   const usageEntries = commands.map((command) => [
     command.path.join(' '),
-    `Usage: ${usage(command.path, commandOptions(command), command.id)}`,
+    `Usage: ${usage(command.path, commandOptions(command), command.id, command.positional)}`,
   ]);
   const body = entries.map(([key, text]) => `  ${quote(key)}: \`${template(text)}\`,`).join('\n');
   const usageBody = usageEntries

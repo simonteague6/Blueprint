@@ -123,6 +123,18 @@ const LIFECYCLE_COMMANDS: HelpCase[] = [
     flags: ['--data-dir'],
     constraints: ['no backend is running'],
   },
+  {
+    path: ['backup'],
+    summary: 'Take a verified live snapshot of the dataset.',
+    flags: ['--data-dir', '--file'],
+    constraints: ['backups/backup-', 'running backend is left running'],
+  },
+  {
+    path: ['restore'],
+    summary: 'Replace the dataset with a verified backup and stop the backend.',
+    flags: ['--data-dir'],
+    constraints: ['refused file leaves the dataset untouched', 'new'],
+  },
 ];
 
 const ALL_COMMANDS = [...DOMAIN_COMMANDS, ...LIFECYCLE_COMMANDS];
@@ -151,8 +163,6 @@ describe('generated CLI help', () => {
     ]) {
       expect(result.stdout).toContain(flag);
     }
-    expect(result.stdout).not.toContain('backup');
-    expect(result.stdout).not.toContain('restore');
   });
 
   it('prints a generated help entry for every command with its flags and constraints', async () => {

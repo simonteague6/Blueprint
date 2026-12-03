@@ -1,5 +1,8 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import { statSync } from 'node:fs';
+import path from 'node:path';
+import type { Dataset } from '../db/database.js';
 import type { ListCommitmentsRequest } from '../operations/commitments.js';
 import type { ListGoalsRequest } from '../operations/goals.js';
 import type { ApplyChangesRequest } from '../operations/operations.js';
@@ -9,6 +12,7 @@ import type { ListTopicsRequest } from '../operations/topics.js';
 import type { Operations } from '../operations/types.js';
 import { uiDir } from '../paths.js';
 import { StatusSchema, type Status } from '../shared/status.js';
+import { version } from '../version.js';
 
 function listTopicsRequest(url: URL): ListTopicsRequest {
   const request: ListTopicsRequest = {};
@@ -89,10 +93,96 @@ function badRequest(message: string) {
   return { error: { code: 'VALIDATION_ERROR', message } };
 }
 
-export function createApp(status: Status, operations: Operations): Hono {
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function createApp(
+  status: Status,
+  operations: Operations,
+  dataset?: Pick<Dataset, 'snapshotTo' | 'verifyRestoreCandidate'>,
+): Hono {
   const app = new Hono();
 
   app.get('/api/status', (c) => c.json(StatusSchema.parse(status)));
+
+  app.post('/api/backup', async (c) => {
+    if (!dataset) return c.json(badRequest('Backups are not available from this backend.'), 400);
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json(badRequest('The request body must be valid JSON.'), 400);
+    }
+    const requested =
+      typeof body === 'object' && body !== null && 'file' in body
+        ? (body as { file?: unknown }).file
+        : undefined;
+    if (typeof requested !== 'string' || !path.isAbsolute(requested)) {
+      return c.json(badRequest('The request body must name an absolute "file" path.'), 400);
+    }
+
+    try {
+      const file = path.resolve(requested);
+      const snapshot = await dataset.snapshotTo(file, c.req.raw.signal);
+      return c.json({
+        file,
+        bytes: snapshot.bytes,
+        dataset_id: snapshot.datasetId,
+        app_version: version,
+        schema_version: snapshot.schemaVersion,
+        verified: true,
+      });
+    } catch (error) {
+      return c.json(badRequest(errorMessage(error)), 400);
+    }
+  });
+
+  app.post('/api/restore', async (c) => {
+    if (!dataset) return c.json(badRequest('Restores are not available from this backend.'), 400);
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json(badRequest('The request body must be valid JSON.'), 400);
+    }
+    const request =
+      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+    const requested = request.file;
+    const preRestore = request.pre_restore_file ?? null;
+    if (typeof requested !== 'string' || !path.isAbsolute(requested)) {
+      return c.json(badRequest('The request body must name an absolute "file" path.'), 400);
+    }
+    if (preRestore !== null && (typeof preRestore !== 'string' || !path.isAbsolute(preRestore))) {
+      return c.json(
+        badRequest('"pre_restore_file" must be an absolute path or null when the dataset is new.'),
+        400,
+      );
+    }
+
+    try {
+      const file = path.resolve(requested);
+      const candidate = dataset.verifyRestoreCandidate(file);
+      let preRestoreFile: string | null = null;
+      if (preRestore !== null) {
+        preRestoreFile = path.resolve(preRestore);
+        await dataset.snapshotTo(preRestoreFile, c.req.raw.signal);
+      }
+      return c.json({
+        file,
+        bytes: statSync(file).size,
+        dataset_id: candidate.datasetId,
+        app_version: version,
+        schema_version: candidate.schemaVersion,
+        verified: true,
+        pre_restore_file: preRestoreFile,
+      });
+    } catch (error) {
+      return c.json(badRequest(errorMessage(error)), 400);
+    }
+  });
 
   app.get('/api/overview', (c) => c.json(operations.getOverview({})));
 

@@ -16,6 +16,10 @@ An explicit request authorizes its stated effects. When an effect goes beyond th
 
 A read token is evidence of a fresh read; agreement comes from the learner.
 
+## Offer a backup before a large change
+
+Before a large or destructive change, such as deleting a topic branch or bulk restructuring, offer to run \`blueprint backup\` first so the learner has a verified copy to restore.
+
 ## Help the learner finish a goal before you save it
 
 Goals follow SMART: specific, measurable, achievable, relevant, and time-bound through the target timeframe. Help the learner complete all five components in conversation. Ask focused questions, propose wording they can edit, and confirm the complete goal.

@@ -53,6 +53,8 @@ describe('blueprint --skill', () => {
     expect(manual).toContain('Save a goal only when all five components are present and agreed.');
     expect(manual).toContain('## Deleting a record takes explicit consent');
     expect(manual).toContain('keeps the commitments');
+    expect(manual).toContain('## Offer a backup before a large change');
+    expect(manual).toContain('offer to run `blueprint backup` first');
     expect(manual).toContain('## Read coarse, then deep');
     expect(manual).toContain('Record a proficiency only from an explicit self-report.');
     expect(manual).toContain(
