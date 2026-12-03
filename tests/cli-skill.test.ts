@@ -120,6 +120,11 @@ describe('blueprint --skill', () => {
     expect(section).toContain('Corrections edit the chunk before it applies');
     expect(section).toContain('a refusal rejects the whole chunk and saves nothing');
     expect(section).toContain(
+      'fix the flagged change in conversation and resubmit the corrected chunk',
+    );
+    expect(section).not.toContain('backlog');
+    expect(section.match(/help me set this up/g)).toHaveLength(1);
+    expect(section).toContain(
       "Independent creations use an empty `read_tokens` list, except career direction, which presents the opening overview's read token.",
     );
     expect(section).toContain(
