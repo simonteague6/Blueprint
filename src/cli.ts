@@ -2,123 +2,59 @@
 import { isIP } from 'node:net';
 import { parseArgs } from 'node:util';
 import { runBackupCommand } from './backup/command.js';
+import { runDomainCommand } from './cli/commands.js';
+import { RefusalError, messageOf, UsageError } from './cli/errors.js';
+import { helpText, topLevelHelp } from './cli/help.js';
 import { ensureBackend, stopBackend } from './daemon/lifecycle.js';
-import { runRestoreCommand } from './restore/command.js';
-import { backendLogPath } from './daemon/ownership.js';
 import { resolveDataDir } from './data-dir.js';
+import { commandUsageText } from './generated/help.js';
+import { AGENT_MANUAL } from './generated/agent-manual.js';
 import { runMcpAdapter } from './mcp/adapter.js';
-import { DEFAULT_PORT } from './server/config.js';
+import { runRestoreCommand } from './restore/command.js';
 import { CommandError } from './shared/backend-request.js';
 import type { BackendTarget } from './shared/backend-target.js';
 import { SQLITE_LOAD_ERROR_NAME } from './shared/error-names.js';
-import { version } from './version.js';
+import { version, withVersion } from './version.js';
 
-const HELP = `Blueprint ${version}
-
-Usage: blueprint <command> [options]
-
-Commands:
-  serve                 Start Blueprint in the background and print its URL
-  mcp                   Run the stdio MCP adapter that agent clients register
-  stop                  Stop this data directory's backend
-  backup                Take a verified live snapshot of the dataset
-  restore <file>        Replace the dataset with a verified backup and stop the backend
-
-Options:
-  --data-dir <path>     Store the dataset in this directory instead of the OS default
-  --file <path>         With backup, write the snapshot here instead of backups/ (must not exist)
-  --port <number>       Loopback port (default ${DEFAULT_PORT}; explicit ports must be free)
-  --host <address>      Loopback address to bind (default 127.0.0.1).
-                        Container-only: 0.0.0.0 binds every interface and warns.
-  --foreground          With serve, stay attached to the terminal (containers, debugging)
-  -h, --help            Show this help
-  -v, --version         Print the package version
-
-The backend detaches and keeps running until "blueprint stop".
-Logs: ${backendLogPath('<data-dir>')}
-Blueprint never registers itself to start at login.
-`;
-
-// Static per-command help for these two lifecycle commands. Generated help from the
-// operations table, including the agent manual line, is deferred to CLI spec #88.
-const BACKUP_HELP = `Usage: blueprint backup [--data-dir <path>] [--file <path>]
-
-Take a verified live snapshot of the dataset.
-
-Options:
-  --data-dir <path>     Store the dataset in this directory instead of the OS default
-  --file <path>         Write the snapshot here instead of backups/ (must not exist)
-
-The backend starts if needed and stops again before the command exits.
-Success prints the backup envelope as JSON and exits 0; a delivered error prints JSON and exits 1.
-`;
-
-const RESTORE_HELP = `Usage: blueprint restore <file> [--data-dir <path>]
-
-Replace the dataset with a verified backup and stop the backend.
-
-Options:
-  --data-dir <path>     Store the dataset in this directory instead of the OS default
-
-The file is verified before anything changes, and a refused file leaves the dataset untouched.
-The current dataset is saved under backups/ first, and the backend is stopped afterwards.
-Success prints the restore envelope as JSON and exits 0; a delivered error prints JSON and exits 1.
-`;
-
-const COMMAND_HELP: Record<string, string> = { backup: BACKUP_HELP, restore: RESTORE_HELP };
+interface GlobalOptions {
+  'data-dir'?: string;
+  port?: string;
+  host?: string;
+  foreground?: boolean;
+  help?: boolean;
+  version?: boolean;
+  skill?: boolean;
+}
 
 async function main(): Promise<void> {
-  let values: {
-    'data-dir'?: string;
-    file?: string;
-    port?: string;
-    host?: string;
-    foreground?: boolean;
-    help?: boolean;
-    version?: boolean;
-  };
-  let positionals: string[];
-  try {
-    ({ values, positionals } = parseArgs({
-      allowPositionals: true,
-      options: {
-        'data-dir': { type: 'string' },
-        file: { type: 'string' },
-        port: { type: 'string' },
-        host: { type: 'string' },
-        foreground: { type: 'boolean' },
-        help: { type: 'boolean', short: 'h' },
-        version: { type: 'boolean', short: 'v' },
-      },
-    }));
-  } catch (error) {
-    const command = process.argv[2];
-    if (command === 'backup' || command === 'restore') {
-      printCommandError(error);
-      return;
-    }
-    throw error;
-  }
+  const { options, rest } = parseGlobalOptions(process.argv.slice(2));
 
-  if (values.version) {
+  if (options.version) {
     console.log(version);
     return;
   }
 
-  const command = positionals[0];
-  if (values.help) {
-    console.log((command && COMMAND_HELP[command]) || HELP);
+  if (options.skill) {
+    process.stdout.write(withVersion(AGENT_MANUAL));
     return;
   }
+
+  const command = rest[0];
   if (!command || command === 'help') {
-    console.log(HELP);
+    console.log(topLevelHelp);
+    return;
+  }
+
+  if (options.help) {
+    console.log(helpText(rest));
     return;
   }
 
   if (command === 'serve' || command === '__serve') {
-    const target = backendTarget(values);
+    expectNoExtraArgs(command, rest);
+    const target = backendTarget(options);
 
-    if (command === '__serve' || values.foreground) {
+    if (command === '__serve' || options.foreground) {
       // Lazy so the stdio MCP adapter never loads the backend's SQLite stack.
       const { runServer } = await import('./server/run.js');
       await runServer(target);
@@ -131,12 +67,14 @@ async function main(): Promise<void> {
   }
 
   if (command === 'mcp') {
-    await runMcpAdapter(backendTarget(values));
+    expectNoExtraArgs(command, rest);
+    await runMcpAdapter(backendTarget(options));
     return;
   }
 
   if (command === 'stop') {
-    const dataDir = resolveDataDir(values['data-dir']);
+    expectNoExtraArgs(command, rest);
+    const dataDir = resolveDataDir(options['data-dir']);
     const result = await stopBackend({ dataDir });
     if (result.stopped) {
       const where = result.url ? ` at ${result.url}` : '';
@@ -154,10 +92,11 @@ async function main(): Promise<void> {
   }
 
   if (command === 'backup') {
+    const parsed = parseBackupArgs(rest.slice(1));
     try {
       const envelope = await runBackupCommand({
-        target: backendTarget(values),
-        file: values.file,
+        target: backendTarget(options),
+        file: parsed.values.file,
       });
       console.log(JSON.stringify(envelope));
     } catch (error) {
@@ -167,13 +106,12 @@ async function main(): Promise<void> {
   }
 
   if (command === 'restore') {
-    const file = positionals[1];
-    if (!file) {
-      printCommandError(new Error('blueprint restore requires a file path.'));
-      return;
-    }
+    const parsed = parseRestoreArgs(rest.slice(1));
     try {
-      const envelope = await runRestoreCommand({ target: backendTarget(values), file });
+      const envelope = await runRestoreCommand({
+        target: backendTarget(options),
+        file: parsed.positionals[0]!,
+      });
       console.log(JSON.stringify(envelope));
     } catch (error) {
       printCommandError(error);
@@ -181,31 +119,130 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.error(`Unknown command "${command}".\n\n${HELP}`);
-  process.exitCode = 1;
+  process.exitCode = await runDomainCommand(rest, backendTarget(options));
 }
 
+/** Backup and restore print delivered errors as JSON, unlike domain command refusals. */
 function printCommandError(error: unknown): void {
   console.log(
     JSON.stringify({
       error: {
         code: error instanceof CommandError ? error.code : 'VALIDATION_ERROR',
-        message: error instanceof Error ? error.message : String(error),
+        message: messageOf(error),
       },
     }),
   );
   process.exitCode = 1;
 }
 
-function backendTarget(values: {
-  'data-dir'?: string;
-  port?: string;
-  host?: string;
-}): BackendTarget {
+function parseBackupArgs(args: readonly string[]): {
+  values: { file?: string };
+  positionals: string[];
+} {
+  try {
+    const parsed = parseArgs({
+      args: [...args],
+      allowPositionals: true,
+      strict: true,
+      options: { file: { type: 'string' } },
+    });
+    if (parsed.positionals.length > 0) {
+      throw new UsageError(
+        `backup takes a snapshot of the data directory and no positional arguments.`,
+      );
+    }
+    return parsed;
+  } catch (error) {
+    throw usageWithHelp(error, 'backup');
+  }
+}
+
+function parseRestoreArgs(args: readonly string[]): { positionals: string[] } {
+  try {
+    const parsed = parseArgs({
+      args: [...args],
+      allowPositionals: true,
+      strict: true,
+      options: {},
+    });
+    if (parsed.positionals.length !== 1) {
+      throw new UsageError('restore needs one file path.');
+    }
+    return parsed;
+  } catch (error) {
+    throw usageWithHelp(error, 'restore');
+  }
+}
+
+function usageWithHelp(error: unknown, command: 'backup' | 'restore'): UsageError {
+  if (error instanceof UsageError) {
+    return new UsageError(`${error.message}\n\n${commandUsageText[command]}`);
+  }
+  return new UsageError(`${messageOf(error)}\n\n${commandUsageText[command]}`);
+}
+
+/** Pulls the binary-wide options out of argv so command parsers see only their own flags. */
+function parseGlobalOptions(argv: readonly string[]): {
+  options: GlobalOptions;
+  rest: string[];
+} {
+  const options: GlobalOptions = {};
+  const rest: string[] = [];
+
+  for (let index = 0; index < argv.length; index++) {
+    const token = argv[index]!;
+    if (token === '--') {
+      rest.push(...argv.slice(index + 1));
+      break;
+    }
+    if (token === '-h') {
+      options.help = true;
+      continue;
+    }
+    if (token === '-v') {
+      options.version = true;
+      continue;
+    }
+    if (!token.startsWith('--')) {
+      rest.push(token);
+      continue;
+    }
+
+    const equals = token.indexOf('=');
+    const name = equals === -1 ? token.slice(2) : token.slice(2, equals);
+    const inline = equals === -1 ? undefined : token.slice(equals + 1);
+
+    if (name === 'help' || name === 'version' || name === 'foreground' || name === 'skill') {
+      if (inline !== undefined) throw new UsageError(`--${name} does not take a value.`);
+      if (name === 'help') options.help = true;
+      else if (name === 'version') options.version = true;
+      else if (name === 'skill') options.skill = true;
+      else options.foreground = true;
+      continue;
+    }
+
+    if (name === 'data-dir' || name === 'port' || name === 'host') {
+      const value = inline ?? argv[++index];
+      if (value === undefined) throw new UsageError(`--${name} needs a value.`);
+      options[name] = value;
+      continue;
+    }
+
+    rest.push(token);
+  }
+
+  return { options, rest };
+}
+
+function expectNoExtraArgs(command: string, rest: readonly string[]): void {
+  if (rest.length > 1) throw new UsageError(`${command} takes no additional arguments.`);
+}
+
+function backendTarget(options: GlobalOptions): BackendTarget {
   return {
-    dataDir: resolveDataDir(values['data-dir']),
-    port: parsePort(values.port),
-    host: parseHost(values.host),
+    dataDir: resolveDataDir(options['data-dir']),
+    port: parsePort(options.port),
+    host: parseHost(options.host),
   };
 }
 
@@ -213,7 +250,7 @@ function parsePort(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const port = Number(value);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
-    throw new Error(`--port must be an integer between 0 and 65535, got "${value}"`);
+    throw new UsageError(`--port must be an integer between 0 and 65535, got "${value}"`);
   }
   return port;
 }
@@ -221,7 +258,7 @@ function parsePort(value: string | undefined): number | undefined {
 function parseHost(value: string | undefined): string | undefined {
   const host = value?.trim();
   if (value !== undefined && !host) {
-    throw new Error('--host must name an interface to bind, for example 127.0.0.1');
+    throw new UsageError('--host must name an interface to bind, for example 127.0.0.1');
   }
   if (host === undefined) return undefined;
   if (host === '0.0.0.0') {
@@ -231,12 +268,23 @@ function parseHost(value: string | undefined): string | undefined {
     return host;
   }
   if (isIP(host) === 4 && host.startsWith('127.')) return host;
-  throw new Error(
+  throw new UsageError(
     `--host only accepts a loopback address (127.0.0.0/8) or the container wildcard 0.0.0.0, got "${host}"`,
   );
 }
 
 main().catch((error: unknown) => {
+  if (error instanceof UsageError) {
+    console.error(withVersion(error.message));
+    console.error('Run "blueprint --help" for the command list.');
+    process.exitCode = 2;
+    return;
+  }
+  if (error instanceof RefusalError) {
+    console.error(error.message);
+    process.exitCode = 1;
+    return;
+  }
   // Matched by name so the SQLite-owned module stays out of the MCP adapter's import graph.
   if (error instanceof Error && error.name === SQLITE_LOAD_ERROR_NAME) {
     console.error(error.message);

@@ -245,7 +245,7 @@ describe('blueprint restore', () => {
   it('lists restore in top-level help', async () => {
     const result = await runCli(['--help']);
     expect(result.code, result.output).toBe(0);
-    expect(result.stdout).toContain('restore <file>');
+    expect(result.stdout).toContain('blueprint restore');
   });
 
   it('prints restore help with its own usage, flags, and constraints', async () => {
@@ -259,10 +259,12 @@ describe('blueprint restore', () => {
     expect(result.stdout).not.toContain('Usage: blueprint <command>');
   });
 
-  it('requires a file path and reports the argument error as JSON', async () => {
+  it('requires a file path as a usage error', async () => {
     const result = await runCli(['restore']);
-    const error = errorEnvelope(result);
-    expect(error.message).toMatch(/file/i);
+    expect(result.code, result.output).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(/file/i);
+    expect(result.stderr).toContain('Usage: blueprint restore <file>');
   });
 
   it('emits the error code delivered by the backend envelope', async () => {

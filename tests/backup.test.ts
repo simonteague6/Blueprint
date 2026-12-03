@@ -283,17 +283,18 @@ describe('blueprint backup', () => {
     expect((await served.fetch('/api/overview')).status).toBe(200);
   });
 
-  it('delivers argument errors as JSON on stdout', async () => {
+  it('reports a missing --file value as a usage error', async () => {
     const result = await runCli(['backup', '--file']);
-    const error = errorEnvelope(result);
-    expect(error.message).toMatch(/argument/i);
+    expect(result.code, result.output).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(/argument/i);
+    expect(result.stderr).toContain('Usage: blueprint backup');
   });
 
   it('lists backup in top-level help', async () => {
     const result = await runCli(['--help']);
     expect(result.code, result.output).toBe(0);
-    expect(result.stdout).toContain('backup');
-    expect(result.stdout).toContain('--file <path>');
+    expect(result.stdout).toContain('blueprint backup');
   });
 
   it('prints backup help with its own usage, flags, and constraints', async () => {
