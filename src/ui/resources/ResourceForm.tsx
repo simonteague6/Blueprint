@@ -5,6 +5,7 @@ import {
   RESOURCE_URL_MAX,
 } from '../../operations/limits.js';
 import { messageOf } from '../message.js';
+import { EditorForm } from '../EditorForm.js';
 import type { ResourceFields } from './resources.js';
 
 const FIELDS: ReadonlyArray<{ key: keyof ResourceFields; label: string; max: number }> = [
@@ -58,20 +59,17 @@ export function ResourceForm({ initial, onSave, onCancel }: ResourceFormProps) {
   }
 
   return (
-    <form
-      className="resource-form"
+    <EditorForm
+      title={initial === undefined ? 'Add resource' : 'Edit resource'}
       onSubmit={submit}
-      noValidate
-      aria-labelledby={`${prefix}-heading`}
+      onCancel={onCancel}
+      busy={busy}
     >
-      <h2 className="resource-form-title" id={`${prefix}-heading`}>
-        {initial === undefined ? 'Add resource' : 'Edit resource'}
-      </h2>
       {FIELDS.map(({ key, label, max }) => {
         const id = `${prefix}-${key}`;
         const length = values[key].length;
         return (
-          <div className="resource-field" key={key}>
+          <div className="editor-field" key={key}>
             <div className="resource-field-head">
               <label htmlFor={id}>{label}</label>
               {length >= max - 20 ? (
@@ -80,13 +78,25 @@ export function ResourceForm({ initial, onSave, onCancel }: ResourceFormProps) {
                 </span>
               ) : null}
             </div>
-            <input
-              id={id}
-              name={key}
-              value={values[key]}
-              maxLength={max}
-              onChange={(event) => setValues({ ...values, [key]: event.target.value })}
-            />
+            {key === 'note' ? (
+              <textarea
+                id={id}
+                name={key}
+                rows={3}
+                value={values[key]}
+                maxLength={max}
+                onChange={(event) => setValues({ ...values, [key]: event.target.value })}
+              />
+            ) : (
+              <input
+                inputMode={key === 'url' ? 'url' : 'text'}
+                id={id}
+                name={key}
+                value={values[key]}
+                maxLength={max}
+                onChange={(event) => setValues({ ...values, [key]: event.target.value })}
+              />
+            )}
           </div>
         );
       })}
@@ -96,15 +106,6 @@ export function ResourceForm({ initial, onSave, onCancel }: ResourceFormProps) {
           {refusal}
         </p>
       )}
-
-      <div className="resource-form-actions">
-        <button type="submit" className="resource-save" disabled={busy}>
-          Save
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </EditorForm>
   );
 }

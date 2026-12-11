@@ -284,20 +284,21 @@ describe('Roadmap notices', () => {
     expect(await planned.locator('.notice').getByRole('button', { name: 'Start' }).count()).toBe(0);
   });
 
-  it('Drop removes a current card and its not-started notice', async () => {
+  it('Drop updates the current card and clears its not-started notice', async () => {
     await openRoadmap();
 
     await notice('Drop Current', 'Semester One').getByRole('button', { name: 'Drop' }).click();
-    await card('Drop Current').waitFor({ state: 'detached' });
-    expect(await app.page.getByText('Drop Current').count()).toBe(0);
+    await card('Drop Current').locator('.state', { hasText: 'Dropped' }).waitFor();
+    expect(await notice('Drop Current', 'Semester One').count()).toBe(0);
   });
 
-  it('Drop removes an ended leftover card', async () => {
+  it('Drop clears the leftover notice in an expanded ended period', async () => {
     await openRoadmap();
     await expandEnded();
 
     await notice('Drop Ended', 'Ended One').getByRole('button', { name: 'Drop' }).click();
-    await card('Drop Ended').waitFor({ state: 'detached' });
+    await card('Drop Ended').locator('.state', { hasText: 'Dropped' }).waitFor();
+    expect(await notice('Drop Ended', 'Ended One').count()).toBe(0);
   });
 
   it('Periods opens the drawer directly in placement editing', async () => {
@@ -375,7 +376,8 @@ describe('Roadmap notices', () => {
       .getByRole('button', { name: 'Completed' })
       .click();
 
-    await ended.waitFor({ state: 'detached' });
+    await ended.locator('.state', { hasText: 'Completed' }).waitFor();
+    expect(await ended.locator('.notice').count()).toBe(0);
     await drawer().getByRole('button', { name: 'Close Complete Ended' }).click();
   });
 

@@ -72,9 +72,7 @@ function fillFields(values: Partial<GoalFields>) {
   }
 }
 
-function addGoal(title = '') {
-  const input = screen.getByLabelText('New goal');
-  if (title !== '') fireEvent.change(input, { target: { value: title } });
+function addGoal() {
   fireEvent.click(screen.getByRole('button', { name: 'Add goal' }));
 }
 
@@ -334,12 +332,12 @@ describe('goals screen', () => {
     render(<GoalsScreen client={client} />);
 
     expect(await screen.findByText('No goals yet')).toBeTruthy();
-    expect(screen.getByLabelText('New goal')).toBeTruthy();
+    expect(screen.queryByLabelText('Title')).toBeNull();
     expect(screen.getByRole('button', { name: 'Add goal' })).toBeTruthy();
     expect(client.calls[0]).toEqual({ method: 'listGoals', request: {} });
   });
 
-  it('opens a blank create form from the New goal row with labels only', async () => {
+  it('opens a blank create dialog with labels only', async () => {
     const client = createFakeGoalsClient([backendGoal]);
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
@@ -357,14 +355,18 @@ describe('goals screen', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
   });
 
-  it('opens the create form with the title typed in the New goal row', async () => {
+  it('keeps the expanded sheet in place while adding a goal and discards on Escape', async () => {
     const client = createFakeGoalsClient([backendGoal]);
     render(<GoalsScreen client={client} />);
     await screen.findByText('Ship the backend');
 
-    addGoal('  Learn to sail  ');
-
-    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Learn to sail');
+    addGoal();
+    expect(screen.getByRole('dialog', { name: 'Add goal' })).toBeTruthy();
+    fillFields({ title: 'Learn to sail' });
+    fireEvent.keyDown(screen.getByLabelText('Title'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(goalToggle('Ship the backend').getAttribute('aria-expanded')).toBe('true');
+    expect(client.goals).toHaveLength(1);
   });
 
   it('opens the shared edit form prefilled from the expanded sheet', async () => {

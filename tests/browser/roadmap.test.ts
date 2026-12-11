@@ -369,20 +369,14 @@ describe('Roadmap periods', () => {
       .getByRole('button', { name: 'Completed' })
       .click();
 
-    await app.page.waitForFunction(
-      () =>
-        ![...document.querySelectorAll('.rcard')].some((el) =>
-          el.textContent?.includes('Shared Reading'),
-        ),
-    );
+    const states = card('Shared Reading').locator('.state');
+    await expect.poll(() => states.allTextContents()).toEqual(['Completed', 'Completed']);
 
     await drawer()
       .getByRole('group', { name: 'State' })
       .getByRole('button', { name: 'Active' })
       .click();
-    // The post-write read rerun briefly blanks the board, so poll for the
-    // settled count instead of sampling once.
-    await expect.poll(() => card('Shared Reading').count()).toBe(2);
+    await expect.poll(() => states.allTextContents()).toEqual(['Active', 'Active']);
 
     await drawer().getByRole('button', { name: 'Close Shared Reading' }).click();
     await drawer().waitFor({ state: 'detached' });

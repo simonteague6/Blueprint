@@ -1,16 +1,25 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ListTree, Network, Plus, Search } from 'lucide-react';
 import type { TopicSummary } from '../../operations/types.js';
 import { KnowledgeGraph } from './KnowledgeGraph.js';
 import { ProficiencyPill } from './ProficiencyPill.js';
 import { TopicEditor } from './TopicEditor.js';
+import { TopicForm } from './TopicForm.js';
 import { messageOf, type TopicStore } from './topics.js';
 import { useTopics } from './useTopics.js';
 import './knowledge.css';
 
-export function KnowledgeScreen({ store }: { store: TopicStore }) {
+interface KnowledgeScreenProps {
+  store: TopicStore;
+  onSelectCommitment?: (id: string) => void;
+}
+
+export function KnowledgeScreen({ store, onSelectCommitment }: KnowledgeScreenProps) {
   const state = useTopics(store);
-  const [addError, setAddError] = useState<string>();
-  const [newName, setNewName] = useState('');
+  const [adding, setAdding] = useState(false);
+  const outline = useRef<HTMLUListElement>(null);
+  const initial = useRef(true);
+  const [query, setQuery] = useState('');
   const [view, setView] = useState<'outline' | 'graph'>('outline');
   const [hideUnreported, setHideUnreported] = useState(false);
   const [moveError, setMoveError] = useState<string>();
@@ -19,6 +28,18 @@ export function KnowledgeScreen({ store }: { store: TopicStore }) {
   useEffect(() => {
     void store.load();
   }, [store]);
+
+  useEffect(() => {
+    if (!state.tree || view !== 'outline' || !initial.current) return;
+    initial.current = false;
+    const linked = new URLSearchParams(location.search).get('topic');
+    const id = linked && state.tree.byId.has(linked) ? linked : state.tree.roots[0]?.id;
+    if (id) void store.openTopic(id);
+  }, [state.tree, view, store]);
+
+  useEffect(() => {
+    outline.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [state.open?.id, query, view]);
 
   async function moveTo(targetId: string | null) {
     const sourceId = dragSource.current;
@@ -35,83 +56,94 @@ export function KnowledgeScreen({ store }: { store: TopicStore }) {
     }
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const name = newName.trim();
-    if (name === '') return;
-    try {
-      const result = await store.addRoot(name);
-      if (!result.applied) {
-        setAddError(result.errors[0]?.message ?? 'Could not add the topic.');
-        return;
-      }
-      setNewName('');
-      setAddError(undefined);
-    } catch (cause) {
-      setAddError(messageOf(cause));
-    }
+  const roots = state.tree?.roots ?? [];
+  function matching(text: string) {
+    const term = text.trim().toLowerCase();
+    return term
+      ? store.allSummaries().filter((topic) => topic.name.toLowerCase().includes(term))
+      : roots;
+  }
+  const matches = matching(query);
+  function searchTopics(text: string) {
+    setQuery(text);
+    if (!text.trim() && state.open) return;
+    const results = matching(text);
+    if (!results.length) store.closeTopic();
+    else if (!results.some((topic) => topic.id === state.open?.id))
+      void store.openTopic(results[0].id);
   }
 
-  const roots = state.tree?.roots ?? [];
-
   return (
-    <section className={`knowledge${state.open ? ' editing' : ''}`} aria-label="Knowledge">
-      <div className="knowledge-main">
-        <h1>Knowledge</h1>
-
-        <div className="knowledge-toolbar">
-          <div className="knowledge-views" role="group" aria-label="View">
-            <button
-              type="button"
-              aria-pressed={view === 'outline'}
-              onClick={() => {
-                setView('outline');
-                store.closeTopic();
-              }}
-            >
-              Outline
-            </button>
-            <button
-              type="button"
-              aria-pressed={view === 'graph'}
-              onClick={() => {
-                setView('graph');
-                store.closeTopic();
-              }}
-            >
-              Graph
-            </button>
-          </div>
-
-          {view === 'graph' ? (
-            <label className="graph-toggle">
-              <input
-                type="checkbox"
-                checked={hideUnreported}
-                onChange={(event) => setHideUnreported(event.target.checked)}
-              />
-              Hide unreported
-            </label>
-          ) : null}
+    <section className="knowledge collection" aria-label="Knowledge">
+      <header className="knowledge-toolbar">
+        <h1>
+          Knowledge <span>{state.tree?.byId.size ?? 0}</span>
+        </h1>
+        <div className="knowledge-views segmented" role="group" aria-label="View">
+          <button
+            type="button"
+            aria-pressed={view === 'outline'}
+            onClick={() => {
+              setView('outline');
+              if (!state.open && matches[0]) void store.openTopic(matches[0].id);
+            }}
+          >
+            <ListTree size={16} aria-hidden="true" />
+            Outline
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === 'graph'}
+            onClick={() => {
+              setView('graph');
+              store.closeTopic();
+            }}
+          >
+            <Network size={16} aria-hidden="true" />
+            Graph
+          </button>
         </div>
 
-        {view === 'outline' ? (
-          <>
-            <form className="field-row" onSubmit={submit}>
-              <label htmlFor="new-topic">New topic</label>
-              <input
-                id="new-topic"
-                value={newName}
-                onChange={(event) => setNewName(event.target.value)}
-              />
-              <button type="submit">Add topic</button>
-            </form>
+        {view === 'graph' ? (
+          <label className="graph-toggle">
+            <input
+              type="checkbox"
+              checked={hideUnreported}
+              onChange={(event) => setHideUnreported(event.target.checked)}
+            />
+            Hide unreported
+          </label>
+        ) : null}
+        <button type="button" className="primary-action" onClick={() => setAdding(true)}>
+          <Plus size={16} aria-hidden="true" />
+          Add topic
+        </button>
+      </header>
+      {adding && (
+        <TopicForm
+          store={store}
+          onCancel={() => setAdding(false)}
+          onCreated={(id) => {
+            setAdding(false);
+            setQuery('');
+            void store.openTopic(id);
+          }}
+        />
+      )}
 
-            {addError ? (
-              <p className="knowledge-error" role="alert">
-                {addError}
-              </p>
-            ) : null}
+      <div className={view === 'graph' ? 'topic-map' : 'library'}>
+        {view === 'outline' ? (
+          <div className="library-browser">
+            <label className="search-box">
+              <Search size={17} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search topics"
+                placeholder="Search topics"
+                value={query}
+                onChange={(event) => searchTopics(event.target.value)}
+              />
+            </label>
             {state.status === 'error' && state.error ? (
               <p className="knowledge-error" role="alert">
                 Could not load topics: {state.error}
@@ -125,36 +157,62 @@ export function KnowledgeScreen({ store }: { store: TopicStore }) {
 
             {state.tree === undefined ? null : roots.length === 0 ? (
               <p className="knowledge-empty">No topics yet.</p>
+            ) : !matches.length ? (
+              <p role="status" className="knowledge-empty">
+                No topics match your search.
+              </p>
             ) : (
-              <ul className="outline">
-                {roots.map((topic) => (
-                  <TopicLine
-                    key={topic.id}
-                    topic={topic}
-                    expanded={state.expanded}
-                    childrenOf={store.childrenOf}
-                    onToggle={(item) => store.toggleExpanded(item.id)}
-                    onSelect={(item) => void store.openTopic(item.id)}
-                    onDragStart={(id) => {
-                      dragSource.current = id;
-                    }}
-                    onDrop={(targetId) => void moveTo(targetId)}
-                  />
-                ))}
+              <ul className="outline library-list" ref={outline} aria-label="Topics">
+                {query.trim()
+                  ? matches.map((topic) => (
+                      <li key={topic.id}>
+                        <button
+                          type="button"
+                          className="trow topic-result"
+                          aria-current={topic.id === state.open?.id || undefined}
+                          onClick={() => void store.openTopic(topic.id)}
+                        >
+                          <span>{topic.path}</span>
+                          <ProficiencyPill proficiency={topic.proficiency} />
+                        </button>
+                      </li>
+                    ))
+                  : roots.map((topic) => (
+                      <TopicLine
+                        key={topic.id}
+                        topic={topic}
+                        expanded={state.expanded}
+                        selectedId={state.open?.id}
+                        childrenOf={store.childrenOf}
+                        onToggle={(item) => store.toggleExpanded(item.id)}
+                        onSelect={(item) => void store.openTopic(item.id)}
+                        onDragStart={(id) => {
+                          dragSource.current = id;
+                        }}
+                        onDrop={(targetId) => void moveTo(targetId)}
+                      />
+                    ))}
               </ul>
             )}
-          </>
+          </div>
         ) : (
           <KnowledgeGraph store={store} hideUnreported={hideUnreported} />
         )}
+        {state.open ? (
+          <TopicEditor
+            key={state.open.id}
+            store={store}
+            onSelectCommitment={onSelectCommitment}
+            onClose={() => store.closeTopic()}
+          />
+        ) : null}
       </div>
-
-      {state.open ? <TopicEditor store={store} onClose={() => store.closeTopic()} /> : null}
     </section>
   );
 }
 
 interface TopicLineProps {
+  selectedId?: string;
   topic: TopicSummary;
   expanded: ReadonlySet<string>;
   childrenOf: (id: string) => TopicSummary[];
@@ -165,6 +223,7 @@ interface TopicLineProps {
 }
 
 function TopicLine({
+  selectedId,
   topic,
   expanded,
   childrenOf,
@@ -206,7 +265,12 @@ function TopicLine({
         ) : (
           <span className="caret-spacer" aria-hidden="true" />
         )}
-        <button type="button" className="tname" onClick={() => onSelect(topic)}>
+        <button
+          type="button"
+          className="tname"
+          aria-current={topic.id === selectedId || undefined}
+          onClick={() => onSelect(topic)}
+        >
           {topic.name}
         </button>
         <ProficiencyPill proficiency={topic.proficiency} />
@@ -218,6 +282,7 @@ function TopicLine({
             <TopicLine
               key={child.id}
               topic={child}
+              selectedId={selectedId}
               expanded={expanded}
               childrenOf={childrenOf}
               onToggle={onToggle}

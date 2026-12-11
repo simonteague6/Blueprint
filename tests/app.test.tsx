@@ -171,6 +171,7 @@ function mockResources() {
 
 describe('app shell', () => {
   it('renders five tabs over five routes with none of the old top-level views', () => {
+    mockHome();
     render(<App />);
 
     const nav = screen.getByRole('navigation', { name: 'Main' });
@@ -206,12 +207,14 @@ describe('app shell', () => {
   });
 
   it('names the app and view in the browser title on every route', async () => {
+    mockHome();
     window.history.pushState({}, '', '/');
     render(<App />);
     expect(document.title).toBe('Home · Blueprint');
     cleanup();
 
     window.history.pushState({}, '', '/roadmap');
+    globalThis.fetch = (async () => jsonResponse(EMPTY_LIST)) as typeof fetch;
     render(<App />);
     expect(document.title).toBe('Roadmap · Blueprint');
     cleanup();
@@ -226,14 +229,14 @@ describe('app shell', () => {
     window.history.pushState({}, '', '/knowledge');
     mockKnowledge();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Knowledge' });
+    await screen.findByRole('heading', { name: /^Knowledge/ });
     expect(document.title).toBe('Knowledge · Blueprint');
     cleanup();
 
     window.history.pushState({}, '', '/goals');
     mockGoals();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Goals' });
+    await screen.findByRole('heading', { name: /^Goals/ });
     expect(document.title).toBe('Goals · Blueprint');
   });
 
@@ -258,7 +261,8 @@ describe('app shell', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Roadmap' })).toBeTruthy();
-    expect(await screen.findByText(/No period decided/)).toBeTruthy();
+    expect(await screen.findByText('No periods in this window')).toBeTruthy();
+    expect(screen.queryByText(/No period decided/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Roadmap' }).getAttribute('aria-current')).toBe('page');
   });
 
@@ -268,8 +272,8 @@ describe('app shell', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Knowledge' })).toBeTruthy();
-    expect(await screen.findByText('Python')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Knowledge 1' })).toBeTruthy();
+    expect(await screen.findByText('Python', { selector: '.tname' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Knowledge' }).getAttribute('aria-current')).toBe(
       'page',
     );
@@ -281,7 +285,7 @@ describe('app shell', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Goals' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Goals 1' })).toBeTruthy();
     expect(await screen.findByText('Ship the backend')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Goals' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBeNull();
@@ -302,8 +306,10 @@ describe('app shell', () => {
   });
 
   it('navigates between routes from the tab row without leaving the app', () => {
+    mockHome();
     render(<App />);
 
+    globalThis.fetch = (async () => jsonResponse(EMPTY_LIST)) as typeof fetch;
     fireEvent.click(screen.getByRole('link', { name: 'Roadmap' }));
 
     expect(window.location.pathname).toBe('/roadmap');

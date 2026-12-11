@@ -1,116 +1,153 @@
-.knowledge-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.knowledge-views {
-  display: flex;
-  gap: 2px;
-}
-
-.knowledge-views button {
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--muted);
-}
-
-.knowledge-views button:hover {
-  color: var(--text);
-}
-
-.knowledge-views button[aria-pressed='true'] {
-  background: var(--pill-bg);
-  color: var(--text);
-  font-weight: 500;
-}
-
-.knowledge:has(.knowledge-graph) {
-  max-width: 960px;
-}
-
 .knowledge-graph {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  min-height: 0;
   min-width: 0;
-}
-
-.graph-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.graph-toggle input {
-  accent-color: var(--accent);
-}
-
-.graph-scroll {
-  overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
+  overflow: hidden;
+}
+
+.graph-controls {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  padding: 8px;
+  gap: 2px;
+}
+
+.graph-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.graph-search input {
+  min-width: 0;
+  width: 160px;
+  height: 36px;
+  padding: 0;
+  font-size: 14px;
+  border: 0;
+  background: transparent;
+}
+
+.graph-controls button {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+
+.graph-controls button:hover:not(:disabled) {
+  background: var(--raised);
+}
+.graph-controls button:disabled {
+  color: var(--muted);
 }
 
 .graph-canvas {
   display: block;
-  max-width: none;
-  margin: 0 auto;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
 }
 
-/* Beats the UA `svg:not(:root)` rule so a node dragged past the viewBox is not
-   clipped mid-drag; the card still clips at its edges. */
-svg.graph-canvas {
-  overflow: visible;
+.graph-canvas:active,
+.graph-canvas:active .graph-node {
+  cursor: grabbing;
 }
 
 .graph-edge {
-  stroke: var(--border-strong);
-  stroke-width: 1.2;
+  stroke: color-mix(in srgb, var(--muted) 60%, var(--surface));
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+
+.graph-edge[data-active] {
+  stroke: var(--accent);
+  stroke-width: 2;
 }
 
 .graph-node {
   cursor: pointer;
-  touch-action: none;
+  outline: none;
+  pointer-events: bounding-box;
 }
 
-.graph-node .graph-dot {
+.graph-hit {
+  fill: transparent;
+}
+
+.graph-node[data-active] .graph-hit,
+.graph-node[data-selected] .graph-hit {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.graph-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 12px;
+  gap: 8px 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.graph-key li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.graph-dot {
   fill: var(--surface);
   stroke: var(--border-strong);
   stroke-width: 1.5;
 }
 
-.graph-node[data-proficiency='unreported'] .graph-dot {
+[data-proficiency='unreported'] .graph-dot {
   fill: var(--surface);
   stroke: var(--muted);
 }
 
-.graph-node[data-proficiency='none'] .graph-dot {
+[data-proficiency='none'] .graph-dot {
   fill: var(--border);
   stroke: var(--muted);
 }
 
-.graph-node[data-proficiency='beginner'] .graph-dot {
+[data-proficiency='beginner'] .graph-dot {
   fill: var(--pill-bg);
   stroke: var(--accent);
 }
 
-.graph-node[data-proficiency='intermediate'] .graph-dot {
+[data-proficiency='intermediate'] .graph-dot {
   fill: var(--ok-bg);
   stroke: var(--ok-ink);
 }
 
-.graph-node[data-proficiency='advanced'] .graph-dot {
+[data-proficiency='advanced'] .graph-dot {
   fill: var(--warn-bg);
   stroke: var(--warn-ink);
 }
 
-.graph-node[data-proficiency='expert'] .graph-dot {
+[data-proficiency='expert'] .graph-dot {
   fill: var(--primary-bg);
   stroke: var(--accent);
 }
@@ -121,25 +158,47 @@ svg.graph-canvas {
 
 .graph-node text {
   fill: var(--text);
-  font-size: 11px;
+  font-size: 13px;
+  stroke: var(--surface);
+  stroke-width: 4;
+  paint-order: stroke;
   text-anchor: middle;
-  pointer-events: none;
 }
 
-.graph-node:hover text,
-.graph-node:focus-visible text {
+.graph-node-top text {
+  font-weight: 600;
+}
+
+.graph-node[data-active] text {
   fill: var(--accent);
 }
 
-.graph-node[data-selected='true'] .graph-dot {
-  filter: drop-shadow(0 0 5px var(--accent));
+.graph-canvas [data-faded] {
+  opacity: 0.5;
 }
 
-.graph-node:focus-visible .graph-dot {
-  stroke: var(--accent);
-  stroke-width: 3;
+@media (max-width: 600px) {
+  .graph-key {
+    gap: 6px 12px;
+  }
+  .graph-controls button {
+    padding: 0 8px;
+  }
 }
 
-.graph-faded {
-  opacity: 0.22;
+@media (max-height: 650px) {
+  .graph-controls {
+    padding: 4px;
+  }
+  .graph-key {
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    overflow-x: auto;
+    padding: 6px 10px;
+    gap: 12px;
+    scrollbar-width: thin;
+  }
+  .graph-key li {
+    flex: none;
+  }
 }

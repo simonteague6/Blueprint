@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import type { GoalFields } from '../../operations/types.js';
 import { messageOf } from '../message.js';
 import { GOAL_FIELDS } from './fields.js';
+import { EditorForm } from '../EditorForm.js';
 
 const EMPTY_FIELDS: GoalFields = {
   title: '',
@@ -58,13 +59,18 @@ export function GoalForm({ initial, onSave, onCancel }: GoalFormProps) {
   }
 
   return (
-    <form className="goal-form" onSubmit={submit} noValidate>
+    <EditorForm
+      title={initial ? 'Edit goal' : 'Add goal'}
+      onSubmit={submit}
+      onCancel={onCancel}
+      busy={busy}
+    >
       {GOAL_FIELDS.map(({ key, label, max }) => {
         const id = `${prefix}-${key}`;
         const error = errors[key];
         const length = values[key].length;
         return (
-          <div className="goal-field" key={key}>
+          <div className="editor-field" key={key}>
             <div className="goal-field-head">
               <label htmlFor={id}>{label}</label>
               {length >= max - 20 ? (
@@ -96,15 +102,6 @@ export function GoalForm({ initial, onSave, onCancel }: GoalFormProps) {
           {refusal}
         </p>
       )}
-
-      <div className="goal-form-actions">
-        <button type="submit" className="goal-save" disabled={busy}>
-          Save
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </EditorForm>
   );
 }

@@ -502,7 +502,9 @@ describe('commitments screen', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ New commitment' }));
     const form = screen.getByRole('form', { name: 'New commitment' });
     expect(page().className).toContain('editing');
-    expect(list().nextElementSibling).toBe(form);
+    expect(within(screen.getByRole('dialog', { name: 'New commitment' })).getByRole('form')).toBe(
+      form,
+    );
     fireEvent.change(within(form).getByLabelText('Title'), {
       target: { value: 'Learn Rust' },
     });

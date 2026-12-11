@@ -91,7 +91,7 @@ describe('deleting a topic branch', () => {
     renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Go' }));
-    expect(await screen.findByText('Syntax')).toBeTruthy();
+    expect(await screen.findByText('Syntax', { selector: '.tname' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Go' }));
     await screen.findByRole('complementary');
 

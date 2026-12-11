@@ -32,9 +32,20 @@ export async function fetchResources(
   if (request.limit !== undefined) query.set('limit', String(request.limit));
   if (request.cursor !== undefined) query.set('cursor', request.cursor);
   const search = query.toString();
-  return readJson<ListResult<ResourceSummary>>(
-    await fetchImpl(`/api/resources${search === '' ? '' : `?${search}`}`),
-  );
+  const response = await fetchImpl(`/api/resources${search === '' ? '' : `?${search}`}`);
+  const page = await readJson<ListResult<ResourceSummary>>(response);
+  if (page && typeof page === 'object') {
+    if ('error' in page) {
+      if (typeof page.error?.message === 'string') return page;
+    } else if (
+      response.ok &&
+      Array.isArray(page.items) &&
+      typeof page.read_token === 'string' &&
+      (page.next_cursor === null || typeof page.next_cursor === 'string')
+    )
+      return page;
+  }
+  throw new Error(`Could not read resources (HTTP ${response.status}).`);
 }
 
 export function createHttpResourcesClient(fetchImpl: typeof fetch = fetch): ResourcesClient {

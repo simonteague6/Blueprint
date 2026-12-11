@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import type { Operations } from '../../src/operations/types.js';
-import { formatPeriodDate } from '../../src/ui/periods/dates.js';
+import { formatShortDate } from '../../src/ui/periods/dates.js';
 import { succeed } from '../helpers.js';
 import { startBrowserApp, type BrowserApp } from './harness.js';
 
@@ -13,6 +13,27 @@ function day(offset: number): string {
     String(date.getMonth() + 1).padStart(2, '0'),
     String(date.getDate()).padStart(2, '0'),
   ].join('-');
+}
+
+const shortDay = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** The condensed range the Home header shows, matching its repeated-part rule. */
+function compactRange(start: string, end: string): string {
+  const dayOf = (iso: string) => shortDay.format(new Date(`${iso}T00:00:00Z`));
+  const startYear = start.slice(0, 4);
+  const endYear = end.slice(0, 4);
+  if (start === end) return `${dayOf(start)}, ${startYear}`;
+  if (startYear !== endYear) {
+    return `${dayOf(start)}, ${startYear} – ${dayOf(end)}, ${endYear}`;
+  }
+  if (start.slice(5, 7) === end.slice(5, 7)) {
+    return `${dayOf(start)}–${Number(end.slice(8, 10))}, ${endYear}`;
+  }
+  return `${dayOf(start)} – ${dayOf(end)}, ${endYear}`;
 }
 
 function seed(operations: Operations) {
@@ -114,7 +135,7 @@ function seedOneCurrent(operations: Operations) {
       {
         op: 'create_period',
         ref: 'only',
-        data: { name: 'Only Semester', start_date: day(-3), end_date: day(4) },
+        data: { name: 'Only Semester', start_date: day(-3), end_date: day(0) },
       },
       {
         op: 'create_commitment',
@@ -217,7 +238,7 @@ describe('Home period header', () => {
     await openHome();
 
     expect(await periodBlock('Semester One').locator('.dates').textContent()).toBe(
-      `${formatPeriodDate(day(-10))} to ${formatPeriodDate(day(10))}`,
+      compactRange(day(-10), day(10)),
     );
     expect(await periodBlock('Semester One').locator('.left').innerText()).toContain(
       '10 days left',
@@ -235,10 +256,8 @@ describe('Home period header', () => {
     expect(await headers.locator('h1').textContent()).toBe('Only Semester');
     expect(await headers.locator('h2').count()).toBe(0);
     expect(await headers.locator('.also-current').count()).toBe(0);
-    expect(await headers.locator('.dates').textContent()).toBe(
-      `${formatPeriodDate(day(-3))} to ${formatPeriodDate(day(4))}`,
-    );
-    expect(await headers.locator('.left').innerText()).toContain('4 days left');
+    expect(await headers.locator('.dates').textContent()).toBe(compactRange(day(-3), day(0)));
+    expect(await headers.locator('.left').innerText()).toContain('Ends today');
   });
 
   it('puts notice counts only where a period has notices', async () => {
@@ -254,7 +273,9 @@ describe('Home period header', () => {
 
   it('labels the next future periods by proximity and leaves later periods out', async () => {
     await openHome();
+    expect(await app.page.locator('.next-periods li').count()).toBe(0);
 
+    await app.page.locator('.timeline-toggle').click();
     const next = app.page.locator('.next-periods li');
     expect(await next.count()).toBe(2);
     expect(await next.nth(0).innerText()).toContain('Future Soon');
@@ -266,6 +287,7 @@ describe('Home period header', () => {
 
   it('draws a today marker, overlap lanes, and ended leftovers on the strip', async () => {
     await openHome();
+    await app.page.locator('.timeline-toggle').click();
 
     const strip = app.page.locator('.period .roadmap-timeline');
     await strip.waitFor();
@@ -353,7 +375,7 @@ describe('Home period header', () => {
 
     const header = noCurrentApp.page.locator('.period');
     expect(await header.locator('h1').textContent()).toBe('No current period');
-    expect(await header.locator('.dates').textContent()).toBe(formatPeriodDate(day(0)));
+    expect(await header.locator('.dates').textContent()).toBe(formatShortDate(day(0)));
     expect(await header.locator('.period-empty').textContent()).toBe(
       'Active commitments still show below.',
     );
@@ -367,7 +389,7 @@ describe('Home period header', () => {
 
     const header = noPeriodsApp.page.locator('.period');
     expect(await header.locator('h1').textContent()).toBe('No periods');
-    expect(await header.locator('.dates').textContent()).toBe(formatPeriodDate(day(0)));
+    expect(await header.locator('.dates').textContent()).toBe(formatShortDate(day(0)));
     expect(await header.locator('.period-empty').textContent()).toBe(
       'Active commitments still show below.',
     );

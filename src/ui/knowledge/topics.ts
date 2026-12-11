@@ -65,7 +65,7 @@ export interface TopicStore {
   ): { topics: TopicSummary[]; commitments: Array<{ id: string; title: string }> } | undefined;
   sameNameTopics(name: string, parentPath: string, excludeId: string): SameNameTopics;
   addRoot(name: string): Promise<ApplyChangesResult>;
-  addSubtopic(name: string): Promise<ApplyChangesResult>;
+  addSubtopic(name: string, parentId?: string): Promise<ApplyChangesResult>;
   rename(name: string): Promise<ApplyChangesResult>;
   rate(proficiency: TopicProficiency | null): Promise<ApplyChangesResult>;
   move(topicId: string, parentId: string | null): Promise<ApplyChangesResult>;
@@ -248,7 +248,13 @@ export function createTopicStore(client: KnowledgeClient): TopicStore {
 
     async openTopic(id) {
       const run = ++openRun;
-      commit({ ...state, open: { id, status: 'loading' } });
+      const expanded = new Set(state.expanded);
+      let parent = state.tree?.byId.get(id)?.parent;
+      while (parent) {
+        expanded.add(parent.id);
+        parent = state.tree?.byId.get(parent.id)?.parent;
+      }
+      commit({ ...state, expanded, open: { id, status: 'loading' } });
       try {
         const result = await client.getTopic(id);
         if (run !== openRun) return;
@@ -340,14 +346,17 @@ export function createTopicStore(client: KnowledgeClient): TopicStore {
       });
     },
 
-    async addSubtopic(name) {
-      const parent = openRead();
+    async addSubtopic(name, parentId) {
+      const id = parentId ?? openRead().id;
+      const read =
+        state.open?.id === id && state.open.read ? state.open.read : await client.getTopic(id);
+      if ('error' in read) throw new KnowledgeReadError(read.error.message, read.error.code);
       return apply(
         {
-          read_tokens: editEvidence(parent.read),
-          changes: [{ op: 'create_topic', data: { name, parent_id: parent.id } }],
+          read_tokens: editEvidence(read),
+          changes: [{ op: 'create_topic', data: { name, parent_id: id } }],
         },
-        () => expand(parent.id),
+        () => expand(id),
       );
     },
 

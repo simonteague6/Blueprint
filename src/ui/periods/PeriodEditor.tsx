@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
+import { EditorForm } from '../EditorForm.js';
 import type { PeriodFields } from '../../operations/types.js';
 import { messageOf } from '../message.js';
-import { useEscape } from '../useEscape.js';
 import type { PeriodField, PeriodRefusal } from './periods.js';
 
 export interface PeriodEditorProps {
@@ -23,8 +23,6 @@ export function PeriodEditor({ initial, onSave, onClose }: PeriodEditorProps) {
   const [busy, setBusy] = useState(false);
   const prefix = useId();
   const creating = initial === undefined;
-
-  useEscape(onClose, !busy);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,20 +62,13 @@ export function PeriodEditor({ initial, onSave, onClose }: PeriodEditorProps) {
   }
 
   return (
-    <form
-      className="period-editor"
-      aria-label={creating ? 'New period' : 'Edit period'}
+    <EditorForm
+      title={creating ? 'New period' : 'Edit period'}
       onSubmit={submit}
-      noValidate
+      onCancel={onClose}
+      busy={busy}
     >
-      <div className="period-editor-head">
-        <h2>{creating ? 'New period' : 'Edit period'}</h2>
-        <button type="button" className="period-editor-close" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
-
-      <div className="period-field">
+      <div className="editor-field">
         <label htmlFor={`${prefix}-name`}>Name</label>
         <input
           id={`${prefix}-name`}
@@ -92,7 +83,7 @@ export function PeriodEditor({ initial, onSave, onClose }: PeriodEditorProps) {
       </div>
 
       <div className="period-dates-row">
-        <div className="period-field">
+        <div className="editor-field">
           <label htmlFor={`${prefix}-start-date`}>Start date</label>
           <input
             id={`${prefix}-start-date`}
@@ -108,7 +99,7 @@ export function PeriodEditor({ initial, onSave, onClose }: PeriodEditorProps) {
           {fieldError('start_date')}
         </div>
 
-        <div className="period-field">
+        <div className="editor-field">
           <label htmlFor={`${prefix}-end-date`}>End date</label>
           <input
             id={`${prefix}-end-date`}
@@ -139,15 +130,6 @@ export function PeriodEditor({ initial, onSave, onClose }: PeriodEditorProps) {
           {refusal}
         </p>
       )}
-
-      <div className="period-actions">
-        <button type="submit" className="period-save" disabled={busy}>
-          Save
-        </button>
-        <button type="button" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </EditorForm>
   );
 }

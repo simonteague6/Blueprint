@@ -1,8 +1,35 @@
 import type { ApplyChangesRequest } from '../operations/operations.js';
-import type { ApplyChangesResult } from '../operations/types.js';
+import type { ApplyChangesResult, ListResult } from '../operations/types.js';
 
 export async function readJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
+}
+
+type PageReader<T> = (cursor?: string) => Promise<ListResult<T>>;
+
+/** Keep the evidence from every page for editors that can link any listed item. */
+export async function readIndex<T>(page: PageReader<T>) {
+  const items: T[] = [];
+  const tokens: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const result = await page(cursor);
+    if ('error' in result) throw new Error(result.error.message);
+    if (
+      !Array.isArray(result.items) ||
+      (result.next_cursor !== null && typeof result.next_cursor !== 'string')
+    ) {
+      throw new Error('The server returned an invalid list.');
+    }
+    items.push(...result.items);
+    tokens.push(result.read_token);
+    if (result.next_cursor === null) return { items, tokens };
+    cursor = result.next_cursor;
+  }
+}
+
+export async function readAll<T>(page: PageReader<T>) {
+  return (await readIndex(page)).items;
 }
 
 /** The server's refusal message, or a status message when the body carries none. */

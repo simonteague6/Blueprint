@@ -8,14 +8,15 @@ import type {
 import type { CommitmentSaveResult, CommitmentValues } from '../commitments/CommitmentForm.js';
 import type { CommitmentsClient } from '../commitments/client.js';
 import { messageOf } from '../message.js';
+import { readIndex } from '../http.js';
 
 interface DrawerLists {
   periods: PeriodSummary[];
   goals: GoalSummary[];
   resources: ResourceSummary[];
-  periodsToken: string;
-  goalsToken: string;
-  resourcesToken: string;
+  periodTokens: string[];
+  goalTokens: string[];
+  resourceTokens: string[];
 }
 
 export type CommitmentDrawerState =
@@ -74,6 +75,7 @@ export function createCommitmentDrawerStore(
   function updateData(values: CommitmentValues): Record<string, unknown> {
     const data: Record<string, unknown> = {
       workload: values.workload,
+      resume_note: values.resume_note,
       period_ids: values.period_ids,
       goal_ids: values.goal_ids,
       main_resource_id: values.main_resource_id,
@@ -88,20 +90,17 @@ export function createCommitmentDrawerStore(
 
   async function readLists(): Promise<DrawerLists> {
     const [periods, goals, resources] = await Promise.all([
-      client.listPeriods(),
-      client.listGoals(),
-      client.listResources(),
+      readIndex((cursor) => client.listPeriods({ cursor })),
+      readIndex((cursor) => client.listGoals({ cursor })),
+      readIndex((cursor) => client.listResources({ cursor })),
     ]);
-    if ('error' in periods) throw new Error(periods.error.message);
-    if ('error' in goals) throw new Error(goals.error.message);
-    if ('error' in resources) throw new Error(resources.error.message);
     return {
       periods: periods.items,
       goals: goals.items,
       resources: resources.items,
-      periodsToken: periods.read_token,
-      goalsToken: goals.read_token,
-      resourcesToken: resources.read_token,
+      periodTokens: periods.tokens,
+      goalTokens: goals.tokens,
+      resourceTokens: resources.tokens,
     };
   }
 
@@ -139,13 +138,13 @@ export function createCommitmentDrawerStore(
 
     const readTokens: string[] = [];
     if (values.period_ids.some((id) => !linkedPeriods.has(id))) {
-      readTokens.push(ready.periodsToken);
+      readTokens.push(...ready.periodTokens);
     }
     if (values.goal_ids.some((id) => !linkedGoals.has(id))) {
-      readTokens.push(ready.goalsToken);
+      readTokens.push(...ready.goalTokens);
     }
     if ([...linked].some((id) => !linkedResources.has(id))) {
-      readTokens.push(ready.resourcesToken);
+      readTokens.push(...ready.resourceTokens);
     }
     return readTokens;
   }
@@ -281,7 +280,7 @@ export function createCommitmentDrawerStore(
       try {
         const result = await client.applyChanges({
           // The link records came from these list reads, so their tokens cover creation.
-          read_tokens: [ready.periodsToken, ready.goalsToken, ready.resourcesToken],
+          read_tokens: [...ready.periodTokens, ...ready.goalTokens, ...ready.resourceTokens],
           changes: [
             {
               op: 'create_commitment',
@@ -289,6 +288,7 @@ export function createCommitmentDrawerStore(
                 title: values.title,
                 type: values.type,
                 workload: values.workload,
+                resume_note: values.resume_note,
                 course_code: values.course_code,
                 credits: values.credits,
                 period_ids: values.period_ids,
@@ -317,9 +317,9 @@ export function createCommitmentDrawerStore(
             periods: ready.periods,
             goals: ready.goals,
             resources: ready.resources,
-            periodsToken: ready.periodsToken,
-            goalsToken: ready.goalsToken,
-            resourcesToken: ready.resourcesToken,
+            periodTokens: ready.periodTokens,
+            goalTokens: ready.goalTokens,
+            resourceTokens: ready.resourceTokens,
           });
         }
         onChanged(applied.id);

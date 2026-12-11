@@ -3,9 +3,9 @@ import type {
   CommitmentType,
   ResourceEvaluation,
   ResourceItem,
-  ResourceSummary,
 } from '../../operations/types.js';
 import { messageOf } from '../message.js';
+import { readAll } from '../http.js';
 import type { ResourcesClient } from './client.js';
 
 export type ResourcesState =
@@ -92,16 +92,10 @@ export function createResourcesStore(client: ResourcesClient): ResourcesStore {
   async function load() {
     const run = ++loadRun;
     tokens.clear();
-    commit({ status: 'loading' });
+    if (state.status !== 'ready') commit({ status: 'loading' });
     try {
-      const summaries: ResourceSummary[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await client.listResources(cursor === undefined ? {} : { cursor });
-        if ('error' in page) throw new Error(page.error.message);
-        summaries.push(...page.items);
-        cursor = page.next_cursor ?? undefined;
-      } while (cursor !== undefined);
+      const summaries = await readAll((cursor) => client.listResources({ cursor }));
+      if (run !== loadRun) return;
 
       const reads = await Promise.all(summaries.map((summary) => client.getResource(summary.id)));
       if (run !== loadRun) return;
@@ -228,15 +222,7 @@ export function createResourcesStore(client: ResourcesClient): ResourcesStore {
 
     async listCommitments() {
       try {
-        const commitments: CommitmentSummary[] = [];
-        let cursor: string | undefined;
-        do {
-          const page = await client.listCommitments(cursor === undefined ? {} : { cursor });
-          if ('error' in page) return page.error.message;
-          commitments.push(...page.items);
-          cursor = page.next_cursor ?? undefined;
-        } while (cursor !== undefined);
-        return commitments;
+        return await readAll((cursor) => client.listCommitments({ cursor }));
       } catch (cause) {
         return messageOf(cause);
       }
