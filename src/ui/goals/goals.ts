@@ -1,5 +1,6 @@
 import type { GoalFields, GoalItem } from '../../operations/types.js';
 import { messageOf } from '../message.js';
+import { readAll } from '../http.js';
 import type { GoalsClient } from './client.js';
 
 export type GoalsState =
@@ -53,17 +54,16 @@ export function createGoalsStore(client: GoalsClient): GoalsStore {
   async function load() {
     const run = ++loadRun;
     tokens.clear();
-    commit({ status: 'loading' });
+    if (state.status !== 'ready') commit({ status: 'loading' });
     try {
-      const [page, direction] = await Promise.all([
-        client.listGoals(),
+      const [summaries, direction] = await Promise.all([
+        readAll((cursor) => client.listGoals({ cursor })),
         client.getCareerDirection(),
       ]);
       if (run !== loadRun) return;
-      if ('error' in page) throw new Error(page.error.message);
       if ('error' in direction) throw new Error(direction.error.message);
 
-      const reads = await Promise.all(page.items.map((summary) => client.getGoal(summary.id)));
+      const reads = await Promise.all(summaries.map((summary) => client.getGoal(summary.id)));
       if (run !== loadRun) return;
       const goals: GoalItem[] = [];
       for (const read of reads) {

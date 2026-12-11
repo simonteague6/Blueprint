@@ -126,6 +126,7 @@ export function createCommitmentsStore(client: CommitmentsClient): CommitmentsSt
   function updateData(values: CommitmentValues): Record<string, unknown> {
     const data: Record<string, unknown> = {
       workload: values.workload,
+      ...(values.resume_note === undefined ? {} : { resume_note: values.resume_note }),
       period_ids: values.period_ids,
       goal_ids: values.goal_ids,
       main_resource_id: values.main_resource_id,

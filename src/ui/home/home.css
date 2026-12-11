@@ -1,290 +1,531 @@
+/* Home fills the app view. The period summary keeps its size and the
+   commitment list owns whatever height is left, scrolling on its own. */
 .home {
-  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
+.home-start,
+.focus {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.home-start {
+  align-items: flex-start;
+}
+
+.home-empty {
+  color: var(--muted);
+}
+
+/* ---------- period summary ---------- */
+
 .period {
-  margin-bottom: 32px;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 52%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: 10px;
 }
 
 .period-heads {
   display: grid;
-  gap: 14px;
-  margin-bottom: 18px;
+  gap: 10px;
 }
 
 .period-title {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 
 .period-main {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   min-width: 0;
 }
 
-.period-title h1 {
-  font-size: var(--fs-title);
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.period-title h2 {
-  font-size: 16px;
-  font-weight: 500;
+.period-title .dates,
+.period-empty {
+  color: var(--muted);
 }
 
 .period-title .dates {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.period-stats,
+.period-title .left,
+.notice-count,
+.note-at {
+  display: flex;
+  align-items: center;
+}
+
+.period-stats {
+  margin-left: auto;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.period-title .left {
+  gap: 6px;
+  color: var(--pill-ink);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.left svg {
+  color: var(--accent);
+}
+
+.period-title .left.today {
+  color: var(--warn-ink);
+}
+
+.period-title.sub {
+  justify-content: flex-start;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+
+.period-title.sub .period-main {
+  gap: 4px 10px;
+}
+
+.period-title.sub h2 {
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.period-title.sub .period-stats {
+  margin-left: 0;
+  gap: 6px 12px;
+}
+
+.period-title.sub .left svg {
+  display: none;
+}
+
+.also-current {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.also-current::first-letter {
+  text-transform: uppercase;
+}
+
+.notice-count {
+  gap: 5px;
+  color: var(--warn-ink);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.period .notice-count:hover,
+.next-periods a:hover {
+  text-decoration: underline;
+}
+
+.timeline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: transparent;
   color: var(--muted);
   font-size: 12.5px;
 }
 
-.period-stats {
-  display: flex;
-  flex: none;
-  align-items: baseline;
-  gap: 14px;
-  white-space: nowrap;
-}
-
-.period-title .left {
-  color: var(--muted);
-}
-
-.period-title .left .num {
-  margin-right: 4px;
+.timeline-toggle:hover {
   color: var(--text);
-  font-size: var(--fs-kpi);
-  letter-spacing: -0.02em;
+  background: var(--surface);
 }
 
-.period-title.sub {
-  align-items: baseline;
-  justify-content: flex-start;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.period-title.sub .period-main {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.period-title.sub h2 {
-  font-size: 13px;
-}
-
-.period-title.sub .dates {
-  font-size: 12px;
-}
-
-.period-title.sub .period-stats {
-  gap: 8px;
-}
-
-.period-title.sub .left,
-.period-title.sub .left .num {
-  font-size: 12px;
-}
-
-.period-title.sub .left .num {
-  color: var(--text);
-}
-
-.also-current {
-  flex: none;
-  color: var(--muted);
-  font-family: 'Geist Mono', ui-monospace, monospace;
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
+.timeline-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }
 
 .period-empty {
-  margin-bottom: 16px;
+  margin: 0;
+}
+
+/* Ended-period notices stay visible because they are actionable. */
+.notes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  max-height: 72px;
+  overflow-y: auto;
   color: var(--muted);
   font-size: 13px;
 }
 
-.period-title .notice-count {
-  align-self: center;
+.note-at {
+  gap: 8px;
 }
 
-.period .notice-count {
-  display: inline-flex;
-  align-items: center;
-  color: var(--warn-ink);
-  text-decoration: none;
+/* Timeline and coming-up details are revealed only when asked for. */
+.period-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 130px;
+  gap: 14px;
+  max-height: min(38vh, 300px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.period-details .roadmap-timeline {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .next-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  margin-top: 10px;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 13px;
 }
 
 .next-label {
-  flex: none;
   color: var(--muted);
-  font-family: 'Geist Mono', ui-monospace, monospace;
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .next-periods {
   display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 18px;
-  color: var(--muted);
-  font-size: 12px;
+  gap: 4px 20px;
+}
+
+.next-periods a {
+  color: var(--text);
+  text-decoration: none;
 }
 
 .next-periods .num {
-  color: var(--text);
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
 }
 
-.home-empty {
-  max-width: var(--narrow);
-  margin: 0 auto;
-  color: var(--muted);
-  font-size: 14px;
-}
+/* ---------- active commitments ---------- */
 
 .focus {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  max-width: var(--narrow);
-  margin: 0 auto;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .focus-heading {
+  flex: 0 0 auto;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .focus-heading h2 {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 19px;
+  font-weight: 600;
 }
 
 .focus-heading .num {
   color: var(--muted);
-  font-size: 12px;
+}
+
+.focus-heading button {
+  margin-left: auto;
 }
 
 .focus-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.focus-list:not(:empty) {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.focus-list > li {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 56px 18px 22px;
+  transition: background-color 140ms;
+}
+
+.focus-list > li:first-child {
+  border-radius: 11px 11px 0 0;
+}
+.focus-list > li:last-child {
+  border-radius: 0 0 11px 11px;
+}
+.focus-list > li:only-child {
+  border-radius: 11px;
+}
+.focus-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.focus-list > li:is(:hover, :focus-within) {
+  background: var(--raised);
 }
 
 .focus-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  width: 100%;
-  padding: 16px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  color: var(--text);
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 8px 16px;
+  padding: 0;
+  border: 0;
+  background: none;
   text-align: left;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
 }
 
-.focus-card:hover {
-  background: var(--raised);
-  border-color: var(--border-strong);
+.focus-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.focus-icon {
+  color: var(--accent);
 }
 
 .focus-head {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
 }
 
 .focus-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--fs-section);
+  font-weight: 550;
+  letter-spacing: -0.012em;
 }
 
 .focus-type {
   color: var(--muted);
-  font-family: 'Geist Mono', ui-monospace, monospace;
   font-size: 12px;
-  white-space: nowrap;
+}
+
+.focus-arrow {
+  position: absolute;
+  right: 18px;
+  top: calc(50% - 9px);
+  color: var(--muted);
 }
 
 .focus-resume {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 13px;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  grid-column: 2;
+  color: var(--pill-ink);
+  font-size: 14px;
 }
 
 .focus-badges {
+  grid-column: 2;
   display: grid;
-  grid-template-columns: 200px 100px minmax(0, 1fr);
-  gap: var(--gap);
-  align-items: center;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--rule);
-  font-size: 12px;
-}
-
-.focus-badges > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.focus-placement.undecided {
+  grid-template-columns: minmax(0, 194px) 92px 88px;
+  gap: 8px 12px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
+.focus-badges > span {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.focus-placement span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workload-meter {
+  display: flex;
+  gap: 2px;
+  align-items: end;
+}
+
+.workload-meter i {
+  width: 3px;
+  height: 5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.workload-meter i:nth-child(2) {
+  height: 9px;
+}
+.workload-meter i:nth-child(3) {
+  height: 13px;
+}
+.workload-meter.light i:not(:first-child),
+.workload-meter.medium i:last-child {
+  background: var(--border-strong);
+}
+
+.focus-goals [data-count]::after {
+  content: attr(data-count);
+}
+
+.focus-list .commitment-links {
+  position: relative;
+  max-width: 200px;
+  justify-items: end;
+}
+
+.focus-list .commitment-links a {
+  font-size: 13px;
+}
+
 @media (max-width: 760px) {
-  .period-title {
-    flex-wrap: wrap;
-    gap: 8px 16px;
+  .home {
+    gap: 14px;
   }
-
-  .period-title.sub {
-    row-gap: 4px;
+  .period-title:not(.sub) .period-main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
   }
-
-  .period-title .left .num {
-    font-size: 24px;
+  .period-title:not(.sub) .period-stats {
+    width: 100%;
+    margin-left: 0;
   }
-
+  .period-stats .timeline-toggle {
+    margin-left: auto;
+  }
+  .period-details {
+    max-height: min(42vh, 280px);
+  }
+  .focus-list > li {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 38px 12px 16px;
+    gap: 6px;
+  }
+  .focus-list .commitment-links {
+    max-width: 100%;
+    justify-items: start;
+    margin-left: 36px;
+  }
+  .focus-card {
+    column-gap: 12px;
+  }
   .focus-badges {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: auto 1fr;
   }
-
-  .focus-goals {
+  .focus-placement {
     grid-column: 1 / -1;
+  }
+  .focus-arrow {
+    right: 12px;
+    top: 20px;
   }
 }
 
-@media (max-width: 520px) {
-  .period-title.sub .dates {
-    display: none;
+@media (max-width: 540px) {
+  .period-heads {
+    gap: 8px;
+  }
+  .period-title.sub {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+  }
+  .period-title.sub .period-main {
+    grid-column: 1;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .period-title.sub .period-stats {
+    flex-direction: column;
+    align-items: end;
+    gap: 4px;
+  }
+  .period-title .dates {
+    font-size: 12px;
+  }
+  .focus-heading h2 {
+    font-size: 16px;
+  }
+  .focus .focus-heading .primary-action {
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  .focus-title {
+    font-size: 15px;
+  }
+  .focus-head {
+    gap: 2px 8px;
+  }
+}
+
+@media (max-width: 374px) {
+  .focus .focus-heading .primary-action {
+    padding: 0;
+    width: 38px;
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+@media (max-height: 500px) {
+  .home,
+  .focus,
+  .period,
+  .period-heads {
+    gap: 6px;
+  }
+  .period {
+    max-height: 42%;
+    grid-auto-rows: max-content;
+  }
+  .period-title:not(.sub) .period-main {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  .period-title h1 {
+    font-size: 20px;
+  }
+  .focus-list > li {
+    padding-block: 10px;
   }
 }

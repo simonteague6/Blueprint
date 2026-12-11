@@ -35,13 +35,13 @@ describe('moving topics in the knowledge screen', () => {
     renderKnowledgeScreen(client);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Python' }));
-    expect(await screen.findByText('Decorators')).toBeTruthy();
+    expect(await screen.findByText('Decorators', { selector: '.tname' })).toBeTruthy();
 
     fireEvent.dragStart(rowOf('Decorators'));
     fireEvent.dragOver(rowOf('asyncio'));
     fireEvent.drop(rowOf('asyncio'));
 
-    expect(await screen.findByText('Decorators')).toBeTruthy();
+    expect(await screen.findByText('Decorators', { selector: '.tname' })).toBeTruthy();
     expect(topicsOf(client)).toContainEqual({
       id: 'topic_3',
       name: 'Decorators',
@@ -91,9 +91,9 @@ describe('moving topics in the knowledge screen', () => {
     ]);
     renderKnowledgeScreen(client);
 
-    // Everything stays collapsed: Decorators is not on screen, but must still be a move target.
+    // Decorators is hidden in the outline but must still be a move target.
     expect(await screen.findByText('asyncio', { selector: '.tname' })).toBeTruthy();
-    expect(screen.queryByText('Decorators')).toBeNull();
+    expect(screen.queryByText('Decorators', { selector: '.tname' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'asyncio' }));
 
     fireEvent.change(await screen.findByLabelText('Parent'), { target: { value: 'topic_2' } });

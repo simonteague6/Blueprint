@@ -105,16 +105,18 @@ describe('knowledge proficiency', () => {
     const client = createFakeKnowledgeClient(python('advanced'));
     const { dialog } = await openEditor(client);
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit topic name' }));
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Python 3' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
 
     await waitFor(() => expect(client.topics[0]?.name).toBe('Python 3'));
     expect(client.topics[0]?.proficiency).toBe('advanced');
 
-    fireEvent.change(within(dialog).getByLabelText('New subtopic'), {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add subtopic' }));
+    fireEvent.change(within(dialog).getByLabelText('Name'), {
       target: { value: 'Decorators' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add subtopic' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(client.topics).toHaveLength(2));
     expect(client.topics[0]?.proficiency).toBe('advanced');

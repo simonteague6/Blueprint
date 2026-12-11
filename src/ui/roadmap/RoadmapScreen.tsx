@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Columns3, GraduationCap, Paperclip } from 'lucide-react';
 import type {
   CommitmentItem,
   CommitmentState,
@@ -11,6 +12,7 @@ import type {
 import { localToday } from '../../shared/today.js';
 import { COMMITMENT_STATE_LABELS, COMMITMENT_WORKLOAD_LABELS } from '../labels.js';
 import { messageOf } from '../message.js';
+import { readAll } from '../http.js';
 import { typeMarker, useCommitmentDrawer } from '../drawer/CommitmentDrawer.js';
 import { formatCredits } from '../commitments/credits.js';
 import { formatPeriodRange } from '../periods/dates.js';
@@ -20,8 +22,6 @@ import { createHttpRoadmapClient, type RoadmapClient } from './client.js';
 import { comparePeriods, PeriodStrip } from './PeriodStrip.js';
 import '../periods/periods.css';
 import './roadmap.css';
-
-type Page<T> = { items: T[]; next_cursor: string | null } | { error: { message: string } };
 
 interface ProjectionPeriod {
   period: PeriodItem;
@@ -75,16 +75,15 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
   const [version, setVersion] = useState(0);
   const [periodForm, setPeriodForm] = useState<PeriodForm>();
   const [actionError, setActionError] = useState<string>();
-  const [focusPeriodId] = useState(
-    () => new URLSearchParams(location.search).get('period') ?? undefined,
-  );
-  const focusApplied = useRef(false);
+  const deepLinkId = useRef(new URLSearchParams(location.search).get('period') ?? undefined);
+  const [focusPeriodId, setFocusPeriodId] = useState(deepLinkId.current);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const appliedFocus = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
-      setState({ status: 'loading' });
       try {
         const [periods, summaries, universityPeriods] = await Promise.all([
           readAll((cursor) => client.listPeriods({ cursor })),
@@ -99,14 +98,22 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
         );
         const future = sorted.filter((period) => period.start_date > today).slice(0, 2);
         const window = [...current, ...future].sort(comparePeriods);
+        const requested = sorted.find((period) => period.id === deepLinkId.current);
+        const reviewedWindow =
+          requested !== undefined &&
+          requested.start_date > today &&
+          !window.some((period) => period.id === requested.id)
+            ? [...window, requested].sort(comparePeriods)
+            : window;
         const endedCandidates = sorted.filter((period) => period.end_date < today);
         const projectionCandidates = sorted.filter(
           (period) => period.university && period.end_date >= today,
         );
         const relevantPeriods = new Map<string, PeriodSummary>();
-        for (const period of [...window, ...endedCandidates, ...projectionCandidates]) {
+        for (const period of [...reviewedWindow, ...endedCandidates, ...projectionCandidates]) {
           relevantPeriods.set(period.id, period);
         }
+        if (requested !== undefined) relevantPeriods.set(requested.id, requested);
 
         const [periodReads, commitmentReads] = await Promise.all([
           Promise.all([...relevantPeriods.values()].map((period) => client.getPeriod(period.id))),
@@ -125,13 +132,15 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
           commitments.set(read.item.id, read.item);
         }
 
-        const windowItems = window.flatMap((period) => {
+        const windowItems = reviewedWindow.flatMap((period) => {
           const item = periodItems.get(period.id);
           return item === undefined ? [] : [item];
         });
         const ended = endedCandidates.flatMap((period) => {
           const item = periodItems.get(period.id);
-          return item === undefined || !hasEndedLeftover(item) ? [] : [item];
+          if (item === undefined) return [];
+          if (!hasEndedLeftover(item) && item.id !== requested?.id) return [];
+          return [item];
         });
         const projection = projectionCandidates.flatMap((summary) => {
           const period = periodItems.get(summary.id);
@@ -179,15 +188,17 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
   }, [state, focusPeriodId]);
 
   useEffect(() => {
-    if (state.status !== 'ready' || focusPeriodId === undefined || focusApplied.current) return;
+    if (state.status !== 'ready' || focusPeriodId === undefined) return;
+    const request = `${focusPeriodId}:${focusRequest}`;
+    if (appliedFocus.current === request) return;
     const target = [...document.querySelectorAll<HTMLElement>('[data-period-id]')].find(
       (element) => element.dataset.periodId === focusPeriodId,
     );
     if (target === undefined) return;
     target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'nearest' });
-    focusApplied.current = true;
-  }, [state, expandedEnded, focusPeriodId]);
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    appliedFocus.current = request;
+  }, [state, expandedEnded, focusPeriodId, focusRequest]);
 
   function toggleEnded(id: string) {
     setExpandedEnded((previous) => {
@@ -258,16 +269,24 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
 
   return (
     <section className="roadmap" aria-label="Roadmap">
-      <h1 className="sr-only">Roadmap</h1>
+      <header className="roadmap-head">
+        <h1>Roadmap</h1>
+        <RoadmapToolbar
+          view={view}
+          hideUniversity={hideUniversity}
+          onView={setView}
+          onToggleUniversity={setHideUniversity}
+          onCreatePeriod={() => setPeriodForm({ kind: 'create' })}
+          onCreateCommitment={() => drawer.openCreate()}
+        />
+      </header>
       {periodForm === undefined ? null : (
-        <div className="roadmap-period-editor">
-          <PeriodEditor
-            key={periodForm.kind === 'edit' ? periodForm.period.id : 'new'}
-            initial={periodForm.kind === 'edit' ? periodForm.period : undefined}
-            onSave={savePeriod}
-            onClose={() => setPeriodForm(undefined)}
-          />
-        </div>
+        <PeriodEditor
+          key={periodForm.kind === 'edit' ? periodForm.period.id : 'new'}
+          initial={periodForm.kind === 'edit' ? periodForm.period : undefined}
+          onSave={savePeriod}
+          onClose={() => setPeriodForm(undefined)}
+        />
       )}
       {actionError === undefined ? null : (
         <p className="roadmap-error" role="alert">
@@ -286,15 +305,16 @@ export function RoadmapScreen({ client: supplied, dataVersion = 0 }: RoadmapScre
           selectedId={selectedId}
           expandedEnded={expandedEnded}
           focusPeriodId={focusPeriodId}
-          onView={setView}
-          onToggleUniversity={setHideUniversity}
+          onSelectPeriod={(id) => {
+            setFocusPeriodId(id);
+            setFocusRequest((request) => request + 1);
+            if (id === focusPeriodId) setExpandedEnded((previous) => new Set(previous).add(id));
+          }}
           onSelect={select}
           onToggleEnded={toggleEnded}
           onEditPlacement={(id) => drawer.openEdit(id)}
           onChangeState={changeState}
           onEditPeriod={(period) => setPeriodForm({ kind: 'edit', period })}
-          onCreatePeriod={() => setPeriodForm({ kind: 'create' })}
-          onCreateCommitment={() => drawer.openCreate()}
         />
       )}
     </section>
@@ -308,15 +328,12 @@ interface RoadmapReadyProps {
   selectedId: string | undefined;
   expandedEnded: ReadonlySet<string>;
   focusPeriodId: string | undefined;
-  onView(view: RoadmapView): void;
-  onToggleUniversity(value: boolean): void;
+  onSelectPeriod(id: string): void;
   onSelect(id: string): void;
   onToggleEnded(id: string): void;
   onEditPlacement(id: string): void;
   onChangeState(id: string, state: CommitmentState): void;
   onEditPeriod(period: PeriodItem): void;
-  onCreatePeriod(): void;
-  onCreateCommitment(): void;
 }
 
 function Roadmap({
@@ -326,15 +343,12 @@ function Roadmap({
   selectedId,
   expandedEnded,
   focusPeriodId,
-  onView,
-  onToggleUniversity,
+  onSelectPeriod,
   onSelect,
   onToggleEnded,
   onEditPlacement,
   onChangeState,
   onEditPeriod,
-  onCreatePeriod,
-  onCreateCommitment,
 }: RoadmapReadyProps) {
   const endedIds = new Set(ready.ended.map((period) => period.id));
   const boardPeriods = [...ready.ended, ...ready.window].sort(comparePeriods);
@@ -346,7 +360,7 @@ function Roadmap({
   );
   const template = boardPeriods
     .map((period) =>
-      endedIds.has(period.id) && !expandedEnded.has(period.id) ? '96px' : 'minmax(0, 1fr)',
+      endedIds.has(period.id) && !expandedEnded.has(period.id) ? '108px' : 'minmax(260px, 1fr)',
     )
     .join(' ');
 
@@ -371,44 +385,6 @@ function Roadmap({
 
   return (
     <>
-      <div className="roadmap-toolbar">
-        <div className="segmented" role="tablist" aria-label="Roadmap view">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'periods'}
-            onClick={() => onView('periods')}
-          >
-            Periods
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'projection'}
-            onClick={() => onView('projection')}
-          >
-            University projection
-          </button>
-        </div>
-        <button type="button" className="toolbar-action" onClick={onCreatePeriod}>
-          + New period
-        </button>
-        <button type="button" className="toolbar-action" onClick={onCreateCommitment}>
-          + New commitment
-        </button>
-        {view === 'periods' ? (
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={hideUniversity}
-              onChange={(event) => onToggleUniversity(event.currentTarget.checked)}
-            />
-            <span className="switch" aria-hidden="true" />
-            <span>Hide university courses</span>
-          </label>
-        ) : null}
-      </div>
-
       {view === 'projection' ? (
         <Projection
           periods={ready.projection}
@@ -419,19 +395,46 @@ function Roadmap({
         />
       ) : (
         <>
-          <PeriodStrip periods={stripPeriods} today={ready.today} />
+          <PeriodStrip periods={stripPeriods} today={ready.today} onSelectPeriod={onSelectPeriod} />
 
-          {boardPeriods.length === 0 ? (
-            <p className="empty-window">No periods in this window</p>
-          ) : (
-            <div
-              className="board"
-              style={{ '--board-template': template } as CSSProperties}
-              aria-label="Periods"
-            >
-              {boardPeriods.map((period) =>
-                endedIds.has(period.id) ? (
-                  expandedEnded.has(period.id) ? (
+          <div className="roadmap-main">
+            {boardPeriods.length === 0 ? (
+              <p className="empty-window">No periods in this window</p>
+            ) : (
+              <div
+                className="board"
+                style={{ '--board-template': template } as CSSProperties}
+                aria-label="Periods"
+              >
+                {boardPeriods.map((period) =>
+                  endedIds.has(period.id) ? (
+                    expandedEnded.has(period.id) ? (
+                      <PeriodColumn
+                        key={period.id}
+                        period={period}
+                        cards={cardsFor(period)}
+                        today={ready.today}
+                        selectedId={selectedId}
+                        focused={period.id === focusPeriodId}
+                        onSelect={onSelect}
+                        onEditPlacement={onEditPlacement}
+                        onChangeState={onChangeState}
+                        onEditPeriod={onEditPeriod}
+                        onCollapse={() => onToggleEnded(period.id)}
+                      />
+                    ) : (
+                      <EndedStub
+                        key={period.id}
+                        period={period}
+                        count={
+                          period.commitments.filter(
+                            (reference) => reference.notice === 'ended_leftover',
+                          ).length
+                        }
+                        onExpand={() => onToggleEnded(period.id)}
+                      />
+                    )
+                  ) : (
                     <PeriodColumn
                       key={period.id}
                       period={period}
@@ -443,60 +446,97 @@ function Roadmap({
                       onEditPlacement={onEditPlacement}
                       onChangeState={onChangeState}
                       onEditPeriod={onEditPeriod}
-                      onCollapse={() => onToggleEnded(period.id)}
                     />
-                  ) : (
-                    <EndedStub
-                      key={period.id}
-                      period={period}
-                      count={
-                        period.commitments.filter(
-                          (reference) => reference.notice === 'ended_leftover',
-                        ).length
-                      }
-                      onExpand={() => onToggleEnded(period.id)}
-                    />
-                  )
-                ) : (
-                  <PeriodColumn
-                    key={period.id}
-                    period={period}
-                    cards={cardsFor(period)}
-                    today={ready.today}
-                    selectedId={selectedId}
-                    focused={period.id === focusPeriodId}
-                    onSelect={onSelect}
-                    onEditPlacement={onEditPlacement}
-                    onChangeState={onChangeState}
-                    onEditPeriod={onEditPeriod}
-                  />
-                ),
-              )}
-            </div>
-          )}
+                  ),
+                )}
+              </div>
+            )}
 
-          <section className="undecided-row" aria-label="No period decided">
-            <h2 className="undecided-head">
-              No period decided <span className="num">{undecided.length}</span>
-            </h2>
-            <div className="undecided-grid">
-              {undecided.map((commitment) => (
-                <RoadmapCard
-                  key={commitment.id}
-                  commitment={commitment}
-                  notice={null}
-                  periodId={null}
-                  selected={commitment.id === selectedId}
-                  onSelect={onSelect}
-                  onEditPlacement={onEditPlacement}
-                  onChangeState={onChangeState}
-                />
-              ))}
-            </div>
-          </section>
+            {undecided.length > 0 && (
+              <section className="undecided-row" aria-label="No period decided">
+                <h2 className="undecided-head">
+                  No period decided <span className="num">{undecided.length}</span>
+                </h2>
+                <div className="undecided-grid">
+                  {undecided.map((commitment) => (
+                    <RoadmapCard
+                      key={commitment.id}
+                      commitment={commitment}
+                      notice={null}
+                      periodId={null}
+                      selected={commitment.id === selectedId}
+                      onSelect={onSelect}
+                      onEditPlacement={onEditPlacement}
+                      onChangeState={onChangeState}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
         </>
       )}
     </>
+  );
+}
+
+interface RoadmapToolbarProps {
+  view: RoadmapView;
+  hideUniversity: boolean;
+  onView(view: RoadmapView): void;
+  onToggleUniversity(value: boolean): void;
+  onCreatePeriod(): void;
+  onCreateCommitment(): void;
+}
+
+function RoadmapToolbar({
+  view,
+  hideUniversity,
+  onView,
+  onToggleUniversity,
+  onCreatePeriod,
+  onCreateCommitment,
+}: RoadmapToolbarProps) {
+  return (
+    <div className="roadmap-toolbar">
+      <div className="segmented" role="tablist" aria-label="Roadmap view">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'periods'}
+          onClick={() => onView('periods')}
+        >
+          <Columns3 size={16} aria-hidden="true" />
+          Periods
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'projection'}
+          onClick={() => onView('projection')}
+        >
+          <GraduationCap size={17} aria-hidden="true" />
+          University projection
+        </button>
+      </div>
+      {view === 'periods' ? (
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={hideUniversity}
+            onChange={(event) => onToggleUniversity(event.currentTarget.checked)}
+          />
+          <span className="switch" aria-hidden="true" />
+          <span>Hide university courses</span>
+        </label>
+      ) : null}
+      <button type="button" className="toolbar-action" onClick={onCreatePeriod}>
+        + New period
+      </button>
+      <button type="button" className="toolbar-action primary-action" onClick={onCreateCommitment}>
+        + New commitment
+      </button>
+    </div>
   );
 }
 
@@ -528,7 +568,7 @@ function Projection({ periods, grandTotal, today, selectedId, onSelect }: Projec
           </p>
         </div>
       )}
-      <div className="proj-grid" style={{ '--proj-cols': periods.length } as CSSProperties}>
+      <div className="proj-grid">
         {periods.map(({ period, courses, totals }) => (
           <section
             key={period.id}
@@ -731,6 +771,18 @@ function RoadmapCard({
         </span>
         <span className="rcard-meta">
           <span className="type">{typeMarker(commitment)}</span>
+          {commitment.resources.length > 0 && (
+            <span
+              className="rcard-links"
+              aria-label={`${commitment.resources.length} linked resources`}
+              title={commitment.resources
+                .map((resource) => resource.title ?? 'Resource')
+                .join(', ')}
+            >
+              <Paperclip size={13} aria-hidden="true" />
+              {commitment.resources.length}
+            </span>
+          )}
           {commitment.workload === null ? null : (
             <span className="workload">{COMMITMENT_WORKLOAD_LABELS[commitment.workload]}</span>
           )}
@@ -771,18 +823,6 @@ function RoadmapCard({
       )}
     </article>
   );
-}
-
-async function readAll<T>(page: (cursor?: string) => Promise<Page<T>>): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const result = await page(cursor);
-    if ('error' in result) throw new Error(result.error.message);
-    items.push(...result.items);
-    if (result.next_cursor === null) return items;
-    cursor = result.next_cursor;
-  }
 }
 
 function hasEndedLeftover(period: PeriodItem): boolean {

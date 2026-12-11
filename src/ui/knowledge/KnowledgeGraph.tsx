@@ -1,13 +1,23 @@
 import {
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { TopicProficiency } from '../../operations/types.js';
+import { Maximize, Minus, Plus, RotateCcw, Search } from 'lucide-react';
 import type { TopicStore } from './topics.js';
 import { useTopics } from './useTopics.js';
+import { PROFICIENCY_LEVELS } from './ProficiencyPill.js';
+import {
+  fit,
+  layoutTopics,
+  placeLabels,
+  zoomAt,
+  type Camera,
+  type Point,
+  type GraphNode,
+} from './graphLayout.js';
 import './graph.css';
 
 export interface KnowledgeGraphProps {
@@ -15,362 +25,411 @@ export interface KnowledgeGraphProps {
   hideUnreported: boolean;
 }
 
-interface GraphTopic {
-  id: string;
-  name: string;
-  parentId: string | null;
-  proficiency: TopicProficiency | null;
-}
-
-interface PositionedTopic extends GraphTopic {
-  depth: number;
-  x: number;
-  y: number;
-}
-
-interface Point {
-  x: number;
-  y: number;
-}
-
-const X_GAP = 120;
-const Y_GAP = 86;
-const LEFT = 60;
-const TOP = 40;
-const FRAME_MIN_HEIGHT = 520;
-const PAD_X = 56;
-const PAD_TOP = 34;
-const PAD_BOTTOM = 36;
-
-function byNameThenId(left: GraphTopic, right: GraphTopic): number {
-  if (left.name !== right.name) return left.name < right.name ? -1 : 1;
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-}
-
-function childrenOf(
-  topics: readonly GraphTopic[],
-  byId: ReadonlyMap<string, GraphTopic>,
-): Map<string, GraphTopic[]> {
-  const children = new Map<string, GraphTopic[]>();
-  for (const topic of topics) {
-    if (topic.parentId === null || !byId.has(topic.parentId)) continue;
-    const siblings = children.get(topic.parentId) ?? [];
-    siblings.push(topic);
-    children.set(topic.parentId, siblings);
-  }
-  for (const siblings of children.values()) siblings.sort(byNameThenId);
-  return children;
-}
-
-/** Unreported topics stay while they or a descendant are rated; the rest go whole. */
-function visibleTopics(
-  topics: readonly GraphTopic[],
-  hideUnreported: boolean,
-  byId: ReadonlyMap<string, GraphTopic>,
-): GraphTopic[] {
-  if (!hideUnreported) return [...topics];
-  const visible = new Set(
-    topics.filter((topic) => topic.proficiency !== null).map((topic) => topic.id),
-  );
-  for (const topic of topics) {
-    if (topic.proficiency === null) continue;
-    let parentId = topic.parentId;
-    while (parentId !== null && !visible.has(parentId)) {
-      visible.add(parentId);
-      parentId = byId.get(parentId)?.parentId ?? null;
-    }
-  }
-  return topics.filter((topic) => visible.has(topic.id));
-}
-
-/** Depth rows, leaves in name and ID order, each parent centred over its children. */
-function layoutTopics(
-  topics: readonly GraphTopic[],
-  byId: ReadonlyMap<string, GraphTopic>,
-): PositionedTopic[] {
-  const children = childrenOf(topics, byId);
-  const roots = topics
-    .filter((topic) => topic.parentId === null || !byId.has(topic.parentId))
-    .sort(byNameThenId);
-
-  const positioned: PositionedTopic[] = [];
-  let nextLeaf = 0;
-  function place(topic: GraphTopic, depth: number): number {
-    const subtopics = children.get(topic.id) ?? [];
-    let x: number;
-    if (subtopics.length === 0) {
-      x = LEFT + nextLeaf * X_GAP;
-      nextLeaf += 1;
-    } else {
-      const xs = subtopics.map((subtopic) => place(subtopic, depth + 1));
-      x = (xs[0] + xs[xs.length - 1]) / 2;
-    }
-    positioned.push({ ...topic, depth, x, y: TOP + depth * Y_GAP });
-    return x;
-  }
-  for (const root of roots) place(root, 0);
-  return positioned;
-}
-
-function connectedIds(
-  topics: readonly GraphTopic[],
-  selectedId: string,
-  byId: ReadonlyMap<string, GraphTopic>,
-): Set<string> {
-  const children = childrenOf(topics, byId);
-  const connected = new Set<string>();
-  const selected = byId.get(selectedId);
-  if (!selected) return connected;
-
-  let ancestor: GraphTopic | undefined = selected;
-  while (ancestor) {
-    connected.add(ancestor.id);
-    ancestor = ancestor.parentId === null ? undefined : byId.get(ancestor.parentId);
-  }
-
-  const stack = [selected.id];
-  while (stack.length > 0) {
-    const id = stack.pop() as string;
-    for (const child of children.get(id) ?? []) {
-      connected.add(child.id);
-      stack.push(child.id);
-    }
-  }
-  return connected;
-}
-
 export function KnowledgeGraph({ store, hideUnreported }: KnowledgeGraphProps) {
-  const state = useTopics(store);
-  const [selectedId, setSelectedId] = useState<string>();
-  const [moved, setMoved] = useState<Record<string, Point>>({});
-  const [drawn, setDrawn] = useState<Point[]>([]);
-  const canvas = useRef<SVGSVGElement>(null);
-  const drag = useRef<
-    | {
-        id: string;
-        startX: number;
-        startY: number;
-        x: number;
-        y: number;
-        scale: number;
-        moved: boolean;
-      }
-    | undefined
-  >(undefined);
-  const suppressClick = useRef<string | undefined>(undefined);
-
-  const topics = useMemo<GraphTopic[] | undefined>(() => {
-    if (state.tree === undefined) return undefined;
-    return [...state.tree.byId.values()].map((topic) => ({
-      id: topic.id,
-      name: topic.name,
-      parentId: topic.parent?.id ?? null,
-      proficiency: topic.proficiency,
-    }));
-  }, [state.tree]);
-
-  useEffect(() => {
-    setMoved({});
-  }, [topics, hideUnreported]);
-
-  const allById = useMemo(
-    () =>
-      topics === undefined
-        ? new Map<string, GraphTopic>()
-        : new Map(topics.map((topic) => [topic.id, topic])),
-    [topics],
+  const { tree, error, open } = useTopics(store);
+  const frame = useRef<HTMLDivElement>(null);
+  const [aspect, setAspect] = useState(1.9);
+  // Pack once. Resizing for the inspector should never reshuffle the trees.
+  useLayoutEffect(() => {
+    const { clientWidth, clientHeight } = frame.current!;
+    if (clientWidth && clientHeight > 120) setAspect(clientWidth / (clientHeight - 100));
+  }, []);
+  const layout = useMemo(
+    () => (tree ? layoutTopics(tree, hideUnreported, aspect) : []),
+    [tree, hideUnreported, aspect],
   );
-  const visible = useMemo(
-    () => (topics === undefined ? [] : visibleTopics(topics, hideUnreported, allById)),
-    [topics, hideUnreported, allById],
-  );
-  const visibleById = useMemo(() => new Map(visible.map((topic) => [topic.id, topic])), [visible]);
-  const layout = useMemo(() => layoutTopics(visible, visibleById), [visible, visibleById]);
-  const positions = useMemo(() => {
-    const map = new Map<string, Point>();
-    for (const node of layout) map.set(node.id, moved[node.id] ?? { x: node.x, y: node.y });
-    return map;
-  }, [layout, moved]);
-
-  // The frame fits the nodes where they actually are, but re-fits only when a drag
-  // ends: measuring mid-drag would rescale the graph under the pointer.
-  useEffect(() => {
-    if (drag.current) return;
-    setDrawn(layout.map((node) => moved[node.id] ?? { x: node.x, y: node.y }));
-  }, [layout, moved]);
-
-  const connected = useMemo(
-    () =>
-      selectedId === undefined || !visibleById.has(selectedId)
-        ? undefined
-        : connectedIds(visible, selectedId, visibleById),
-    [visible, selectedId, visibleById],
-  );
-  const edges = useMemo(
-    () =>
-      visible
-        .filter((topic) => topic.parentId !== null && visibleById.has(topic.parentId))
-        .map((topic) => ({
-          parent: visibleById.get(topic.parentId as string) as GraphTopic,
-          child: topic,
-        })),
-    [visible, visibleById],
-  );
-
-  function openTopic(node: GraphTopic) {
-    if (suppressClick.current !== undefined) {
-      const draggedId = suppressClick.current;
-      suppressClick.current = undefined;
-      if (draggedId === node.id) return;
-    }
-    setSelectedId(node.id);
-    void store.openTopic(node.id);
-  }
-
-  function startDrag(event: ReactPointerEvent<SVGGElement>, node: PositionedTopic) {
-    if (event.button !== 0) return;
-    const origin = positions.get(node.id) ?? { x: node.x, y: node.y };
-    const rect = canvas.current?.getBoundingClientRect();
-    const scale =
-      rect && rect.width > 0 && rect.height > 0
-        ? Math.min(rect.width / bounds.width, rect.height / bounds.height)
-        : 1;
-    drag.current = {
-      id: node.id,
-      startX: event.clientX || 0,
-      startY: event.clientY || 0,
-      x: origin.x,
-      y: origin.y,
-      scale: scale > 0 ? scale : 1,
-      moved: false,
-    };
-    if (typeof event.pointerId === 'number') {
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-    }
-    event.preventDefault();
-  }
-
-  function moveDrag(event: ReactPointerEvent<SVGSVGElement>) {
-    const active = drag.current;
-    if (!active) return;
-    const dx = (event.clientX || 0) - active.startX;
-    const dy = (event.clientY || 0) - active.startY;
-    if (Math.abs(dx) + Math.abs(dy) > 3) active.moved = true;
-    setMoved((current) => ({
-      ...current,
-      [active.id]: { x: active.x + dx / active.scale, y: active.y + dy / active.scale },
-    }));
-    event.preventDefault();
-  }
-
-  function endDrag() {
-    const active = drag.current;
-    if (!active) return;
-    if (active.moved) {
-      suppressClick.current = active.id;
-      setDrawn(layout.map((node) => moved[node.id] ?? { x: node.x, y: node.y }));
-    }
-    drag.current = undefined;
-  }
-
-  const bounds = useMemo(() => {
-    const points = drawn.length > 0 ? drawn : layout;
-    if (points.length === 0) return { x: 0, y: 0, width: 240, height: FRAME_MIN_HEIGHT };
-    const xs = points.map((point) => point.x);
-    const ys = points.map((point) => point.y);
-    const minX = Math.min(...xs) - PAD_X;
-    const minY = Math.min(...ys) - PAD_TOP;
-    return {
-      x: minX,
-      y: minY,
-      width: Math.max(...xs) + PAD_X - minX,
-      height: Math.max(...ys) + PAD_BOTTOM - minY,
-    };
-  }, [drawn, layout]);
-
-  const loadError = state.tree === undefined ? state.error : undefined;
-
   return (
-    <div className="knowledge-graph" role="group" aria-label="Topic graph">
-      {loadError ? <p className="knowledge-error">Could not load the graph: {loadError}</p> : null}
-      {topics === undefined && !loadError ? <p className="knowledge-muted">Loading...</p> : null}
-      {topics !== undefined && topics.length === 0 && !loadError ? (
-        <p className="knowledge-empty">No topics yet.</p>
-      ) : null}
-
-      {layout.length > 0 ? (
-        <div className="graph-scroll">
-          <svg
-            ref={canvas}
-            className="graph-canvas"
-            viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
-            preserveAspectRatio="xMidYMid meet"
-            style={{
-              width: `min(100%, ${bounds.width}px)`,
-              height: Math.max(bounds.height, FRAME_MIN_HEIGHT),
-            }}
-            onPointerMove={moveDrag}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-          >
-            {edges.map(({ parent, child }) => {
-              const from = positions.get(parent.id) as Point;
-              const to = positions.get(child.id) as Point;
-              const faded =
-                connected !== undefined && (!connected.has(parent.id) || !connected.has(child.id));
-              return (
-                <line
-                  key={`${parent.id}->${child.id}`}
-                  className={faded ? 'graph-edge graph-faded' : 'graph-edge'}
-                  data-edge={`${parent.id}->${child.id}`}
-                  data-faded={faded ? 'true' : undefined}
-                  x1={from.x}
-                  y1={from.y}
-                  x2={to.x}
-                  y2={to.y}
-                />
-              );
-            })}
-
-            {layout.map((node) => {
-              const position = positions.get(node.id) as Point;
-              const faded = connected !== undefined && !connected.has(node.id);
-              const topLevel = node.depth === 0;
-              return (
-                <g
-                  key={node.id}
-                  className={`graph-node${topLevel ? ' graph-node-top' : ''}${
-                    faded ? ' graph-faded' : ''
-                  }`}
-                  data-topic-id={node.id}
-                  data-proficiency={node.proficiency ?? 'unreported'}
-                  data-depth={node.depth}
-                  data-selected={selectedId === node.id ? 'true' : undefined}
-                  data-faded={faded ? 'true' : undefined}
-                  transform={`translate(${position.x} ${position.y})`}
-                  role="button"
-                  tabIndex={0}
-                  onPointerDown={(event) => startDrag(event, node)}
-                  onClick={() => openTopic(node)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      openTopic(node);
-                    }
-                  }}
-                >
-                  <circle
-                    className="graph-dot"
-                    r={topLevel ? 15 : 9}
-                    strokeDasharray={node.proficiency === null ? '4 3' : undefined}
-                  />
-                  <text y={topLevel ? 27 : 21}>{node.name}</text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-      ) : null}
+    <div ref={frame} className="knowledge-graph" role="group" aria-label="Topic graph">
+      {!tree ? (
+        error ? (
+          <p className="knowledge-error">Could not load the graph: {error}</p>
+        ) : (
+          <p className="knowledge-muted">Loading...</p>
+        )
+      ) : !layout.length ? (
+        <p className="knowledge-empty">
+          {tree.byId.size ? 'No topics with reported proficiency.' : 'No topics yet.'}
+        </p>
+      ) : (
+        <Network
+          key={layout.map((n) => `${n.id}:${n.parentId}`).join(',')}
+          layout={layout}
+          selectedId={open?.id}
+          store={store}
+        />
+      )}
     </div>
+  );
+}
+
+function Network({
+  layout,
+  selectedId,
+  store,
+}: {
+  layout: GraphNode[];
+  selectedId?: string;
+  store: TopicStore;
+}) {
+  const canvas = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState({ width: 900, height: 600 });
+  const [view, setView] = useState<Camera>();
+  const [moved, setMoved] = useState<Record<string, Point>>({});
+  const [hover, setHover] = useState<string>();
+  const [focus, setFocus] = useState<string>();
+  const [cursor, setCursor] = useState(layout[0].id);
+  const [query, setQuery] = useState('');
+  const [index, setIndex] = useState(0);
+  const nodes = useMemo(
+    () => layout.map((node) => ({ ...node, ...moved[node.id] })),
+    [layout, moved],
+  );
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const fitted = useMemo(() => fit(nodes, size), [nodes, size]);
+  // In a split phone view, show the selected neighbourhood at a readable scale.
+  const selected = selectedId ? byId.get(selectedId) : undefined;
+  const automatic = useMemo(
+    () =>
+      selected && size.height < 300 && fitted.scale < 0.75
+        ? { x: selected.x, y: selected.y, scale: 0.75 }
+        : fitted,
+    [selected, size.height, fitted],
+  );
+  const camera = view ?? automatic;
+  const minScale = fitted.scale / 2;
+  const clamp = (scale: number) => Math.max(minScale, Math.min(6, scale));
+  const search = query.trim().toLowerCase();
+  const matches = search ? nodes.filter((n) => n.name.toLowerCase().includes(search)) : [];
+  const active = focus ?? hover ?? matches[index]?.id ?? selectedId;
+  const current = active ? byId.get(active) : undefined;
+  const resting = useMemo(() => placeLabels(nodes, camera, size), [nodes, camera, size]);
+  // Keep visible labels under the pointer; only make room for a hidden one.
+  const labels =
+    active && !resting.has(active) ? placeLabels(nodes, camera, size, active) : resting;
+  const pointers = useRef(new Map<number, Point>());
+  const drag = useRef<{ node?: GraphNode; start: Point; camera: Camera; moved: boolean }>(
+    undefined,
+  );
+  const suppressClick = useRef(false);
+
+  // Opening the inspector can crop a zoomed view. Keep its topic on screen
+  // without undoing manual panning or rearranging nodes.
+  useLayoutEffect(() => {
+    if (!selected || drag.current) return;
+    setView((previous) => {
+      if (!previous) return previous;
+      const dx = Math.abs(selected.x - previous.x) * previous.scale;
+      const dy = Math.abs(selected.y - previous.y) * previous.scale;
+      if (dx < size.width / 2 - 20 && dy < size.height / 2 - 20) return previous;
+      return { x: selected.x, y: selected.y, scale: previous.scale };
+    });
+  }, [selected, size]);
+
+  useLayoutEffect(() => {
+    const svg = canvas.current!;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height) setSize({ width, height });
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const svg = canvas.current!;
+    function wheel(event: WheelEvent) {
+      event.preventDefault();
+      if (pointers.current.size) return;
+      const box = svg.getBoundingClientRect();
+      const pointer = {
+        x: event.clientX - box.left - box.width / 2,
+        y: event.clientY - box.top - box.height / 2,
+      };
+      const delta =
+        event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? box.height : 1);
+      setView((view) => {
+        const c = view ?? automatic;
+        return zoomAt(
+          c,
+          pointer,
+          Math.max(
+            fitted.scale / 2,
+            Math.min(6, c.scale * Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.002))),
+          ),
+        );
+      });
+    }
+    svg.addEventListener('wheel', wheel, { passive: false });
+    return () => svg.removeEventListener('wheel', wheel);
+  }, [automatic, fitted]);
+
+  function point(event: ReactPointerEvent) {
+    const box = canvas.current!.getBoundingClientRect();
+    return {
+      x: event.clientX - box.left - box.width / 2,
+      y: event.clientY - box.top - box.height / 2,
+    };
+  }
+  function start(event: ReactPointerEvent<SVGSVGElement>) {
+    if (event.button !== 0 || pointers.current.size >= 2) return;
+    if (focus) event.currentTarget.querySelector<SVGGElement>(':focus')?.blur();
+    const target = (event.target as Element).closest<SVGGElement>('[data-topic-id]');
+    (target ?? event.currentTarget).setPointerCapture?.(event.pointerId);
+    const start = point(event);
+    const node = byId.get(target?.dataset.topicId ?? '');
+    pointers.current.set(event.pointerId, start);
+    suppressClick.current = pointers.current.size > 1;
+    drag.current = { node, start, camera, moved: false };
+    event.preventDefault();
+  }
+  function move(event: ReactPointerEvent<SVGSVGElement>) {
+    const gesture = drag.current;
+    const old = pointers.current.get(event.pointerId);
+    if (!gesture || !old) return;
+    const next = point(event);
+    pointers.current.set(event.pointerId, next);
+    if (pointers.current.size === 2) {
+      const other = [...pointers.current.values()].find((p) => p !== next)!;
+      const distance = (p: Point) => Math.max(1, Math.hypot(p.x - other.x, p.y - other.y));
+      const zoom = zoomAt(
+        gesture.camera,
+        { x: (old.x + other.x) / 2, y: (old.y + other.y) / 2 },
+        clamp((gesture.camera.scale * distance(next)) / distance(old)),
+      );
+      gesture.camera = {
+        ...zoom,
+        x: zoom.x + (old.x - next.x) / (2 * zoom.scale),
+        y: zoom.y + (old.y - next.y) / (2 * zoom.scale),
+      };
+      setView(gesture.camera);
+      return;
+    }
+    const { start, camera: c, node } = gesture;
+    if (!gesture.moved && Math.hypot(next.x - start.x, next.y - start.y) < 4) return;
+    suppressClick.current = gesture.moved = true;
+    const dx = (next.x - start.x) / c.scale,
+      dy = (next.y - start.y) / c.scale;
+    if (node) {
+      setView(c);
+      setMoved((previous) => ({ ...previous, [node.id]: { x: node.x + dx, y: node.y + dy } }));
+    } else setView({ ...c, x: c.x - dx, y: c.y - dy });
+  }
+  function end(event: ReactPointerEvent) {
+    if (!pointers.current.delete(event.pointerId)) return;
+    const [remaining] = pointers.current.values();
+    drag.current = remaining
+      ? { start: remaining, camera: drag.current!.camera, moved: true }
+      : undefined;
+    if (event.pointerType === 'touch') setHover(undefined);
+  }
+  function find(text: string, i: number) {
+    setHover(undefined);
+    setQuery(text);
+    setIndex(i);
+    const term = text.trim().toLowerCase();
+    const node = term && nodes.filter((n) => n.name.toLowerCase().includes(term))[i];
+    if (node) {
+      setCursor(node.id);
+      setView({ x: node.x, y: node.y, scale: Math.max(1, camera.scale) });
+    }
+  }
+  function zoom(factor: number) {
+    setView({ ...camera, scale: clamp(camera.scale * factor) });
+  }
+  const width = size.width / camera.scale,
+    height = size.height / camera.scale;
+  const dotScale = Math.max(0.36, Math.min(1, Math.sqrt(camera.scale)));
+  return (
+    <>
+      <div className="graph-controls">
+        <label className="graph-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Find topic"
+            placeholder="Find topic"
+            value={query}
+            onChange={(e) => find(e.target.value, 0)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && matches.length) {
+                e.preventDefault();
+                find(query, (index + (e.shiftKey ? -1 : 1) + matches.length) % matches.length);
+              }
+            }}
+          />
+          {search && (
+            <span role="status">{matches.length ? `${index + 1}/${matches.length}` : '0'}</span>
+          )}
+        </label>
+        <button
+          type="button"
+          title="Zoom out"
+          aria-label="Zoom out"
+          disabled={camera.scale <= minScale}
+          onClick={() => zoom(1 / 1.35)}
+        >
+          <Minus size={16} />
+        </button>
+        <button
+          type="button"
+          title="Zoom in"
+          aria-label="Zoom in"
+          disabled={camera.scale >= 6}
+          onClick={() => zoom(1.35)}
+        >
+          <Plus size={16} />
+        </button>
+        <button
+          type="button"
+          title="Fit all topics"
+          aria-label="Fit"
+          onClick={() => setView(fitted)}
+        >
+          <Maximize size={16} />
+        </button>
+        <button
+          type="button"
+          title="Reset layout"
+          aria-label="Reset"
+          onClick={() => {
+            setMoved({});
+            setView(undefined);
+            find('', 0);
+          }}
+        >
+          <RotateCcw size={16} />
+        </button>
+      </div>
+      <svg
+        ref={canvas}
+        className="graph-canvas"
+        aria-label="Topics. Left and right move between topics, up to parent, down to first child. Shift and arrows pan. Plus and minus zoom, zero fits all."
+        viewBox={`${camera.x - width / 2} ${camera.y - height / 2} ${width} ${height}`}
+        onPointerDown={start}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onLostPointerCapture={end}
+        onKeyDown={(e) => {
+          if (e.key === '+' || e.key === '=') zoom(1.35);
+          else if (e.key === '-') zoom(1 / 1.35);
+          else if (e.key === '0') setView(fitted);
+          else if (e.key.startsWith('Arrow') && !e.shiftKey) {
+            const i = nodes.findIndex((n) => n.id === focus);
+            const next =
+              e.key === 'ArrowUp'
+                ? nodes.findIndex((n) => n.id === nodes[i]?.parentId)
+                : e.key === 'ArrowDown'
+                  ? nodes.findIndex((n) => n.parentId === focus)
+                  : (i + nodes.length + (e.key === 'ArrowLeft' ? -1 : 1)) % nodes.length;
+            e.currentTarget
+              .querySelectorAll<SVGGElement>('.graph-node')
+              [next]?.focus({ preventScroll: true });
+          } else if (e.key.startsWith('Arrow')) {
+            const step = 70 / camera.scale;
+            setView({
+              ...camera,
+              x: camera.x + (e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0),
+              y: camera.y + (e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0),
+            });
+          } else return;
+          e.preventDefault();
+        }}
+      >
+        {nodes.map((child) => {
+          const parent = child.parentId && byId.get(child.parentId);
+          if (!parent) return null;
+          const faded = current && parent !== current && child !== current;
+          return (
+            <line
+              key={child.id}
+              className="graph-edge"
+              data-edge={`${parent.id}->${child.id}`}
+              data-faded={faded || undefined}
+              data-active={(current && !faded) || undefined}
+              x1={parent.x}
+              y1={parent.y}
+              x2={child.x}
+              y2={child.y}
+            />
+          );
+        })}
+        {nodes.map((node) => {
+          const faded =
+            current &&
+            node !== current &&
+            node.id !== current.parentId &&
+            node.parentId !== current.id;
+          const label = labels.get(node.id);
+          const radius = (node.depth === 0 ? 12 : node.has_children ? 9 : 7) * dotScale;
+          return (
+            <g
+              key={node.id}
+              className={`graph-node${node.depth === 0 ? ' graph-node-top' : ''}`}
+              data-topic-id={node.id}
+              data-depth={node.depth}
+              data-proficiency={node.proficiency ?? 'unreported'}
+              data-faded={faded || undefined}
+              data-active={node === current || undefined}
+              data-selected={selectedId === node.id || undefined}
+              transform={`translate(${node.x} ${node.y}) scale(${1 / camera.scale})`}
+              role="button"
+              aria-label={`${node.name}: ${node.proficiency ?? 'unreported'}`}
+              tabIndex={cursor === node.id ? 0 : -1}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== 'touch' && !drag.current) setHover(node.id);
+              }}
+              onPointerLeave={() => setHover(undefined)}
+              onFocus={() => {
+                setCursor(node.id);
+                setFocus(node.id);
+                if (!label) setView({ x: node.x, y: node.y, scale: Math.max(1, camera.scale) });
+              }}
+              onBlur={() => setFocus(undefined)}
+              onClick={(e) => {
+                if (!suppressClick.current || e.detail === 0) void store.openTopic(node.id);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  void store.openTopic(node.id);
+                }
+              }}
+            >
+              <title>
+                {node.name}: {node.proficiency ?? 'unreported'}
+              </title>
+              <circle
+                className="graph-dot"
+                r={radius}
+                strokeDasharray={node.proficiency === null ? '4 3' : undefined}
+              />
+              <circle className="graph-hit" r={Math.max(6, 16 * dotScale)} />
+              {label && (
+                <text x={label.x} y={label.y} dy="0.35em">
+                  {node.name.length > 22 ? `${node.name.slice(0, 21)}…` : node.name}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      <ul className="graph-key" aria-label="Proficiency">
+        {[...PROFICIENCY_LEVELS, { value: 'unreported', label: 'Unreported' }].map((level) => (
+          <li key={level.value} data-proficiency={level.value}>
+            <svg width="14" height="14" aria-hidden="true">
+              <circle
+                className="graph-dot"
+                cx="7"
+                cy="7"
+                r="5.5"
+                strokeDasharray={level.value === 'unreported' ? '3 2' : undefined}
+              />
+            </svg>
+            {level.label}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

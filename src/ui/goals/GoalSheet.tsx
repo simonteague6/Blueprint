@@ -1,8 +1,8 @@
-import type { GoalCommitmentReference, GoalFields, GoalItem } from '../../operations/types.js';
+import type { GoalCommitmentReference, GoalItem } from '../../operations/types.js';
 import { COMMITMENT_STATE_LABELS, COMMITMENT_TYPE_LABELS } from '../labels.js';
 import { GOAL_FIELDS } from './fields.js';
-import { GoalForm } from './GoalForm.js';
 import { PencilIcon } from '../PencilIcon.js';
+import { ChevronDown, Plus } from 'lucide-react';
 
 const SMART_FIELDS = GOAL_FIELDS.slice(1);
 
@@ -11,11 +11,8 @@ interface GoalSheetProps {
   expanded: boolean;
   selectedCommitmentId?: string;
   editing: boolean;
-  canEdit: boolean;
   onToggle: () => void;
   onEdit: () => void;
-  onSave: (values: GoalFields) => Promise<string | undefined>;
-  onCancel: () => void;
   onDelete: () => void;
   onNewCommitment?: () => void;
   onSelectCommitment: (commitment: GoalCommitmentReference) => void;
@@ -26,11 +23,8 @@ export function GoalSheet({
   expanded,
   selectedCommitmentId,
   editing,
-  canEdit,
   onToggle,
   onEdit,
-  onSave,
-  onCancel,
   onDelete,
   onNewCommitment,
   onSelectCommitment,
@@ -38,7 +32,7 @@ export function GoalSheet({
   const bodyId = `goal-body-${goal.id}`;
 
   return (
-    <li>
+    <li id={`goal-${goal.id}`}>
       <article className={`goal-sheet${expanded ? ' open' : ''}`}>
         <div className="goal-sheet-head">
           <button
@@ -57,10 +51,10 @@ export function GoalSheet({
               {goal.commitments.length === 1 ? 'commitment' : 'commitments'}
             </span>
             <span className="sheet-caret" aria-hidden="true">
-              {expanded ? '−' : '+'}
+              <ChevronDown size={17} />
             </span>
           </button>
-          {expanded && canEdit && !editing ? (
+          {expanded ? (
             <button
               type="button"
               className="goal-edit"
@@ -74,20 +68,14 @@ export function GoalSheet({
 
         <div id={bodyId}>
           {expanded ? (
-            editing ? (
-              <GoalForm initial={goal} onSave={onSave} onCancel={onCancel} />
-            ) : (
-              <>
-                <dl className="smart">
-                  {SMART_FIELDS.map(({ key, label }) => (
-                    <div className="smart-row" key={key}>
-                      <dt>{label}</dt>
-                      <dd>{goal[key]}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </>
-            )
+            <dl className="smart">
+              {SMART_FIELDS.map(({ key, label }) => (
+                <div className="smart-row" key={key}>
+                  <dt>{label}</dt>
+                  <dd>{goal[key]}</dd>
+                </div>
+              ))}
+            </dl>
           ) : (
             <p className="goal-success">
               <span>Success</span> {goal.measurable}
@@ -125,6 +113,7 @@ export function GoalSheet({
             <div className="goal-actions">
               {onNewCommitment ? (
                 <button type="button" className="goal-new-commitment" onClick={onNewCommitment}>
+                  <Plus size={15} aria-hidden="true" />
                   New commitment for this goal
                 </button>
               ) : null}

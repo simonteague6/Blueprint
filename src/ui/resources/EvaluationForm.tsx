@@ -7,6 +7,7 @@ import {
 import type { ResourceEvaluation } from '../../operations/types.js';
 import { localToday } from '../../shared/today.js';
 import { messageOf } from '../message.js';
+import { EditorForm } from '../EditorForm.js';
 
 const SECTIONS = [
   ['verdict', 'Verdict'],
@@ -90,16 +91,13 @@ export function EvaluationForm({ initial, onSave, onCancel }: EvaluationFormProp
   }
 
   return (
-    <form
-      className="resource-form resource-eval-form"
+    <EditorForm
+      title={initial === undefined ? 'Add evaluation' : 'Edit evaluation'}
       onSubmit={submit}
-      noValidate
-      aria-labelledby={`${prefix}-heading`}
+      onCancel={onCancel}
+      busy={busy}
     >
-      <h2 className="resource-form-title" id={`${prefix}-heading`}>
-        {initial === undefined ? 'Add evaluation' : 'Edit evaluation'}
-      </h2>
-      <div className="resource-field">
+      <div className="editor-field">
         <div className="resource-field-head">
           <label htmlFor={`${prefix}-review-date`}>Review date</label>
         </div>
@@ -116,7 +114,7 @@ export function EvaluationForm({ initial, onSave, onCancel }: EvaluationFormProp
         const id = `${prefix}-${key}`;
         const length = values[key].length;
         return (
-          <div className="resource-field" key={key}>
+          <div className="editor-field" key={key}>
             <div className="resource-field-head">
               <label htmlFor={id}>{label}</label>
               {length >= EVALUATION_SECTION_MAX - 20 ? (
@@ -186,7 +184,7 @@ export function EvaluationForm({ initial, onSave, onCancel }: EvaluationFormProp
         ) : null}
       </fieldset>
 
-      <div className="resource-field">
+      <div className="editor-field">
         <div className="resource-field-head">
           <label htmlFor={`${prefix}-revisit`}>Revisit</label>
           {values.revisit.length >= EVALUATION_SECTION_MAX - 20 ? (
@@ -209,15 +207,6 @@ export function EvaluationForm({ initial, onSave, onCancel }: EvaluationFormProp
           {refusal}
         </p>
       )}
-
-      <div className="resource-form-actions">
-        <button type="submit" className="resource-save" disabled={busy}>
-          Save
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </EditorForm>
   );
 }

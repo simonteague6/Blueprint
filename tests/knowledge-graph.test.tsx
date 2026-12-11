@@ -231,7 +231,35 @@ describe('knowledge graph', () => {
     expect(dialog.textContent).toContain('Rust');
   });
 
-  it('lays out depth rows with leaves in name order and parents centred', async () => {
+  it('uses one tab stop and follows real parent links with the arrow keys', async () => {
+    const { container } = await openGraph(createFakeKnowledgeClient(seed));
+    const root = graphNode(container, 'topic_5');
+    const child = graphNode(container, 'topic_6');
+    fireEvent.focusIn(root);
+    fireEvent.keyDown(root, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(child);
+    expect(container.querySelectorAll('.graph-node[tabindex="0"]')).toHaveLength(1);
+    fireEvent.keyDown(child, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(root);
+  });
+
+  it('pinches to zoom and continues panning with the remaining finger', async () => {
+    const { container } = await openGraph(createFakeKnowledgeClient(seed));
+    const canvas = container.querySelector('.graph-canvas')!;
+    const box = () => canvas.getAttribute('viewBox')!.split(' ').map(Number);
+    const before = box();
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 2, clientX: 110, clientY: 10 });
+    fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 210, clientY: 10 });
+    const zoomed = box();
+    expect(zoomed[2]).toBeCloseTo(before[2] / 2);
+    fireEvent.pointerUp(canvas, { pointerId: 2 });
+    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 80, clientY: 10 });
+    expect(box()[0]).toBeLessThan(zoomed[0]);
+    expect(box()[2]).toBeCloseTo(zoomed[2]);
+  });
+
+  it('centres a two-leaf fork with leaves in name order', async () => {
     const client = createFakeKnowledgeClient([
       { id: 'topic_1', name: 'Python', parentId: null, proficiency: 'advanced' },
       { id: 'topic_2', name: 'zebra', parentId: 'topic_1', proficiency: null },
@@ -266,7 +294,7 @@ describe('knowledge graph', () => {
     expect(screen.queryByRole('complementary')).toBeNull();
   });
 
-  it('grows the frame to fit a node dragged past its edge', async () => {
+  it('holds the camera steady after dragging until Fit includes the moved node', async () => {
     const client = createFakeKnowledgeClient(seed);
     const { container } = await openGraph(client);
     const canvas = container.querySelector('.graph-canvas') as SVGSVGElement;
@@ -278,10 +306,43 @@ describe('knowledge graph', () => {
     fireEvent.pointerMove(node, { pointerId: 1, clientX: 610, clientY: 10 });
     fireEvent.pointerUp(node, { pointerId: 1, clientX: 610, clientY: 10 });
 
+    expect(widthOf()).toBe(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
     expect(widthOf()).toBeGreaterThan(before);
     expect(Number(pointOf(container, 'topic_7').x) + 56).toBeLessThanOrEqual(
       Number((canvas.getAttribute('viewBox') ?? '').split(' ')[0]) + widthOf(),
     );
+  });
+
+  it('keeps the world point under the pointer fixed during wheel zoom', async () => {
+    const { container } = await openGraph(createFakeKnowledgeClient(seed));
+    const canvas = container.querySelector('.graph-canvas') as SVGSVGElement;
+    canvas.getBoundingClientRect = () => new DOMRect(20, 30, 900, 600);
+    const box = () => canvas.getAttribute('viewBox')!.split(' ').map(Number);
+    const [x, y, w, h] = box();
+    const wheel = new MouseEvent('wheel', { clientX: 245, clientY: 480 });
+    fireEvent(canvas, Object.assign(wheel, { deltaY: -120, deltaMode: 0 }));
+    const [left, top, width, height] = box();
+    expect(width).toBeLessThan(w);
+    expect(left + width / 4).toBeCloseTo(x + w / 4);
+    expect(top + height * 0.75).toBeCloseTo(y + h * 0.75);
+  });
+
+  it('locates crowded topics by name without opening an editor or inventing edges', async () => {
+    const topics = Array.from({ length: 120 }, (_, i) => ({
+      id: `child_${i}`,
+      name: `Leaf ${i}`,
+      parentId: 'topic_1',
+      proficiency: null,
+    }));
+    const { container } = await openGraph(createFakeKnowledgeClient([seed[0], ...topics, seed[6]]));
+    expect(edgesOf(container).sort()).toEqual(topics.map((t) => `topic_1->${t.id}`).sort());
+    expect(container.querySelectorAll('.graph-node text').length).toBeLessThan(topics.length);
+    const input = screen.getByRole('searchbox', { name: 'Find topic' });
+    fireEvent.change(input, { target: { value: 'leaf 99' } });
+    expect(graphNode(container, 'child_99').getAttribute('data-active')).toBe('true');
+    expect(screen.getByText('Leaf 99', { selector: 'text' })).toBeTruthy();
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('has no graph settings beyond the hide toggle', async () => {

@@ -10,9 +10,10 @@ import type {
 import { createHttpCommitmentsClient } from '../commitments/client.js';
 import { createHttpPeriodsClient } from '../periods/client.js';
 import { readJson } from '../http.js';
+import type { ResourcesClient } from '../resources/client.js';
 
-export interface HomeClient {
-  listActiveCommitments(): Promise<ListResult<CommitmentSummary>>;
+export interface HomeClient extends Pick<ResourcesClient, 'listResources'> {
+  listActiveCommitments(cursor?: string): Promise<ListResult<CommitmentSummary>>;
   getCommitment(id: string): Promise<ReadResult<CommitmentItem>>;
   listPeriods(cursor?: string): Promise<PeriodListResult>;
   getPeriod(id: string): Promise<ReadResult<PeriodItem>>;
@@ -24,8 +25,9 @@ export function createHttpHomeClient(fetchImpl: typeof fetch = fetch): HomeClien
   const commitments = createHttpCommitmentsClient(fetchImpl);
   const periods = createHttpPeriodsClient(fetchImpl);
   return {
-    listActiveCommitments: () => commitments.listCommitments({ state: 'active' }),
+    listActiveCommitments: (cursor) => commitments.listCommitments({ state: 'active', cursor }),
     getCommitment: (id) => commitments.getCommitment(id),
+    listResources: commitments.listResources,
     listPeriods: (cursor) =>
       periods.listPeriods({ limit: 100, ...(cursor === undefined ? {} : { cursor }) }),
     getPeriod: (id) => periods.getPeriod(id),

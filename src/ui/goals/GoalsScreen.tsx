@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Plus } from 'lucide-react';
 import type { GoalCommitmentReference, GoalFields, GoalItem } from '../../operations/types.js';
 import { CareerDirectionBlock } from './CareerDirectionBlock.js';
 import { GoalForm } from './GoalForm.js';
@@ -10,13 +11,14 @@ import './goals.css';
 
 interface GoalsScreenProps {
   client: GoalsClient;
+  dataVersion?: number;
   /** The app-shell drawer consumes this selection; this screen only reports it. */
   onSelectCommitment?: (commitment: GoalCommitmentReference) => void;
   /** Opens the commitment form with this goal; the app shell owns the route. */
   onNewCommitment?: (goal: GoalItem) => void;
 }
 
-type FormTarget = { kind: 'create'; title: string } | { kind: 'edit'; id: string };
+type FormTarget = { kind: 'create' } | { kind: 'edit'; id: string };
 
 const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
 
@@ -27,7 +29,12 @@ function deleteConfirmation(goal: GoalItem): string {
   return `Delete "${goal.title}"? Its ${links} commitment ${effect} removed. The commitments themselves are kept.`;
 }
 
-export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: GoalsScreenProps) {
+export function GoalsScreen({
+  client,
+  onSelectCommitment,
+  onNewCommitment,
+  dataVersion,
+}: GoalsScreenProps) {
   const store = useMemo(() => createGoalsStore(client), [client]);
   const state = useGoals(store);
   /** Undefined until the learner toggles a sheet; the first Goal starts expanded. */
@@ -36,22 +43,31 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
   );
   const [selectedCommitmentId, setSelectedCommitmentId] = useState<string>();
   const [form, setForm] = useState<FormTarget>();
-  const [newGoalTitle, setNewGoalTitle] = useState('');
+  const [targetId, setTargetId] = useState<string>();
   const [actionError, setActionError] = useState<string>();
 
-  const firstGoalExpanded: ReadonlySet<string> =
-    state.status === 'ready' && state.goals[0] !== undefined
-      ? new Set([state.goals[0].id])
-      : NOTHING_EXPANDED;
-  const openGoals = toggledExpanded ?? firstGoalExpanded;
+  const goals = state.status === 'ready' ? state.goals : [];
+  const first = goals.find((goal) => goal.id === targetId) ?? goals[0];
+  const openGoals = toggledExpanded ?? (first ? new Set([first.id]) : NOTHING_EXPANDED);
 
   useEffect(() => {
     setToggledExpanded(undefined);
     setForm(undefined);
-    setNewGoalTitle('');
+    setTargetId(new URLSearchParams(location.search).get('goal') ?? undefined);
     setActionError(undefined);
-    void store.load();
   }, [store]);
+
+  useEffect(() => {
+    void store.load();
+  }, [store, dataVersion]);
+
+  useEffect(() => {
+    if (!targetId || state.status !== 'ready') return;
+    const target = document.getElementById(`goal-${targetId}`);
+    if (!target) return;
+    target.scrollIntoView({ block: 'start' });
+    target.querySelector('button')?.focus({ preventScroll: true });
+  }, [targetId, state.status]);
 
   /** Copies the open sheets (or the default before any toggle) and applies one change. */
   function updateExpanded(change: (next: Set<string>) => void) {
@@ -74,13 +90,6 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
     onSelectCommitment?.(commitment);
   }
 
-  function startCreate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setActionError(undefined);
-    setForm({ kind: 'create', title: newGoalTitle.trim() });
-    setNewGoalTitle('');
-  }
-
   function startEdit(goal: GoalItem) {
     setActionError(undefined);
     setForm({ kind: 'edit', id: goal.id });
@@ -91,6 +100,7 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
       const created = await store.create(values);
       if (typeof created === 'string') return created;
       setToggledExpanded(new Set(openGoals).add(created.id));
+      setTargetId(created.id);
       setForm(undefined);
       return undefined;
     }
@@ -116,8 +126,32 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
   }
 
   return (
-    <section className="goal-sheets" aria-label="Goals">
-      <h1>Goals</h1>
+    <section className="goal-sheets collection" aria-label="Goals">
+      <header>
+        <h1>
+          Goals <span>{goals.length}</span>
+        </h1>
+        {state.status === 'ready' && (
+          <button
+            className="primary-action"
+            type="button"
+            onClick={() => {
+              setActionError(undefined);
+              setForm({ kind: 'create' });
+            }}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Add goal
+          </button>
+        )}
+      </header>
+      {form && (
+        <GoalForm
+          initial={form.kind === 'edit' ? goals.find((goal) => goal.id === form.id) : undefined}
+          onSave={save}
+          onCancel={() => setForm(undefined)}
+        />
+      )}
 
       {state.status === 'error' ? (
         <p className="goal-error" role="alert">
@@ -131,16 +165,16 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
         </p>
       )}
 
-      {state.status === 'ready' ? (
-        <CareerDirectionBlock text={state.direction} onSave={store.saveDirection} />
-      ) : null}
+      <div className="goal-stack">
+        {state.status === 'ready' ? (
+          <CareerDirectionBlock text={state.direction} onSave={store.saveDirection} />
+        ) : null}
 
-      {state.status === 'ready' && state.goals.length === 0 ? (
-        <p className="goal-empty-stack">No goals yet</p>
-      ) : null}
+        {state.status === 'ready' && state.goals.length === 0 ? (
+          <p className="goal-empty-stack">No goals yet</p>
+        ) : null}
 
-      {state.status === 'ready' ? (
-        <>
+        {state.status === 'ready' ? (
           <ol className="goal-sheet-list">
             {state.goals.map((goal) => {
               const editing = form?.kind === 'edit' && form.id === goal.id;
@@ -151,13 +185,10 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
                   expanded={openGoals.has(goal.id)}
                   selectedCommitmentId={selectedCommitmentId}
                   editing={editing}
-                  canEdit={form === undefined && openGoals.has(goal.id)}
                   onToggle={() => {
                     if (!editing) toggle(goal.id);
                   }}
                   onEdit={() => startEdit(goal)}
-                  onSave={save}
-                  onCancel={() => setForm(undefined)}
                   onDelete={() => void deleteGoal(goal)}
                   onNewCommitment={
                     onNewCommitment === undefined ? undefined : () => onNewCommitment(goal)
@@ -166,37 +197,9 @@ export function GoalsScreen({ client, onSelectCommitment, onNewCommitment }: Goa
                 />
               );
             })}
-
-            <li>
-              {form?.kind === 'create' ? (
-                <article className="goal-sheet open goal-sheet-new">
-                  <div className="goal-sheet-head goal-sheet-head-static">
-                    <span className="goal-sheet-title">
-                      <span className="goal-title">New goal</span>
-                    </span>
-                  </div>
-                  <GoalForm
-                    initial={form.title === '' ? undefined : { title: form.title }}
-                    onSave={save}
-                    onCancel={() => setForm(undefined)}
-                  />
-                </article>
-              ) : form === undefined ? (
-                <form className="goal-new-row" onSubmit={startCreate}>
-                  <label htmlFor="new-goal">New goal</label>
-                  <input
-                    id="new-goal"
-                    value={newGoalTitle}
-                    placeholder="Goal title"
-                    onChange={(event) => setNewGoalTitle(event.target.value)}
-                  />
-                  <button type="submit">Add goal</button>
-                </form>
-              ) : null}
-            </li>
           </ol>
-        </>
-      ) : null}
+        ) : null}
+      </div>
     </section>
   );
 }

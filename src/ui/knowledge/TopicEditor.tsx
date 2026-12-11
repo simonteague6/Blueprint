@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ChevronRight, Plus, X } from 'lucide-react';
+import { PencilIcon } from '../PencilIcon.js';
 import type { TopicProficiency, TopicSummary, WriteError } from '../../operations/types.js';
 import { DeleteControl } from './DeleteControl.js';
 import { MoveControl } from './MoveControl.js';
 import { ProficiencyControl } from './ProficiencyControl.js';
+import { TopicForm } from './TopicForm.js';
 import { messageOf, parentPathOf, type TopicStore } from './topics.js';
 import { useTopics } from './useTopics.js';
 import './knowledge.css';
 
 export interface TopicEditorProps {
   store: TopicStore;
+  onSelectCommitment?: (id: string) => void;
   onClose: () => void;
 }
 
@@ -24,14 +28,13 @@ function hintFor(topic: TopicSummary): string {
     : `${topic.name} also exists under ${parent}`;
 }
 
-export function TopicEditor({ store, onClose }: TopicEditorProps) {
+export function TopicEditor({ store, onClose, onSelectCommitment }: TopicEditorProps) {
   const state = useTopics(store);
   const open = state.open;
-  const panelRef = useRef<HTMLElement>(null);
+  const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState('');
   const [renameError, setRenameError] = useState<WriteFailure>();
-  const [subtopicName, setSubtopicName] = useState('');
-  const [subtopicError, setSubtopicError] = useState<WriteFailure>();
+  const [adding, setAdding] = useState(false);
   const [proficiencyBusy, setProficiencyBusy] = useState(false);
   const [proficiencyError, setProficiencyError] = useState<string>();
 
@@ -39,7 +42,6 @@ export function TopicEditor({ store, onClose }: TopicEditorProps) {
   const read = open?.read;
   const currentName = read?.item.name ?? summary?.name ?? '';
   const parentPath = summary === undefined ? '' : parentPathOf(summary.path);
-  const currentPath = parentPath === '' ? currentName : `${parentPath}/${currentName}`;
   const elsewhere = useMemo(
     () =>
       read === undefined
@@ -47,19 +49,6 @@ export function TopicEditor({ store, onClose }: TopicEditorProps) {
         : store.sameNameTopics(read.item.name, parentPath, read.item.id).elsewhere,
     [store, read, parentPath],
   );
-
-  useEffect(() => {
-    panelRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    setName(open?.read?.item.name ?? summary?.name ?? '');
-    setRenameError(undefined);
-    setSubtopicName('');
-    setSubtopicError(undefined);
-    setProficiencyBusy(false);
-    setProficiencyError(undefined);
-  }, [open?.id]);
 
   useEffect(() => {
     if (read !== undefined) setName(read.item.name);
@@ -92,27 +81,9 @@ export function TopicEditor({ store, onClose }: TopicEditorProps) {
         return;
       }
       setName(store.getState().open?.read?.item.name ?? name);
+      setRenaming(false);
     } catch (cause) {
       setRenameError({ message: messageOf(cause) });
-    }
-  }
-
-  async function submitSubtopic(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (read === undefined) return;
-    const id = read.item.id;
-    setSubtopicError(undefined);
-    try {
-      const result = await store.addSubtopic(subtopicName);
-      if (!result.applied) {
-        setSubtopicError(
-          failureOf(result.errors[0], subtopicName, currentPath, id, 'Could not add the subtopic.'),
-        );
-        return;
-      }
-      setSubtopicName('');
-    } catch (cause) {
-      setSubtopicError({ message: messageOf(cause) });
     }
   }
 
@@ -135,19 +106,39 @@ export function TopicEditor({ store, onClose }: TopicEditorProps) {
   if (open === undefined) return null;
 
   const existing = renameError?.existing;
-  const duplicate = subtopicError?.existing;
 
   return (
     <aside
-      ref={panelRef}
-      className="topic-editor"
+      className="topic-editor library-detail"
       aria-labelledby="topic-editor-title"
       tabIndex={-1}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose();
+        if (event.key !== 'Escape' || adding) return;
+        if (renaming) setRenaming(false);
+        else onClose();
       }}
     >
-      <h2 id="topic-editor-title">{currentName}</h2>
+      <header className="topic-head">
+        <h2 id="topic-editor-title">{currentName}</h2>
+        {read && (
+          <button
+            type="button"
+            aria-label="Edit topic name"
+            title="Edit topic name"
+            aria-expanded={renaming}
+            onClick={() => {
+              setName(currentName);
+              setRenameError(undefined);
+              setRenaming(!renaming);
+            }}
+          >
+            <PencilIcon />
+          </button>
+        )}
+        <button type="button" aria-label="Close" title="Close" onClick={onClose}>
+          <X size={18} aria-hidden="true" />
+        </button>
+      </header>
 
       {open.status === 'error' ? (
         <p className="knowledge-error" role="alert">
@@ -158,18 +149,21 @@ export function TopicEditor({ store, onClose }: TopicEditorProps) {
       {read ? (
         <>
           <section className="editor-section" aria-label="Rename">
-            <form className="field-row" onSubmit={submitRename}>
-              <input
-                id="topic-name"
-                aria-label="Name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-              <button type="submit" className="editor-action">
-                Rename
-              </button>
-            </form>
-            {renameError ? (
+            {renaming && (
+              <form className="field-row" onSubmit={submitRename}>
+                <input
+                  autoFocus
+                  id="topic-name"
+                  aria-label="Name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+                <button type="submit" className="editor-action">
+                  Rename
+                </button>
+              </form>
+            )}
+            {renaming && renameError ? (
               <div className="knowledge-error" role="alert">
                 <p>{renameError.message}</p>
                 {existing ? (
@@ -199,34 +193,6 @@ export function TopicEditor({ store, onClose }: TopicEditorProps) {
             ) : null}
           </section>
 
-          <section className="editor-section" aria-label="Add subtopic">
-            <form className="field-row" onSubmit={submitSubtopic}>
-              <input
-                id="new-subtopic"
-                aria-label="New subtopic"
-                value={subtopicName}
-                onChange={(event) => setSubtopicName(event.target.value)}
-              />
-              <button type="submit" className="editor-action">
-                Add subtopic
-              </button>
-            </form>
-            {subtopicError ? (
-              <div className="knowledge-error" role="alert">
-                <p>{subtopicError.message}</p>
-                {duplicate ? (
-                  <button
-                    type="button"
-                    className="editor-link"
-                    onClick={() => void store.openTopic(duplicate.id)}
-                  >
-                    Open {duplicate.name}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </section>
-
           <ProficiencyControl
             value={read.item.proficiency}
             busy={proficiencyBusy}
@@ -236,17 +202,61 @@ export function TopicEditor({ store, onClose }: TopicEditorProps) {
 
           <MoveControl store={store} />
 
+          <section className="editor-section" aria-label="Subtopics">
+            <div className="subtopic-head">
+              <h3>
+                Subtopics <span>{read.item.children.length}</span>
+              </h3>
+              <button type="button" onClick={() => setAdding(true)}>
+                <Plus size={15} aria-hidden="true" />
+                Add subtopic
+              </button>
+            </div>
+            {adding && (
+              <TopicForm
+                store={store}
+                parent={open.id}
+                onCancel={() => setAdding(false)}
+                onCreated={(id) => {
+                  setAdding(false);
+                  void store.openTopic(id);
+                }}
+              />
+            )}
+            {read.item.children.map((child) => (
+              <button
+                key={child.id}
+                type="button"
+                className="topic-reference"
+                aria-label={`View subtopic ${child.name}`}
+                onClick={() => void store.openTopic(child.id)}
+              >
+                {child.name}
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            ))}
+          </section>
+          {read.item.commitments.length > 0 && onSelectCommitment && (
+            <section className="editor-section" aria-label="Commitments">
+              <h3>Commitments</h3>
+              {read.item.commitments.map((commitment) => (
+                <button
+                  key={commitment.id}
+                  type="button"
+                  className="topic-reference"
+                  onClick={() => onSelectCommitment(commitment.id)}
+                >
+                  {commitment.title}
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              ))}
+            </section>
+          )}
           <DeleteControl store={store} />
         </>
       ) : open.status === 'error' ? null : (
         <p className="knowledge-muted">Loading...</p>
       )}
-
-      <footer className="editor-footer">
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
-      </footer>
     </aside>
   );
 }

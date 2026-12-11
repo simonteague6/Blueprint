@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { CommitmentSummary } from '../../operations/types.js';
 import { messageOf } from '../message.js';
+import { EditorForm } from '../EditorForm.js';
 
 export interface AttachWorkFormProps {
   commitments: CommitmentSummary[];
@@ -34,31 +35,23 @@ export function AttachWorkForm({ commitments, onSave, onCancel }: AttachWorkForm
 
   if (commitments.length === 0) {
     return (
-      <div className="resource-form resource-work-form" aria-labelledby={`${prefix}-heading`}>
-        <h2 className="resource-form-title" id={`${prefix}-heading`}>
-          Add to an existing commitment
-        </h2>
-        <p className="resource-work-none">No commitments to add to yet.</p>
-        <div className="resource-form-actions">
-          <button type="button" onClick={onCancel}>
-            Close
-          </button>
-        </div>
+      <div className="resource-work-none" role="status">
+        <p>No commitments to add to yet.</p>
+        <button type="button" onClick={onCancel}>
+          Close
+        </button>
       </div>
     );
   }
 
   return (
-    <form
-      className="resource-form resource-work-form"
+    <EditorForm
+      title="Add to an existing commitment"
       onSubmit={submit}
-      noValidate
-      aria-labelledby={`${prefix}-heading`}
+      onCancel={onCancel}
+      busy={busy}
     >
-      <h2 className="resource-form-title" id={`${prefix}-heading`}>
-        Add to an existing commitment
-      </h2>
-      <div className="resource-field">
+      <div className="editor-field">
         <div className="resource-field-head">
           <label htmlFor={`${prefix}-commitment`}>Commitment</label>
         </div>
@@ -76,7 +69,7 @@ export function AttachWorkForm({ commitments, onSave, onCancel }: AttachWorkForm
         </select>
       </div>
 
-      <div className="resource-field">
+      <div className="editor-field">
         <div className="resource-field-head">
           <label htmlFor={`${prefix}-role`}>Role</label>
         </div>
@@ -96,15 +89,6 @@ export function AttachWorkForm({ commitments, onSave, onCancel }: AttachWorkForm
           {refusal}
         </p>
       )}
-
-      <div className="resource-form-actions">
-        <button type="submit" className="resource-save" disabled={busy}>
-          Save
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </EditorForm>
   );
 }

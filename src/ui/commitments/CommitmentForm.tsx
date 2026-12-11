@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { EditorForm } from '../EditorForm.js';
 import {
   COMMITMENT_TYPES,
   COMMITMENT_WORKLOADS,
@@ -11,12 +12,12 @@ import {
 } from '../../operations/types.js';
 import { COMMITMENT_TYPE_LABELS, COMMITMENT_WORKLOAD_LABELS, resourceLabel } from '../labels.js';
 import { messageOf } from '../message.js';
-import { useEscape } from '../useEscape.js';
 import { formatCredits, parseCredits } from './credits.js';
 import './commitments.css';
 
 /** The form's values after local validation, ready for one write. */
 export interface CommitmentValues {
+  resume_note?: string | null;
   title: string;
   type: CommitmentType;
   workload: CommitmentWorkload | null;
@@ -87,14 +88,12 @@ export function CommitmentForm({
         .map((resource) => resource.id) ?? [],
   }));
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  const [resumeNote, setResumeNote] = useState(initial?.resume_note ?? '');
   const [refusal, setRefusal] = useState<string>();
   const [busy, setBusy] = useState(false);
   const prefix = useId();
 
   const university = values.type === 'university_course';
-
-  // Escape discards from anywhere in the open form, including the state buttons.
-  useEscape(onClose, !busy);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,6 +122,9 @@ export function CommitmentForm({
     try {
       const message = await onSave({
         title,
+        ...(resumeNote === (initial?.resume_note ?? '')
+          ? {}
+          : { resume_note: resumeNote.trim() || null }),
         type: values.type as CommitmentType,
         workload: values.workload === '' ? null : values.workload,
         course_code: university && code !== '' ? code : null,
@@ -191,29 +193,16 @@ export function CommitmentForm({
   }
 
   return (
-    <form
-      className="commitment-form"
-      aria-label={creating ? 'New commitment' : 'Edit commitment'}
-      noValidate
+    <EditorForm
+      title={creating ? 'New commitment' : 'Edit commitment'}
+      embedded={!showClose}
+      onCancel={onClose}
+      busy={busy}
       onSubmit={submit}
     >
-      <div className="commitment-form-head">
-        <h3>{creating ? 'New commitment' : 'Edit commitment'}</h3>
-        {showClose ? (
-          <button
-            type="button"
-            className="commitment-form-close"
-            aria-label="Close"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        ) : null}
-      </div>
-
       {creating ? (
-        <>
-          <div className="commitment-field">
+        <div className="commitment-course-row">
+          <div className="editor-field">
             <label htmlFor={`${prefix}-title`}>Title</label>
             <input
               id={`${prefix}-title`}
@@ -227,7 +216,7 @@ export function CommitmentForm({
             {fieldError('title')}
           </div>
 
-          <div className="commitment-field">
+          <div className="editor-field">
             <label htmlFor={`${prefix}-type`}>Type</label>
             <select
               id={`${prefix}-type`}
@@ -251,12 +240,12 @@ export function CommitmentForm({
             </select>
             {fieldError('type')}
           </div>
-        </>
+        </div>
       ) : null}
 
       {university ? (
         <div className="commitment-course-row">
-          <div className="commitment-field">
+          <div className="editor-field">
             <label htmlFor={`${prefix}-course-code`}>Course code</label>
             <input
               id={`${prefix}-course-code`}
@@ -272,7 +261,7 @@ export function CommitmentForm({
             {fieldError('course_code')}
           </div>
 
-          <div className="commitment-field">
+          <div className="editor-field">
             <label htmlFor={`${prefix}-credits`}>Credits</label>
             <input
               id={`${prefix}-credits`}
@@ -290,7 +279,7 @@ export function CommitmentForm({
         </div>
       ) : null}
 
-      <div className="commitment-field">
+      <div className="editor-field">
         <label htmlFor={`${prefix}-workload`}>Workload</label>
         <select
           id={`${prefix}-workload`}
@@ -312,25 +301,61 @@ export function CommitmentForm({
         </select>
       </div>
 
-      <fieldset className="commitment-placements-field">
-        <legend>Goals</legend>
-        {goals.length === 0 ? (
-          <p className="commitment-no-periods">No goals yet</p>
-        ) : (
-          goals.map((goal) => (
-            <label key={goal.id} className="commitment-check">
-              <input
-                type="checkbox"
-                checked={values.goal_ids.includes(goal.id)}
-                onChange={(event) => toggleGoal(goal.id, event.target.checked)}
-              />
-              {goal.title}
-            </label>
-          ))
-        )}
-      </fieldset>
+      <div className="editor-field">
+        <label htmlFor={`${prefix}-resume`}>Resume note</label>
+        <textarea
+          id={`${prefix}-resume`}
+          value={resumeNote}
+          rows={2}
+          maxLength={280}
+          placeholder="Where did you leave off?"
+          onChange={(event) => setResumeNote(event.target.value)}
+        />
+      </div>
 
-      <div className="commitment-field">
+      <div className="commitment-course-row">
+        <fieldset className="commitment-placements-field">
+          <legend>Goals</legend>
+          <div className="commitment-options">
+            {goals.length === 0 ? (
+              <p className="commitment-no-periods">No goals yet</p>
+            ) : (
+              goals.map((goal) => (
+                <label key={goal.id} className="commitment-check">
+                  <input
+                    type="checkbox"
+                    checked={values.goal_ids.includes(goal.id)}
+                    onChange={(event) => toggleGoal(goal.id, event.target.checked)}
+                  />
+                  {goal.title}
+                </label>
+              ))
+            )}
+          </div>
+        </fieldset>
+
+        <fieldset className="commitment-placements-field">
+          <legend>Placements</legend>
+          <div className="commitment-options">
+            {periods.length === 0 ? (
+              <p className="commitment-no-periods">No periods yet</p>
+            ) : (
+              periods.map((period) => (
+                <label key={period.id} className="commitment-check">
+                  <input
+                    type="checkbox"
+                    checked={values.period_ids.includes(period.id)}
+                    onChange={(event) => togglePeriod(period.id, event.target.checked)}
+                  />
+                  {period.name}
+                </label>
+              ))
+            )}
+          </div>
+        </fieldset>
+      </div>
+
+      <div className="editor-field">
         <label htmlFor={`${prefix}-main-resource`}>Main resource</label>
         <select
           id={`${prefix}-main-resource`}
@@ -349,40 +374,26 @@ export function CommitmentForm({
 
       <fieldset className="commitment-placements-field">
         <legend>Supporting resources</legend>
-        {resources.length === 0 ? (
-          <p className="commitment-no-periods">No resources yet</p>
-        ) : (
-          resources
-            .filter((resource) => resource.id !== values.main_resource_id)
-            .map((resource) => (
-              <label key={resource.id} className="commitment-check">
-                <input
-                  type="checkbox"
-                  checked={values.supporting_resource_ids.includes(resource.id)}
-                  onChange={(event) => toggleSupportingResource(resource.id, event.target.checked)}
-                />
-                {resourceLabel(resource)}
-              </label>
-            ))
-        )}
-      </fieldset>
-
-      <fieldset className="commitment-placements-field">
-        <legend>Placements</legend>
-        {periods.length === 0 ? (
-          <p className="commitment-no-periods">No periods yet</p>
-        ) : (
-          periods.map((period) => (
-            <label key={period.id} className="commitment-check">
-              <input
-                type="checkbox"
-                checked={values.period_ids.includes(period.id)}
-                onChange={(event) => togglePeriod(period.id, event.target.checked)}
-              />
-              {period.name}
-            </label>
-          ))
-        )}
+        <div className="commitment-options">
+          {resources.length === 0 ? (
+            <p className="commitment-no-periods">No resources yet</p>
+          ) : (
+            resources
+              .filter((resource) => resource.id !== values.main_resource_id)
+              .map((resource) => (
+                <label key={resource.id} className="commitment-check">
+                  <input
+                    type="checkbox"
+                    checked={values.supporting_resource_ids.includes(resource.id)}
+                    onChange={(event) =>
+                      toggleSupportingResource(resource.id, event.target.checked)
+                    }
+                  />
+                  {resourceLabel(resource)}
+                </label>
+              ))
+          )}
+        </div>
       </fieldset>
 
       {refusal === undefined ? null : (
@@ -390,15 +401,6 @@ export function CommitmentForm({
           {refusal}
         </p>
       )}
-
-      <div className="commitment-form-actions">
-        <button type="submit" className="commitment-save" disabled={busy}>
-          Save
-        </button>
-        <button type="button" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </EditorForm>
   );
 }

@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowUpRight, Plus, Search, Trash2 } from 'lucide-react';
 import type {
-  CommitmentState,
   CommitmentSummary,
   ResourceEvaluation,
   ResourceItem,
 } from '../../operations/types.js';
-import { resourceLabel } from '../labels.js';
+import { COMMITMENT_STATE_LABELS, resourceLabel } from '../labels.js';
+import { formatShortDate } from '../periods/dates.js';
+import { domainOf, linkHref } from './links.js';
 import { PencilIcon } from '../PencilIcon.js';
 import { AttachWorkForm } from './AttachWorkForm.js';
 import { ChooseWorkForm } from './ChooseWorkForm.js';
@@ -16,14 +18,6 @@ import { createResourcesStore, type ResourceFields, type WorkFields } from './re
 import { useResources } from './useResources.js';
 import './resources.css';
 
-const STATE_LABELS: Record<CommitmentState, string> = {
-  planned: 'Planned',
-  active: 'Active',
-  paused: 'Paused',
-  completed: 'Completed',
-  dropped: 'Dropped',
-};
-
 const EVALUATION_FIELDS = [
   ['verdict', 'Verdict'],
   ['prerequisites', 'Prerequisites'],
@@ -33,6 +27,7 @@ const EVALUATION_FIELDS = [
 
 interface ResourcesScreenProps {
   client: ResourcesClient;
+  dataVersion?: number;
   /** Opens the shared commitment drawer from a resource's commitment references. */
   onSelectCommitment?: (commitmentId: string) => void;
 }
@@ -42,11 +37,6 @@ type FormTarget = { kind: 'create' } | { kind: 'edit'; id: string };
 type WorkTarget =
   | { kind: 'choose'; resourceId: string }
   | { kind: 'attach'; resourceId: string; commitments: CommitmentSummary[] };
-
-/** A stored URL without a scheme opens with https; the stored value is never rewritten. */
-function linkHref(url: string): string {
-  return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
-}
 
 /** The visible URL drops its query string and fragment; unparseable values stay as stored. */
 function displayUrl(url: string): string {
@@ -59,29 +49,12 @@ function displayUrl(url: string): string {
   return end === -1 ? url : url.slice(0, end);
 }
 
-function domainOf(url: string): string {
-  try {
-    return new URL(linkHref(url)).hostname;
-  } catch {
-    return url;
-  }
-}
-
-function formatDate(date: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(`${date}T00:00:00Z`));
-}
-
 /** The one confirmation, naming what the write removes and what it keeps. */
 function deleteConfirmation(resource: ResourceItem): string {
   return `Delete "${resourceLabel(resource)}"? Its evaluation goes with it. Commitments using it are kept, with their other resource links.`;
 }
 
-export function ResourcesScreen({ client, onSelectCommitment }: ResourcesScreenProps) {
+export function ResourcesScreen({ client, onSelectCommitment, dataVersion }: ResourcesScreenProps) {
   const store = useMemo(() => createResourcesStore(client), [client]);
   const state = useResources(store);
   const [selectedId, setSelectedId] = useState<string>();
@@ -89,33 +62,55 @@ export function ResourcesScreen({ client, onSelectCommitment }: ResourcesScreenP
   const [evaluationId, setEvaluationId] = useState<string>();
   const [workForm, setWorkForm] = useState<WorkTarget>();
   const [actionError, setActionError] = useState<string>();
+  const [query, setQuery] = useState('');
+  const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setSelectedId(undefined);
+    setSelectedId(new URLSearchParams(location.search).get('resource') ?? undefined);
+    setQuery('');
     setForm(undefined);
     setEvaluationId(undefined);
     setWorkForm(undefined);
     setActionError(undefined);
-    void store.load();
   }, [store]);
 
+  useEffect(() => {
+    void store.load();
+  }, [store, dataVersion]);
+
   const resources = state.status === 'ready' ? state.resources : [];
-  const selected = resources.find((resource) => resource.id === selectedId) ?? resources[0];
+  const search = query.trim().toLowerCase();
+  const matches = search
+    ? resources.filter((resource) =>
+        [resource.title, resource.url, resource.note].some((value) =>
+          value?.toLowerCase().includes(search),
+        ),
+      )
+    : resources;
+  const selected = matches.find((resource) => resource.id === selectedId) ?? matches[0];
+  useEffect(() => {
+    const row = list.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (row && selectedId === selected?.id) row.scrollIntoView({ block: 'nearest' });
+  }, [selectedId, selected?.id]);
   const editing =
     form?.kind === 'edit' ? resources.find((resource) => resource.id === form.id) : undefined;
-  const editorsOpen = form !== undefined || evaluationId !== undefined || workForm !== undefined;
 
   async function save(values: ResourceFields): Promise<string | undefined> {
     if (form?.kind === 'create') {
       const created = await store.create(values);
       if (typeof created === 'string') return created;
       setForm(undefined);
+      setQuery('');
       setSelectedId(created.id);
       return undefined;
     }
     if (form?.kind === 'edit') {
       const message = await store.update(form.id, values);
-      if (message === undefined) setForm(undefined);
+      if (message === undefined) {
+        setForm(undefined);
+        setQuery('');
+        setSelectedId(form.id);
+      }
       return message;
     }
     return undefined;
@@ -188,25 +183,26 @@ export function ResourcesScreen({ client, onSelectCommitment }: ResourcesScreenP
   }
 
   return (
-    <section className="resources-screen" aria-label="Resources">
-      <div className="resource-header">
+    <section className="resources-screen collection" aria-label="Resources">
+      <header>
         <h1>
           Resources <span className="resource-count">{resources.length}</span>
         </h1>
-        {state.status === 'ready' && form === undefined ? (
+        {state.status === 'ready' ? (
           <button
             type="button"
-            className="resource-add"
+            className="resource-add primary-action"
             onClick={() => {
               setEvaluationId(undefined);
               setWorkForm(undefined);
               setForm({ kind: 'create' });
             }}
           >
+            <Plus size={16} aria-hidden="true" />
             Add resource
           </button>
         ) : null}
-      </div>
+      </header>
 
       {form === undefined ? null : (
         <ResourceForm
@@ -237,43 +233,65 @@ export function ResourcesScreen({ client, onSelectCommitment }: ResourcesScreenP
       ) : null}
 
       {state.status === 'ready' && resources.length > 0 ? (
-        <div className="resources">
-          <div className="resource-list" role="group" aria-label="Saved resources">
-            {resources.map((resource) => (
-              <button
-                key={resource.id}
-                type="button"
-                className="resource-row"
-                aria-pressed={resource.id === selected?.id}
-                title={resourceLabel(resource)}
-                onClick={() => {
-                  setSelectedId(resource.id);
-                  setEvaluationId(undefined);
-                  setWorkForm(undefined);
-                }}
-              >
-                <span className="resource-id">
-                  <span className="resource-name">{resourceLabel(resource)}</span>
-                  {resource.url === null ? null : (
-                    <span className="resource-domain">{domainOf(resource.url)}</span>
-                  )}
-                </span>
-                <span className="resource-side">
-                  <span className="resource-saved">{formatDate(resource.saved_date)}</span>
-                  <span
-                    className={`resource-badge${resource.latest_evaluation === null ? '' : ' on'}`}
-                  >
-                    {resource.latest_evaluation === null ? 'Not evaluated' : 'Evaluated'}
+        <div className="resources library">
+          <div className="library-browser">
+            <label className="search-box">
+              <Search size={17} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search resources"
+                placeholder="Search resources"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            <div
+              ref={list}
+              className="resource-list library-list"
+              role="group"
+              aria-label="Saved resources"
+            >
+              {matches.length === 0 && (
+                <p role="status" className="resource-empty">
+                  No resources match your search.
+                </p>
+              )}
+              {matches.map((resource) => (
+                <button
+                  key={resource.id}
+                  type="button"
+                  className="resource-row"
+                  aria-pressed={resource.id === selected?.id}
+                  title={resourceLabel(resource)}
+                  onClick={() => {
+                    setSelectedId(resource.id);
+                    setEvaluationId(undefined);
+                    setWorkForm(undefined);
+                  }}
+                >
+                  <span className="resource-id">
+                    <span className="resource-name">{resourceLabel(resource)}</span>
+                    {resource.url === null ? null : (
+                      <span className="resource-domain">{domainOf(resource.url)}</span>
+                    )}
                   </span>
-                </span>
-              </button>
-            ))}
+                  <span className="resource-side">
+                    <span className="resource-saved">{formatShortDate(resource.saved_date)}</span>
+                    <span
+                      className={`resource-badge${resource.latest_evaluation === null ? '' : ' on'}`}
+                    >
+                      {resource.latest_evaluation === null ? 'Not evaluated' : 'Evaluated'}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
 
           {selected === undefined ? null : (
             <ResourceDetail
+              key={selected.id}
               resource={selected}
-              canEdit={!editorsOpen}
               onSelectCommitment={onSelectCommitment}
               onEdit={() => {
                 setEvaluationId(undefined);
@@ -334,7 +352,9 @@ function CommitmentReference({
         {commitment.title}
       </span>
       <span className="resource-role">{commitment.role === 'main' ? 'Main' : 'Supporting'}</span>
-      <span className={`resource-state ${commitment.state}`}>{STATE_LABELS[commitment.state]}</span>
+      <span className={`resource-state state ${commitment.state}`}>
+        {COMMITMENT_STATE_LABELS[commitment.state]}
+      </span>
     </>
   );
 
@@ -355,7 +375,6 @@ function CommitmentReference({
 
 interface ResourceDetailProps {
   resource: ResourceItem;
-  canEdit: boolean;
   onSelectCommitment?: (commitmentId: string) => void;
   onEdit(): void;
   onDelete(): void;
@@ -369,7 +388,6 @@ interface ResourceDetailProps {
 
 function ResourceDetail({
   resource,
-  canEdit,
   onSelectCommitment,
   onEdit,
   onDelete,
@@ -381,29 +399,28 @@ function ResourceDetail({
   editor,
 }: ResourceDetailProps) {
   return (
-    <article className="resource-detail" aria-label={resourceLabel(resource)}>
+    <article className="resource-detail library-detail" aria-label={resourceLabel(resource)}>
       <div className="resource-detail-head">
         <h2>{resourceLabel(resource)}</h2>
-        {canEdit ? (
-          <div className="resource-detail-actions">
-            <button
-              type="button"
-              className="resource-edit"
-              aria-label="Edit resource"
-              onClick={onEdit}
-            >
-              <PencilIcon />
-            </button>
-            <button
-              type="button"
-              className="resource-delete"
-              aria-label="Delete resource"
-              onClick={onDelete}
-            >
-              Delete
-            </button>
-          </div>
-        ) : null}
+        <div className="resource-detail-actions">
+          <button
+            type="button"
+            className="resource-edit"
+            aria-label="Edit resource"
+            onClick={onEdit}
+          >
+            <PencilIcon />
+          </button>
+          <button
+            type="button"
+            className="resource-delete"
+            aria-label="Delete resource"
+            title="Delete resource"
+            onClick={onDelete}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+          </button>
+        </div>
       </div>
       {resource.url === null ? null : (
         <a
@@ -413,22 +430,20 @@ function ResourceDetail({
           target="_blank"
           rel="noreferrer"
         >
-          {displayUrl(resource.url)}
+          {displayUrl(resource.url)} <ArrowUpRight size={14} aria-hidden="true" />
         </a>
       )}
       {resource.note === null ? null : <p className="resource-note">{resource.note}</p>}
-      <p className="resource-saved-detail">Saved {formatDate(resource.saved_date)}</p>
+      <p className="resource-saved-detail">Saved {formatShortDate(resource.saved_date)}</p>
 
-      {canEdit ? (
-        <div className="resource-work-actions">
-          <button type="button" className="resource-work-choose" onClick={onChooseWork}>
-            Make this a commitment
-          </button>
-          <button type="button" className="resource-work-attach" onClick={onAttachWork}>
-            Add to an existing commitment
-          </button>
-        </div>
-      ) : null}
+      <div className="resource-work-actions">
+        <button type="button" className="resource-work-choose" onClick={onChooseWork}>
+          Make this a commitment
+        </button>
+        <button type="button" className="resource-work-attach" onClick={onAttachWork}>
+          Add to an existing commitment
+        </button>
+      </div>
 
       {workEditor}
 
@@ -445,37 +460,28 @@ function ResourceDetail({
         </div>
       )}
 
-      {editor ?? (
-        <>
-          <div className="resource-eval-head">
-            {resource.latest_evaluation === null ? (
-              <p className="resource-eval-none">Not evaluated</p>
-            ) : (
-              <p className="resource-eval-date">
-                Reviewed {formatDate(resource.latest_evaluation.review_date)}
-              </p>
-            )}
-            {canEdit ? (
-              <div className="resource-eval-actions">
-                <button type="button" className="resource-eval-edit" onClick={onEditEvaluation}>
-                  {resource.latest_evaluation === null ? 'Add evaluation' : 'Edit evaluation'}
-                </button>
-                {resource.latest_evaluation === null ? null : (
-                  <button
-                    type="button"
-                    className="resource-eval-remove"
-                    onClick={onRemoveEvaluation}
-                  >
-                    Remove evaluation
-                  </button>
-                )}
-              </div>
-            ) : null}
-          </div>
+      {editor}
+      <div className="resource-eval-head">
+        {resource.latest_evaluation === null ? (
+          <p className="resource-eval-none">Not evaluated</p>
+        ) : (
+          <p className="resource-eval-date">
+            Reviewed {formatShortDate(resource.latest_evaluation.review_date)}
+          </p>
+        )}
+        <div className="resource-eval-actions">
+          <button type="button" className="resource-eval-edit" onClick={onEditEvaluation}>
+            {resource.latest_evaluation === null ? 'Add evaluation' : 'Edit evaluation'}
+          </button>
           {resource.latest_evaluation === null ? null : (
-            <Evaluation evaluation={resource.latest_evaluation} />
+            <button type="button" className="resource-eval-remove" onClick={onRemoveEvaluation}>
+              Remove evaluation
+            </button>
           )}
-        </>
+        </div>
+      </div>
+      {resource.latest_evaluation === null ? null : (
+        <Evaluation evaluation={resource.latest_evaluation} />
       )}
     </article>
   );

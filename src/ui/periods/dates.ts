@@ -39,3 +39,14 @@ export function formatPeriodDate(iso: string): string {
 export function formatPeriodRange(start: string, end: string): string {
   return `${formatPeriodDate(start)} to ${formatPeriodDate(end)}`;
 }
+
+const shortDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+export function formatShortDate(iso: string): string {
+  return shortDate.format(new Date(`${iso}T00:00:00Z`));
+}

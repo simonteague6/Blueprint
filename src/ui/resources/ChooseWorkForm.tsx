@@ -1,17 +1,9 @@
 import { useId, useState, type FormEvent } from 'react';
 import { COMMITMENT_TYPES, type CommitmentType } from '../../operations/types.js';
 import { messageOf } from '../message.js';
+import { EditorForm } from '../EditorForm.js';
+import { COMMITMENT_TYPE_LABELS } from '../labels.js';
 import type { WorkFields } from './resources.js';
-
-const TYPE_LABELS: Record<CommitmentType, string> = {
-  university_course: 'University course',
-  course: 'Course',
-  certification: 'Certification',
-  reading: 'Reading',
-  video: 'Video',
-  practice: 'Practice',
-  project: 'Project',
-};
 
 export interface ChooseWorkFormProps {
   resourceLabel: string;
@@ -44,18 +36,10 @@ export function ChooseWorkForm({ resourceLabel, onSave, onCancel }: ChooseWorkFo
   }
 
   return (
-    <form
-      className="resource-form resource-work-form"
-      onSubmit={submit}
-      noValidate
-      aria-labelledby={`${prefix}-heading`}
-    >
-      <h2 className="resource-form-title" id={`${prefix}-heading`}>
-        Make this a commitment
-      </h2>
+    <EditorForm title="Make this a commitment" onSubmit={submit} onCancel={onCancel} busy={busy}>
       <p className="resource-work-main">Main resource: {resourceLabel}</p>
 
-      <div className="resource-field">
+      <div className="editor-field">
         <div className="resource-field-head">
           <label htmlFor={`${prefix}-title`}>Title</label>
         </div>
@@ -68,7 +52,7 @@ export function ChooseWorkForm({ resourceLabel, onSave, onCancel }: ChooseWorkFo
         />
       </div>
 
-      <div className="resource-field">
+      <div className="editor-field">
         <div className="resource-field-head">
           <label htmlFor={`${prefix}-type`}>Type</label>
         </div>
@@ -80,7 +64,7 @@ export function ChooseWorkForm({ resourceLabel, onSave, onCancel }: ChooseWorkFo
         >
           {COMMITMENT_TYPES.map((value) => (
             <option key={value} value={value}>
-              {TYPE_LABELS[value]}
+              {COMMITMENT_TYPE_LABELS[value]}
             </option>
           ))}
         </select>
@@ -91,15 +75,6 @@ export function ChooseWorkForm({ resourceLabel, onSave, onCancel }: ChooseWorkFo
           {refusal}
         </p>
       )}
-
-      <div className="resource-form-actions">
-        <button type="submit" className="resource-save" disabled={busy}>
-          Save
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    </EditorForm>
   );
 }

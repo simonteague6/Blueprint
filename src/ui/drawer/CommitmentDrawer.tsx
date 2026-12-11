@@ -9,6 +9,9 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import { X } from 'lucide-react';
+import { CommitmentLinks } from '../CommitmentLinks.js';
+import { formatShortDate } from '../periods/dates.js';
 import {
   COMMITMENT_STATES,
   type CommitmentItem,
@@ -123,7 +126,7 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
 
   return (
     <DrawerContext.Provider value={api}>
-      {children}
+      <div inert={state.status !== 'closed' && state.status !== 'loading'}>{children}</div>
       {state.status === 'ready' ? (
         <CommitmentDrawer
           key={`${state.id}:${state.mode}`}
@@ -136,7 +139,7 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
           onClose={close}
         />
       ) : state.status === 'create' ? (
-        <CreateCommitmentDrawer
+        <CreateCommitment
           key="new"
           periods={state.periods}
           goals={state.goals}
@@ -161,7 +164,7 @@ export function CommitmentDrawerHost({ children }: CommitmentDrawerHostProps) {
                 aria-label="Close commitment"
                 onClick={close}
               >
-                ×
+                <X size={18} aria-hidden="true" />
               </button>
             </header>
             <p className="drawer-error" role="alert">
@@ -252,13 +255,13 @@ function CommitmentDrawer({
     if (message !== undefined) setError(message);
   }
 
-  const placements =
-    commitment.periods.length === 0
-      ? 'No period decided'
-      : commitment.periods.map((period) => period.name).join(', ');
-
   return (
-    <div className="drawer-backdrop">
+    <div
+      className="drawer-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !editing && !writing) onClose();
+      }}
+    >
       <aside
         className="commitment-drawer"
         role="dialog"
@@ -286,7 +289,7 @@ function CommitmentDrawer({
               aria-label={`Close ${commitment.title}`}
               onClick={onClose}
             >
-              ×
+              <X size={18} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -314,32 +317,102 @@ function CommitmentDrawer({
             </div>
           </>
         ) : (
-          <dl className="drawer-facts">
-            {commitment.workload === null ? null : (
-              <div>
-                <dt>Workload</dt>
-                <dd>{COMMITMENT_WORKLOAD_LABELS[commitment.workload]}</dd>
-              </div>
+          <>
+            {commitment.resume_note && (
+              <section className="drawer-section">
+                <h3>Resume note</h3>
+                <p>{commitment.resume_note}</p>
+              </section>
             )}
-            {commitment.type === 'university_course' ? (
+            {commitment.resources.length > 0 && (
+              <section className="drawer-section">
+                <h3>Resources</h3>
+                <CommitmentLinks links={commitment.resources} resources={resources} />
+              </section>
+            )}
+            <dl className="drawer-facts">
+              {commitment.scope && (
+                <div>
+                  <dt>Scope</dt>
+                  <dd>{commitment.scope}</dd>
+                </div>
+              )}
+              {commitment.workload === null ? null : (
+                <div>
+                  <dt>Workload</dt>
+                  <dd>{COMMITMENT_WORKLOAD_LABELS[commitment.workload]}</dd>
+                </div>
+              )}
+              {commitment.type === 'university_course' ? (
+                <div>
+                  <dt>Credits</dt>
+                  <dd>
+                    {commitment.credits === null ? 'Unknown' : formatCredits(commitment.credits)}
+                  </dd>
+                </div>
+              ) : null}
               <div>
-                <dt>Credits</dt>
+                <dt>Placements</dt>
                 <dd>
-                  {commitment.credits === null ? 'Unknown' : formatCredits(commitment.credits)}
+                  {commitment.periods.length === 0 ? (
+                    'No period decided'
+                  ) : (
+                    <ul>
+                      {commitment.periods.map((period) => (
+                        <li key={period.id}>
+                          <a href={`/roadmap?period=${encodeURIComponent(period.id)}`}>
+                            {period.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </dd>
               </div>
-            ) : null}
-            <div>
-              <dt>Placements</dt>
-              <dd>{placements}</dd>
-            </div>
-            {commitment.goals.length === 0 ? null : (
-              <div>
-                <dt>Goals</dt>
-                <dd>{commitment.goals.map((goal) => goal.title).join(' · ')}</dd>
-              </div>
-            )}
-          </dl>
+              {commitment.goals.length === 0 ? null : (
+                <div>
+                  <dt>Goals</dt>
+                  <dd>
+                    <ul>
+                      {commitment.goals.map((goal) => (
+                        <li key={goal.id}>
+                          <a href={`/goals?goal=${encodeURIComponent(goal.id)}`}>{goal.title}</a>
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              )}
+              {commitment.topics.length > 0 && (
+                <div>
+                  <dt>Topics</dt>
+                  <dd>
+                    <ul>
+                      {commitment.topics.map((topic) => (
+                        <li key={topic.id}>
+                          <a href={`/knowledge?topic=${encodeURIComponent(topic.id)}`}>
+                            {topic.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              )}
+              {commitment.started_date && (
+                <div>
+                  <dt>Started</dt>
+                  <dd>{formatShortDate(commitment.started_date)}</dd>
+                </div>
+              )}
+              {commitment.finished_date && (
+                <div>
+                  <dt>Finished</dt>
+                  <dd>{formatShortDate(commitment.finished_date)}</dd>
+                </div>
+              )}
+            </dl>
+          </>
         )}
 
         <div className="drawer-states" role="group" aria-label="State">
@@ -367,7 +440,7 @@ function CommitmentDrawer({
   );
 }
 
-interface CreateCommitmentDrawerProps {
+interface CreateCommitmentProps {
   periods: PeriodSummary[];
   goals: GoalSummary[];
   resources: ResourceSummary[];
@@ -378,21 +451,15 @@ interface CreateCommitmentDrawerProps {
   onClose: () => void;
 }
 
-/** The drawer's create mode: the pencil form empty, with no compact detail to return to. */
-function CreateCommitmentDrawer({
+function CreateCommitment({
   periods,
   goals,
   resources,
   initialGoalIds,
   store,
   onClose,
-}: CreateCommitmentDrawerProps) {
-  const formRef = useRef<HTMLDivElement>(null);
+}: CreateCommitmentProps) {
   const saved = useRef(false);
-
-  useEffect(() => {
-    formRef.current?.querySelector<HTMLElement>('input, select')?.focus();
-  }, []);
 
   async function save(values: CommitmentValues) {
     const result = await store.create(values);
@@ -406,25 +473,14 @@ function CreateCommitmentDrawer({
   }
 
   return (
-    <div className="drawer-backdrop">
-      <aside
-        className="commitment-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="New commitment"
-      >
-        <div ref={formRef}>
-          <CommitmentForm
-            periods={periods}
-            goals={goals}
-            resources={resources}
-            initialGoalIds={initialGoalIds}
-            onSave={save}
-            onClose={dismiss}
-          />
-        </div>
-      </aside>
-    </div>
+    <CommitmentForm
+      periods={periods}
+      goals={goals}
+      resources={resources}
+      initialGoalIds={initialGoalIds}
+      onSave={save}
+      onClose={dismiss}
+    />
   );
 }
 

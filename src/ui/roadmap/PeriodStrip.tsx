@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import type { PeriodSummary } from '../../operations/types.js';
 
 const DAY = 86_400_000;
@@ -27,15 +27,22 @@ function shortPeriodName(name: string): string {
 export interface PeriodStripProps {
   periods: readonly PeriodSummary[];
   today: string;
-  /** Optional row beneath the plot, positioned at each bar's start. */
-  notes?: (period: PeriodSummary) => ReactNode;
+  onSelectPeriod?: (id: string) => void;
 }
 
 /**
  * The timeline strip: one lane per overlapping group, clamped month ticks, and a
  * today marker over the reviewed window. Ended leftovers stay on the strip.
  */
-export function PeriodStrip({ periods, today, notes }: PeriodStripProps) {
+export function PeriodStrip({ periods, today, onSelectPeriod }: PeriodStripProps) {
+  const plot = useRef<HTMLDivElement>(null);
+  const marker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = plot.current?.parentElement;
+    if (viewport && marker.current) {
+      viewport.scrollLeft = marker.current.offsetLeft - viewport.clientWidth / 2;
+    }
+  }, [today, periods.length]);
   if (periods.length === 0) return null;
 
   const min = Math.min(...periods.map((period) => toMs(period.start_date)), toMs(today));
@@ -68,23 +75,15 @@ export function PeriodStrip({ periods, today, notes }: PeriodStripProps) {
     else lane.push(period);
   });
 
-  const noteItems =
-    notes === undefined
-      ? []
-      : periods.flatMap((period) => {
-          const note = notes(period);
-          return note === null || note === undefined || note === false
-            ? []
-            : [{ id: period.id, at: pct(period.start_date), note }];
-        });
-
   return (
     <section className="roadmap-timeline" aria-label="Period timeline">
-      <div className="strip">
-        <div className="plot">
+      <div className="plot-window">
+        <div className="plot" ref={plot} style={{ minWidth: Math.min(2600, months.length * 54) }}>
           <div className="months" aria-hidden="true">
             {months
-              .filter((month) => month.at < 94)
+              .filter(
+                (month, index) => month.at < 97 && index % Math.ceil(months.length / 48) === 0,
+              )
               .map((month) => (
                 <span key={`${month.year}-${month.month}`} style={{ left: `${month.at}%` }}>
                   {MONTHS[month.month]}
@@ -102,7 +101,7 @@ export function PeriodStrip({ periods, today, notes }: PeriodStripProps) {
                       : period.end_date < today
                         ? 'ended'
                         : 'future';
-                  const width = pct(period.end_date) - pct(period.start_date);
+                  const width = pct(period.end_date) - pct(period.start_date) + (DAY / span) * 100;
                   const elapsed =
                     state === 'current'
                       ? Math.max(
@@ -118,8 +117,22 @@ export function PeriodStrip({ periods, today, notes }: PeriodStripProps) {
                   const wide = width >= 11;
                   const label = wide ? period.name : shortPeriodName(period.name);
                   return (
-                    <div
+                    <a
                       key={period.id}
+                      href={`/roadmap?period=${encodeURIComponent(period.id)}`}
+                      aria-label={`View period: ${period.name}`}
+                      onClick={(event) => {
+                        if (
+                          !onSelectPeriod ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey
+                        )
+                          return;
+                        event.preventDefault();
+                        onSelectPeriod(period.id);
+                      }}
                       className={`bar ${state}${wide ? '' : ' short'}`}
                       style={
                         {
@@ -131,7 +144,7 @@ export function PeriodStrip({ periods, today, notes }: PeriodStripProps) {
                       title={`${period.name} · ${dayLabel(period.start_date)} to ${dayLabel(period.end_date)}`}
                     >
                       <span className="bar-name">{label}</span>
-                    </div>
+                    </a>
                   );
                 })}
               </div>
@@ -143,6 +156,7 @@ export function PeriodStrip({ periods, today, notes }: PeriodStripProps) {
             ))}
           </div>
           <div
+            ref={marker}
             className="today"
             style={{ left: `${pct(today)}%` }}
             title={`Today · ${dayLabel(today)}`}
@@ -150,15 +164,6 @@ export function PeriodStrip({ periods, today, notes }: PeriodStripProps) {
             <span className="sr-only">Today {dayLabel(today)}</span>
           </div>
         </div>
-        {noteItems.length === 0 ? null : (
-          <div className="notes">
-            {noteItems.map((item) => (
-              <span key={item.id} className="note-at" style={{ left: `${item.at}%` }}>
-                {item.note}
-              </span>
-            ))}
-          </div>
-        )}
       </div>
     </section>
   );
