@@ -59,7 +59,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     dataset = openDataset(dbPath);
     const app = createApp(status, dataset.operations, dataset);
 
-    const listening = await listenWithFallback(app.fetch, options.port, host);
+    const listening = await listenWithFallback(app.fetch, options.port, host, DEFAULT_PORT);
     server = listening.server;
     status.host = listening.address.address;
     // A stopped backend must refuse new requests quickly instead of holding idle sockets.
@@ -143,12 +143,13 @@ interface Listening {
   address: AddressInfo;
 }
 
-async function listenWithFallback(
+export async function listenWithFallback(
   fetch: Parameters<typeof serve>[0]['fetch'],
   requestedPort: number | undefined,
   host: string,
+  defaultPort: number,
 ): Promise<Listening> {
-  const port = requestedPort ?? DEFAULT_PORT;
+  const port = requestedPort ?? defaultPort;
   try {
     return await listen(fetch, port, host);
   } catch (error) {
@@ -160,7 +161,7 @@ async function listenWithFallback(
       );
     }
     // The default port may be taken by an unrelated process; any free port will do.
-    console.error(`Default port ${DEFAULT_PORT} is in use; using a free port instead.`);
+    console.error(`Default port ${port} is in use; using a free port instead.`);
     return await listen(fetch, 0, host);
   }
 }
