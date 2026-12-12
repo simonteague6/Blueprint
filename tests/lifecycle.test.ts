@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { DEFAULT_HOST, listenWithFallback } from '../src/server/run.js';
 import {
   isAlive,
   runCli,
@@ -300,18 +301,19 @@ describe('daemon lifecycle', () => {
   });
 
   it('picks a free port when the default port is occupied', async () => {
-    let squatter: Server | undefined;
-    try {
-      squatter = (await occupy(4321)).server;
-    } catch {
-      // Something else already occupies 4321; that is the same situation.
-    }
+    const squatter = await occupy(0);
+    cleanups.push(() => close(squatter.server));
 
-    const served = await serve();
-    expect(Number(new URL(served.url).port)).not.toBe(4321);
-    expect((await served.fetch('/api/status')).status).toBe(200);
+    const { server, address } = await listenWithFallback(
+      () => new Response('ok'),
+      undefined,
+      DEFAULT_HOST,
+      squatter.port,
+    );
+    cleanups.push(() => close(server));
 
-    if (squatter) await close(squatter);
+    expect(address.port).not.toBe(squatter.port);
+    expect(await (await fetch(`http://${DEFAULT_HOST}:${address.port}`)).text()).toBe('ok');
   });
 
   it('fails clearly when an explicit port is occupied', async () => {
