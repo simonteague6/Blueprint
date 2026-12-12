@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/simonteague6/Blueprint/compare/v0.2.0...v0.3.0) (2026-12-12)
+
+
+### Features
+
+* **ui:** complete ui overhaul ([#137](https://github.com/simonteague6/Blueprint/issues/137)) ([abc9806](https://github.com/simonteague6/Blueprint/commit/abc9806074e9f70baa7fb6884db7d534a69b9aeb))
+* **ui:** unify Blueprint workspaces and make the topic graph explorable ([79776e4](https://github.com/simonteague6/Blueprint/commit/79776e46821eb88778023f842a89516e17f00457))
+
+
+### Bug Fixes
+
+* **ci:** stabilize port fallback and current-period tests ([#139](https://github.com/simonteague6/Blueprint/issues/139)) ([ed47057](https://github.com/simonteague6/Blueprint/commit/ed47057e3e5480cb7cab1e29c56a993398d92a43))
+
 ## [0.2.0](https://github.com/simonteague6/Blueprint/compare/v0.1.0...v0.2.0) (2026-12-03)
 
 
