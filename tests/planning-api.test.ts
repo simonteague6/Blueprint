@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { createApp } from '../src/server/app.js';
 import type { Status } from '../src/shared/status.js';
+import { fixedToday } from '../src/shared/today.js';
 import { openTestDataset, type TestDataset } from './harness.js';
 
 const status: Status = {
@@ -30,7 +31,7 @@ describe('planning api', () => {
   });
 
   function app() {
-    dataset = openTestDataset();
+    dataset = openTestDataset({ today: fixedToday('2026-11-23') });
     return createApp(status, dataset.operations);
   }
 
